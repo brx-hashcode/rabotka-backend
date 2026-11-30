@@ -339,6 +339,7 @@ export class InterviewService {
         input: {
           type: 'INTERVIEW_CANCELLED',
           applicationId: loaded.application_id!,
+          interviewId: loaded.id,
           businessName: loaded.business.name,
           jobTitle: loaded.job_title,
           when: frWhen(loaded.starts_at),
@@ -416,6 +417,65 @@ export class InterviewService {
       throw new NotFoundException(
         'Invitation introuvable ou remplacée par une plus récente.',
       );
+    return this.answer(interview, answer, note, slotId);
+  }
+
+  // ── The candidate, from the app (a worker who applied) ───────────────
+
+  /**
+   * The interview, for the worker whose application it is: the same view as
+   * the e-mailed link's, plus its id and the application's. Anyone else's is
+   * a 404.
+   */
+  async forWorker(id: string, workerId: string) {
+    return workerView(await this.ownedByWorker(id, workerId));
+  }
+
+  /** The interviews of one of the worker's applications, newest first. */
+  async forWorkerApplication(applicationId: string, workerId: string) {
+    const rows = await this.prisma.interview.findMany({
+      where: {
+        application_id: applicationId,
+        application: { worker_id: workerId },
+      },
+      include: LOAD,
+      orderBy: { starts_at: 'desc' },
+    });
+    return rows.map(workerView);
+  }
+
+  /** The worker answers from the app: the same rules as through the link. */
+  async respondAsWorker(
+    id: string,
+    workerId: string,
+    answer: InterviewAnswer,
+    note?: string | null,
+    slotId?: string | null,
+  ) {
+    const interview = await this.ownedByWorker(id, workerId);
+    await this.answer(interview, answer, note, slotId);
+    return this.forWorker(id, workerId);
+  }
+
+  private async ownedByWorker(id: string, workerId: string) {
+    const interview = await this.prisma.interview.findFirst({
+      where: { id, application: { worker_id: workerId } },
+      include: LOAD,
+    });
+    if (!interview) throw new NotFoundException('Entretien introuvable.');
+    return interview;
+  }
+
+  /**
+   * The candidate's answer, however it arrives (the link or the app): the
+   * rules, the time chosen, and the business told.
+   */
+  private async answer(
+    interview: Loaded,
+    answer: InterviewAnswer,
+    note?: string | null,
+    slotId?: string | null,
+  ) {
     if (interview.status === InterviewStatus.CANCELLED) {
       throw new BadRequestException('Cet entretien a été annulé.');
     }
@@ -811,6 +871,7 @@ export class InterviewService {
         input: {
           type: 'INTERVIEW_INVITED',
           applicationId: interview.application_id!,
+          interviewId: interview.id,
           businessName: interview.business.name,
           jobTitle: interview.job_title,
           when:
@@ -997,6 +1058,15 @@ function view(
 }
 
 /** For the candidate's page: what they need to answer, nothing about the business's other data. */
+/** The candidate's view, in the app: the link's view, with the ids. */
+function workerView(i: Loaded) {
+  return {
+    id: i.id,
+    applicationId: i.application_id,
+    ...publicView(i),
+  };
+}
+
 function publicView(i: Loaded) {
   return {
     businessName: i.business.name,
