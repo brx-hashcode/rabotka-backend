@@ -87,11 +87,29 @@ export class ArchiveService {
       // Read before deleting: afterwards the cascade has taken the rows.
       const collected = opts.collect ? await opts.collect(tx, ids) : undefined;
 
+      // A profile's person (the number) goes with its last profile, so the
+      // number can sign up again, as it could when it was the profile's own.
+      const people =
+        entity === 'profiles'
+          ? await tx.profile.findMany({
+              where: { id: { in: ids }, deleted_at: { not: null } },
+              select: { person_id: true },
+            })
+          : [];
+
       // Only archived rows are purgeable — a live row must be archived first,
       // which keeps the destructive step behind a deliberate two-step flow.
       const { count } = await delegate.deleteMany({
         where: { id: { in: ids }, deleted_at: { not: null } },
       });
+      if (people.length > 0) {
+        await tx.person.deleteMany({
+          where: {
+            id: { in: [...new Set(people.map((p) => p.person_id))] },
+            profiles: { none: {} },
+          },
+        });
+      }
       if (count > 0) await this.cache.invalidate(entity);
       return { count, collected };
     });

@@ -9,6 +9,7 @@ import {
   VerificationStatus,
 } from '@prisma/client';
 import { AgentPortalService } from '../agent-portal.service';
+import { siblingProfileIds } from '../../person/person';
 import { excerptOf } from '../agent-selects';
 import {
   jobFiltersWhere,
@@ -22,6 +23,16 @@ import {
   parseEmploymentTypes,
   parseSort,
 } from '../job-list-query';
+
+// The employer's own other account (people): none unless a test says so.
+// Mocked at the module, since `profile.findMany` here is the eligibility scan.
+jest.mock('../../person/person', () => ({
+  ...jest.requireActual('../../person/person'),
+  siblingProfileIds: jest.fn().mockResolvedValue([]),
+}));
+const siblingsMock = siblingProfileIds as jest.MockedFunction<
+  typeof siblingProfileIds
+>;
 
 /** $queryRaw answering the sector lookups and the search itself. */
 function raw(
@@ -630,6 +641,21 @@ describe('AgentPortalService', () => {
         20,
         expect.objectContaining({ requireVerified: true, minScore: 0.3 }),
       );
+    });
+
+    it("never suggests the employer's own worker account", async () => {
+      // The same person's worker profile (people).
+      siblingsMock.mockResolvedValueOnce(['w1']);
+      matching.findMatchingWorkersForJob.mockResolvedValue([
+        { id: 'w1', score: 0.9 },
+        { id: 'w4', score: 0.6 },
+      ]);
+      prisma.profile.findMany.mockResolvedValue([worker('w1'), worker('w4')]);
+
+      const result = await service.getCandidates('agent-1', 'job-1', 10);
+
+      expect(siblingsMock).toHaveBeenCalledWith(prisma, 'emp-1');
+      expect(result.map((c) => c.id)).toEqual(['w4']);
     });
 
     it('answers 404 before ranking a job outside the zones', async () => {

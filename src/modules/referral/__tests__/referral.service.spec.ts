@@ -69,6 +69,7 @@ describe('ReferralService', () => {
       profile: {
         findUnique: jest.fn(),
         findFirst: jest.fn(),
+        count: jest.fn().mockResolvedValue(0),
         update: jest.fn(),
       },
       referral: {
@@ -195,7 +196,10 @@ describe('ReferralService', () => {
 
   describe('recordReferral()', () => {
     it('records the relationship as PENDING and credits nothing', async () => {
-      prisma.profile.findFirst.mockResolvedValue({ id: REFERRER_ID });
+      prisma.profile.findFirst.mockResolvedValue({
+        id: REFERRER_ID,
+        person_id: 'person-1',
+      });
       prisma.referral.findFirst.mockResolvedValue(null);
       prisma.referral.create.mockResolvedValue({ id: REFERRAL_ID });
 
@@ -239,8 +243,27 @@ describe('ReferralService', () => {
       expect(prisma.referral.create).not.toHaveBeenCalled();
     });
 
+    it("refuses a referral between one person's own accounts", async () => {
+      prisma.profile.findFirst.mockResolvedValue({
+        id: REFERRER_ID,
+        person_id: 'person-1',
+      });
+      prisma.profile.count.mockResolvedValue(1);
+
+      await expect(
+        service.recordReferral({ refereeId: REFEREE_ID, code: 'K7M2XQ' }),
+      ).resolves.toBeNull();
+      expect(prisma.profile.count).toHaveBeenCalledWith({
+        where: { id: REFEREE_ID, person_id: 'person-1' },
+      });
+      expect(prisma.referral.create).not.toHaveBeenCalled();
+    });
+
     it('rejects a circular referral', async () => {
-      prisma.profile.findFirst.mockResolvedValue({ id: REFERRER_ID });
+      prisma.profile.findFirst.mockResolvedValue({
+        id: REFERRER_ID,
+        person_id: 'person-1',
+      });
       prisma.referral.findFirst.mockResolvedValue({ id: 'existing' });
 
       await expect(

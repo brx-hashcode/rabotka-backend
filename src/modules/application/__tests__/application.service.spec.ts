@@ -583,6 +583,21 @@ describe('ApplicationService', () => {
       );
     });
 
+    it("refuses an offer from the worker's own employer account", async () => {
+      // One number, a worker and an employer account: the same person.
+      (prisma.jobOffer.findUnique as jest.Mock).mockResolvedValue({
+        ...mockJobOffer,
+        employer: { ...mockJobOffer.employer, person_id: 'person-1' },
+      });
+      (prisma.profile.findUnique as jest.Mock).mockResolvedValue({
+        ...mockWorker,
+        person_id: 'person-1',
+      });
+      await expect(service.create(JOB_OFFER_ID, WORKER_ID)).rejects.toThrow(
+        'propre offre',
+      );
+    });
+
     it('refuses a worker whose KYC is not verified', async () => {
       // Mirrors KycVerifiedGuard: enforced here too because the WhatsApp bot
       // reaches this service without passing through any HTTP guard.

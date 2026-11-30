@@ -18,6 +18,7 @@ import {
   pairKey,
 } from '../recommendation-engine/pair-cancellation';
 import { ApplicationStatus, AssignmentStatus } from '@prisma/client';
+import { siblingProfileIds } from '../person/person';
 
 const COLLECTION_WORKERS = COLLECTIONS.WORKERS;
 const COLLECTION_JOBS = COLLECTIONS.JOBS;
@@ -702,7 +703,11 @@ export class MatchingService {
       };
     });
 
-    return ranked.sort((a, b) => b.score - a.score);
+    // A person's own other account (people): never suggested to itself.
+    const own = new Set(await siblingProfileIds(this.prisma, workerId));
+    return ranked
+      .filter((r) => !own.has(jobMap.get(r.id)?.employer_id ?? ''))
+      .sort((a, b) => b.score - a.score);
   }
 
   // ── Compute negative category IDs for a worker ─────────────────────────────
@@ -1123,7 +1128,10 @@ export class MatchingService {
       // threshold below could never drop them.
       const categories = await jobCategories(this.prisma, job);
       if (categories.length === 0) return [];
+      // A person's own other account (people): never suggested to itself.
+      const own = await siblingProfileIds(this.prisma, job.employer_id);
       const filter = {
+        ...(own.length > 0 ? { must_not: [{ has_id: own }] } : {}),
         must: [
           { key: 'categoryIds', match: { any: categories } },
           {
@@ -1324,7 +1332,13 @@ export class MatchingService {
         text,
         topN * 2,
       );
-      const hits = mapSearchHitsToScoredIds(results, 'profileId');
+      // A person's own other account (people): never suggested to itself.
+      const own = new Set(
+        await siblingProfileIds(this.prisma, employerProfileId),
+      );
+      const hits = mapSearchHitsToScoredIds(results, 'profileId').filter(
+        (h) => !own.has(h.id),
+      );
       // The domains this employer recruits in. Previously hardcoded to null,
       // which zeroed the category term for every candidate and capped the whole
       // feed at 0.8/0.9 — nobody could score above 89 %, however well suited.

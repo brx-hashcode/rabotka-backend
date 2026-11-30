@@ -39,6 +39,7 @@ import {
   ApplicationStatus,
   PaymentFlow,
 } from '@prisma/client';
+import { createSeedProfile } from './seed-person';
 
 // ── Guard email ───────────────────────────────────────────────────────────────
 const SEED_MARKER_EMAIL = 'reco-test-mtn@rabotka.test';
@@ -109,7 +110,7 @@ export async function seedRecommendationTest(
 
   // ── 2. MTN Congo employer ────────────────────────────────────────────────
 
-  const mtn = await prisma.profile.create({
+  const mtn = await createSeedProfile(prisma, {
     data: {
       email: SEED_MARKER_EMAIL,
       phone: '+242060000001',
@@ -139,7 +140,7 @@ export async function seedRecommendationTest(
 
   // ── 3. Second employer (off-domain jobs) ─────────────────────────────────
 
-  const ets = await prisma.profile.create({
+  const ets = await createSeedProfile(prisma, {
     data: {
       email: 'reco-test-ets@rabotka.test',
       phone: '+242060000002',
@@ -167,7 +168,7 @@ export async function seedRecommendationTest(
 
   // 4a. Strong matches (Nettoyage + Manutention + Gardiennage)
 
-  const w1 = await prisma.profile.create({
+  const w1 = await createSeedProfile(prisma, {
     data: {
       email: 'reco-test-w1@rabotka.test',
       phone: '+242060000010',
@@ -193,7 +194,7 @@ export async function seedRecommendationTest(
     },
   });
 
-  const w2 = await prisma.profile.create({
+  const w2 = await createSeedProfile(prisma, {
     data: {
       email: 'reco-test-w2@rabotka.test',
       phone: '+242060000011',
@@ -218,7 +219,7 @@ export async function seedRecommendationTest(
     },
   });
 
-  const w3 = await prisma.profile.create({
+  const w3 = await createSeedProfile(prisma, {
     data: {
       email: 'reco-test-w3@rabotka.test',
       phone: '+242060000012',
@@ -243,7 +244,7 @@ export async function seedRecommendationTest(
     },
   });
 
-  const w4 = await prisma.profile.create({
+  const w4 = await createSeedProfile(prisma, {
     data: {
       email: 'reco-test-w4@rabotka.test',
       phone: '+242060000013',
@@ -271,7 +272,7 @@ export async function seedRecommendationTest(
 
   // 4b. Partial / borderline matches
 
-  const w5 = await prisma.profile.create({
+  const w5 = await createSeedProfile(prisma, {
     data: {
       email: 'reco-test-w5@rabotka.test',
       phone: '+242060000014',
@@ -296,7 +297,7 @@ export async function seedRecommendationTest(
     },
   });
 
-  const w6 = await prisma.profile.create({
+  const w6 = await createSeedProfile(prisma, {
     data: {
       email: 'reco-test-w6@rabotka.test',
       phone: '+242060000015',
@@ -321,7 +322,7 @@ export async function seedRecommendationTest(
     },
   });
 
-  const w7 = await prisma.profile.create({
+  const w7 = await createSeedProfile(prisma, {
     data: {
       email: 'reco-test-w7@rabotka.test',
       phone: '+242060000016',
@@ -348,7 +349,7 @@ export async function seedRecommendationTest(
 
   // 4c. No-match profiles (completely off domain)
 
-  const w8 = await prisma.profile.create({
+  const w8 = await createSeedProfile(prisma, {
     data: {
       email: 'reco-test-w8@rabotka.test',
       phone: '+242060000017',
@@ -372,7 +373,7 @@ export async function seedRecommendationTest(
     },
   });
 
-  const w9 = await prisma.profile.create({
+  const w9 = await createSeedProfile(prisma, {
     data: {
       email: 'reco-test-w9@rabotka.test',
       phone: '+242060000018',
@@ -396,7 +397,7 @@ export async function seedRecommendationTest(
     },
   });
 
-  const w10 = await prisma.profile.create({
+  const w10 = await createSeedProfile(prisma, {
     data: {
       email: 'reco-test-w10@rabotka.test',
       phone: '+242060000019',
@@ -424,7 +425,7 @@ export async function seedRecommendationTest(
 
   // Worker with unpaid penalties — billing_status: PENDING_PAYMENT
   // Has signal history (applied to nettoyage jobs but cancelled twice → penalty)
-  const w11 = await prisma.profile.create({
+  const w11 = await createSeedProfile(prisma, {
     data: {
       email: 'reco-test-w11@rabotka.test',
       phone: '+242060000020',
@@ -451,7 +452,7 @@ export async function seedRecommendationTest(
 
   // Worker blocked — billing_status: BLOCKED
   // Multiple unpaid penalties, repeated no-show
-  const w12 = await prisma.profile.create({
+  const w12 = await createSeedProfile(prisma, {
     data: {
       email: 'reco-test-w12@rabotka.test',
       phone: '+242060000021',

@@ -13,6 +13,7 @@ import {
   InvoiceReason,
   InvoiceStatus,
 } from '@prisma/client';
+import { createSeedProfile } from './seed-person';
 
 const SEED_EMAIL = 'test+invoice@rabotka.test';
 
@@ -34,7 +35,7 @@ export async function seedInvoices(prisma: PrismaClient): Promise<void> {
   }
 
   // ── Profile ─────────────────────────────────────────────────────────────────
-  const profile = await prisma.profile.create({
+  const profile = await createSeedProfile(prisma, {
     data: {
       first_name: 'Eve',
       last_name: 'Facturée',

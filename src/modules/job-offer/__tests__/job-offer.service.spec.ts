@@ -19,6 +19,7 @@ import {
   InteractionKind,
   JobOfferStatus,
   PaymentFlow,
+  Prisma,
 } from '@prisma/client';
 import { MatchingService } from '../../matching/matching.service';
 import { REDIS_CONNECTION } from '../../../common/services/redis/redis.constants';
@@ -87,6 +88,8 @@ describe('JobOfferService', () => {
     const mockPrisma = {
       profile: {
         findUnique: jest.fn(),
+        // The person's own other account (people): none by default.
+        findMany: jest.fn().mockResolvedValue([]),
       },
       jobOffer: {
         create: jest.fn(),
@@ -460,6 +463,61 @@ describe('JobOfferService', () => {
       expect(result.data).toHaveLength(1);
       expect(result.data[0]?.id).toBe('offer-open');
       expect(result.nextCursor).toBeNull();
+    });
+
+    describe("the worker's own employer account (people)", () => {
+      /** The last raw query, reassembled from its tagged-template call. */
+      const lastQuery = () => {
+        const [strings, ...values] = (
+          prisma.$queryRaw as jest.Mock
+        ).mock.calls.at(-1) as [TemplateStringsArray, ...unknown[]];
+        return Prisma.sql(strings, ...values);
+      };
+
+      beforeEach(() => {
+        (prisma.$queryRaw as jest.Mock).mockResolvedValue([]);
+      });
+
+      it('never lists its offers', async () => {
+        (prisma.profile.findMany as jest.Mock).mockResolvedValue([
+          { id: 'own-emp' },
+        ]);
+
+        await service.findActive(5, undefined, WORKER_ID);
+
+        expect(
+          (prisma.profile.findMany as jest.Mock).mock.calls[0][0].where,
+        ).toMatchObject({ id: { not: WORKER_ID } });
+        // Parameterised, never interpolated.
+        expect(lastQuery().text).toMatch(
+          /jo\.employer_id NOT IN \(\$\d+::uuid\)/,
+        );
+        expect(lastQuery().values).toContain('own-emp');
+      });
+
+      it('never counts its offers', async () => {
+        (prisma.$queryRaw as jest.Mock).mockResolvedValue([
+          { count: BigInt(0) },
+        ]);
+        (prisma.profile.findMany as jest.Mock).mockResolvedValue([
+          { id: 'own-emp' },
+        ]);
+
+        await service.countOpenOffers({ excludeWorkerId: WORKER_ID });
+
+        expect(lastQuery().sql).toContain('jo.employer_id NOT IN');
+        expect(lastQuery().values).toContain('own-emp');
+      });
+
+      it('adds nothing for a single account or an anonymous listing', async () => {
+        await service.findActive(5, undefined, WORKER_ID);
+        expect(lastQuery().sql).not.toContain('employer_id NOT IN');
+
+        await service.findActive(5);
+        expect(lastQuery().sql).not.toContain('employer_id NOT IN');
+        // No worker, no lookup.
+        expect(prisma.profile.findMany).toHaveBeenCalledTimes(1);
+      });
     });
   });
 

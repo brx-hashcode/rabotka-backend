@@ -94,7 +94,12 @@ import {
   BusinessDocumentType,
   BusinessLegalForm,
 } from '@prisma/client';
-import { randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
+import {
+  randomBytes,
+  randomInt,
+  randomUUID,
+  timingSafeEqual,
+} from 'node:crypto';
 import { OnboardingAttemptService } from '../onboarding-attempt/onboarding-attempt.service';
 import { markProfilesArchived } from '../auth/session-revocation';
 import {
@@ -140,6 +145,14 @@ import {
   type BusinessVerifiedPayload,
 } from '../business/subscription/subscription.events';
 import type { AdminProfileKind } from './dto/admin-list-profiles.dto';
+import {
+  canonicalPhone,
+  profileIdForPhone,
+  samePerson,
+  siblingProfileIds,
+} from '../person/person';
+import type { AddAccountDto } from './dto/add-account.dto';
+import { applyAdminStatusToSiblings } from '../person/person-status';
 
 const PROFILE_TYPE_LABELS: Record<ProfileType, string> = {
   [ProfileType.WORKER]: 'Travailleur',
@@ -186,6 +199,24 @@ export type ProfileMeResponse = {
   walletBalance: number;
   categoryIds: string[];
   categoryNames: string[];
+  /**
+   * The person's other account on the same number (a worker and an
+   * employer at most): none, or one.
+   */
+  linkedAccounts: LinkedAccount[];
+  /** The account type the person may still add, or null. */
+  canAddAccountType: ProfileType | null;
+};
+
+export type LinkedAccount = {
+  id: string;
+  profileType: ProfileType;
+  status: AccountStatus;
+  verificationStatus: VerificationStatus;
+  /** Each account keeps its own name and photo, shown in the switcher. */
+  firstName: string;
+  lastName: string;
+  avatarUrl: string | null;
 };
 
 export type ProfilePenaltyItem = {
@@ -580,6 +611,33 @@ type ResolvedKycSet = {
   selfieKey: string;
 };
 
+/**
+ * The account type a person may still add on their number: the other one,
+ * unless they hold both, are a business, or are banned or suspended by an
+ * admin.
+ */
+function addableAccountType(
+  profile: {
+    profile_type: ProfileType;
+    is_business: boolean;
+    status: AccountStatus;
+    suspension_source: SuspensionSource | null;
+  },
+  hasSibling: boolean,
+): ProfileType | null {
+  if (profile.is_business || hasSibling) return null;
+  if (
+    profile.status === AccountStatus.BANNED ||
+    (profile.status === AccountStatus.SUSPENDED &&
+      profile.suspension_source === SuspensionSource.ADMIN)
+  ) {
+    return null;
+  }
+  return profile.profile_type === ProfileType.WORKER
+    ? ProfileType.EMPLOYER
+    : ProfileType.WORKER;
+}
+
 @Injectable()
 export class ProfileService {
   private readonly logger = new Logger(ProfileService.name);
@@ -682,6 +740,8 @@ export class ProfileService {
         avatar_url: true,
         first_login: true,
         created_at: true,
+        is_business: true,
+        suspension_source: true,
         categories: {
           select: { category: { select: { id: true, name: true } } },
         },
@@ -699,11 +759,23 @@ export class ProfileService {
       throw new NotFoundException('Profil non trouvé');
     }
 
-    const [unpaidPenaltiesCount, walletBalance] = await Promise.all([
+    const [unpaidPenaltiesCount, walletBalance, linked] = await Promise.all([
       this.prisma.penalty.count({
         where: { profile_id: id, paid_at: null, deleted_at: null },
       }),
       this.walletService.getProfileWalletBalance(id),
+      this.prisma.profile.findMany({
+        where: { ...samePerson(id), id: { not: id }, deleted_at: null },
+        select: {
+          id: true,
+          profile_type: true,
+          status: true,
+          verification_status: true,
+          first_name: true,
+          last_name: true,
+          avatar_url: true,
+        },
+      }),
     ]);
 
     return {
@@ -735,7 +807,214 @@ export class ProfileService {
       walletBalance,
       categoryIds: profile.categories.map((pc) => pc.category.id),
       categoryNames: profile.categories.map((pc) => pc.category.name),
+      linkedAccounts: linked.map((p) => ({
+        id: p.id,
+        profileType: p.profile_type,
+        status: p.status,
+        verificationStatus: p.verification_status,
+        firstName: p.first_name,
+        lastName: p.last_name,
+        avatarUrl: p.avatar_url,
+      })),
+      canAddAccountType: addableAccountType(profile, linked.length > 0),
     };
+  }
+
+  /**
+   * Adds the person's second account on their number: the other type, with
+   * the first account's names, number, address, verification state and
+   * identity documents (the same files: nothing is sent again), and its photo
+   * unless the person chose none (`avatar: 'NONE'`; a different one is
+   * uploaded afterwards). The client then switches to it.
+   */
+  async addSiblingAccount(
+    profileId: string,
+    memberId: string | undefined,
+    dto: AddAccountDto,
+  ): Promise<{ id: string; profileType: ProfileType }> {
+    if (memberId) {
+      throw new ForbiddenException(
+        "Un membre d'équipe ne peut pas ajouter de compte.",
+      );
+    }
+    const source = await this.prisma.profile.findFirst({
+      where: { id: profileId, deleted_at: null },
+      select: {
+        person_id: true,
+        profile_type: true,
+        is_business: true,
+        status: true,
+        suspension_source: true,
+        first_name: true,
+        last_name: true,
+        phone: true,
+        phone_verified_at: true,
+        direct_phone: true,
+        address: true,
+        country_code: true,
+        country_name: true,
+        city: true,
+        latitude: true,
+        longitude: true,
+        avatar_url: true,
+        verification_status: true,
+        verified_by: true,
+        verified_at: true,
+        kyc_verification_note: true,
+        rejection_reason: true,
+        whatsapp_connected: true,
+        kyc_documents: {
+          select: {
+            document_type: true,
+            document_category: true,
+            document_url: true,
+            storage_key: true,
+            verification_status: true,
+            verified_at: true,
+            verified_by: true,
+            rejection_reason: true,
+          },
+        },
+        kyc_verification_images: {
+          select: { image_url: true, storage_key: true, uploaded_by: true },
+        },
+      },
+    });
+    if (!source) throw new NotFoundException('Profil non trouvé');
+    if (source.is_business) {
+      throw new ForbiddenException(
+        'Un compte entreprise ne peut pas avoir de second compte.',
+      );
+    }
+    if (
+      source.status === AccountStatus.BANNED ||
+      (source.status === AccountStatus.SUSPENDED &&
+        source.suspension_source === SuspensionSource.ADMIN)
+    ) {
+      throw new ForbiddenException(
+        'Votre compte est suspendu : vous ne pouvez pas en ajouter un autre.',
+      );
+    }
+    const label =
+      dto.profileType === ProfileType.WORKER ? 'travailleur' : 'employeur';
+    if (dto.profileType === source.profile_type) {
+      throw new BadRequestException(
+        `Vous êtes déjà sur votre compte ${label}.`,
+      );
+    }
+
+    const verified = source.verification_status === VerificationStatus.VERIFIED;
+    let created: { id: string };
+    try {
+      created = await this.prisma.$transaction(async (tx) => {
+        const existing = await tx.profile.count({
+          where: {
+            person_id: source.person_id,
+            profile_type: dto.profileType,
+            deleted_at: null,
+          },
+        });
+        if (existing > 0) {
+          throw new ConflictException(`Vous avez déjà un compte ${label}.`);
+        }
+        const profile = await tx.profile.create({
+          data: {
+            person_id: source.person_id,
+            first_name: source.first_name,
+            last_name: source.last_name,
+            // E-mail stays the first account's (it is unique).
+            email: null,
+            phone: source.phone,
+            phone_verified_at: source.phone_verified_at,
+            direct_phone: source.direct_phone,
+            address: source.address,
+            country_code: source.country_code,
+            country_name: source.country_name,
+            city: source.city,
+            latitude: source.latitude,
+            longitude: source.longitude,
+            // The person chose on the form: the current photo, or none (a
+            // different one is uploaded once the account exists).
+            avatar_url: dto.avatar === 'NONE' ? null : source.avatar_url,
+            description: dto.description?.trim() || '',
+            profile_type: dto.profileType,
+            category_id: null,
+            // Usable at once when the identity is already verified.
+            status: verified
+              ? AccountStatus.ACTIVE
+              : AccountStatus.PENDING_ACTIVATION,
+            verification_status: source.verification_status,
+            verified_by: source.verified_by,
+            verified_at: source.verified_at,
+            kyc_verification_note: source.kyc_verification_note,
+            rejection_reason: source.rejection_reason,
+            reliability_score: 100,
+            read_and_approved_policies: true,
+            whatsapp_connected: source.whatsapp_connected,
+            is_business: false,
+            // Both types: a worker's domains are what it does, an
+            // employer's what it hires for (they pick the profiles shown).
+            ...(dto.categoryIds?.length
+              ? {
+                  categories: {
+                    create: dto.categoryIds.map((category_id) => ({
+                      category_id,
+                    })),
+                  },
+                }
+              : {}),
+            kyc_documents: { create: source.kyc_documents },
+            kyc_verification_images: {
+              create: source.kyc_verification_images,
+            },
+          },
+          select: { id: true },
+        });
+        return profile;
+      });
+    } catch (err) {
+      // The live-type unique index (one worker and one employer per person)
+      // caught a parallel add.
+      if (this.isPrismaConflictError(err)) {
+        throw new ConflictException(`Vous avez déjà un compte ${label}.`);
+      }
+      throw err;
+    }
+
+    if (dto.profileType === ProfileType.WORKER) {
+      await this.portfolioService
+        .ensurePortfolioSlug(created.id)
+        .catch((err) =>
+          this.logger.warn(`Portfolio slug not minted for ${created.id}`, err),
+        );
+    }
+    if (verified) {
+      // Once per person: none when the first account already had it.
+      void this.walletService
+        .grantWelcomeCredit(created.id, dto.profileType)
+        .catch((err) =>
+          this.logger.warn(`Welcome credit failed for ${created.id}`, err),
+        );
+    }
+    const index =
+      dto.profileType === ProfileType.WORKER
+        ? this.matchingService.indexWorkerProfile(created.id)
+        : this.matchingService.indexEmployerProfile(created.id);
+    index.catch((err: unknown) =>
+      this.logger.warn(
+        `Indexing the second account ${created.id} failed`,
+        err instanceof Error ? err.message : String(err),
+      ),
+    );
+    this.eventEmitter.emit(AdminNotificationEvent.PROFILE_CREATED, {
+      event: AdminNotificationEvent.PROFILE_CREATED,
+      title: 'Second account',
+      message: `${source.first_name} ${source.last_name} added a ${dto.profileType.toLowerCase()} account`,
+      entityType: 'profile',
+      entityId: String(created.id),
+      timestamp: new Date().toISOString(),
+    });
+    return { id: created.id, profileType: dto.profileType };
   }
 
   async markFirstLoginDone(id: string): Promise<void> {
@@ -958,6 +1237,35 @@ export class ProfileService {
 
     this.logger.log(`Avatar updated successfully for profile: ${id}`);
     return { avatarUrl: uploadResult.url };
+  }
+
+  /**
+   * The photo of the person's OTHER account, from the account in use: the
+   * « Ajouter un compte » form uploads it right after creating the account,
+   * before switching to it. Only that person's live sibling.
+   */
+  async updateSiblingAvatar(
+    profileId: string,
+    memberId: string | undefined,
+    siblingId: string,
+    avatarFile: Express.Multer.File,
+  ): Promise<{ avatarUrl: string }> {
+    if (memberId) {
+      throw new ForbiddenException(
+        "Seul le titulaire du compte peut modifier ses comptes.",
+      );
+    }
+    const sibling = await this.prisma.profile.findFirst({
+      where: {
+        id: siblingId,
+        deleted_at: null,
+        NOT: { id: profileId },
+        ...samePerson(profileId),
+      },
+      select: { id: true },
+    });
+    if (!sibling) throw new NotFoundException('Compte introuvable');
+    return this.updateAvatar(sibling.id, avatarFile);
   }
 
   async getPenaltiesByProfileId(
@@ -1358,8 +1666,56 @@ export class ProfileService {
       )
     ).map((key) => ({ key }));
 
+    // The identity is the person's: their other account, which reuses these
+    // documents, gets the same decision (people).
+    const siblings = await siblingProfileIds(this.prisma, profileId);
+
     const now = new Date();
     await this.prisma.$transaction([
+      ...siblings.flatMap((id) => [
+        this.prisma.profile.update({
+          where: { id },
+          data: {
+            verification_status: decision,
+            verified_by: adminUserId,
+            verified_at: now,
+            kyc_verification_note: note,
+            rejection_reason: decision === 'REJECTED' ? note : null,
+            ...(decision === 'VERIFIED' ? { whatsapp_connected: true } : {}),
+          },
+        }),
+        // Usable once verified, as this one, unless it is blocked.
+        ...(decision === 'VERIFIED'
+          ? [
+              this.prisma.profile.updateMany({
+                where: { id, status: AccountStatus.PENDING_ACTIVATION },
+                data: { status: AccountStatus.ACTIVE },
+              }),
+            ]
+          : []),
+        this.prisma.kycDocument.updateMany({
+          where: { profile_id: id },
+          data: {
+            verification_status: decision,
+            verified_by: adminUserId,
+            verified_at: now,
+            rejection_reason: decision === 'REJECTED' ? note : null,
+          },
+        }),
+        this.prisma.kycVerificationImage.deleteMany({
+          where: { profile_id: id },
+        }),
+        ...uploaded.map(({ key }) =>
+          this.prisma.kycVerificationImage.create({
+            data: {
+              profile_id: id,
+              image_url: kycObjectRef(verificationBucket, key),
+              storage_key: key,
+              uploaded_by: adminUserId === 'system' ? null : adminUserId,
+            },
+          }),
+        ),
+      ]),
       this.prisma.profile.update({
         where: { id: profileId },
         data: {
@@ -1419,12 +1775,14 @@ export class ProfileService {
 
     if (decision === 'VERIFIED') {
       // Seed interest vector so first recommendation isn't cold-start
-      void this.interestClusters.ensureSeeded(profileId).catch((err) => {
-        this.logger.warn(
-          `Interest vector reseed failed for profile=${profileId}`,
-          err,
-        );
-      });
+      for (const id of [profileId, ...siblings]) {
+        void this.interestClusters.ensureSeeded(id).catch((err) => {
+          this.logger.warn(
+            `Interest vector reseed failed for profile=${id}`,
+            err,
+          );
+        });
+      }
 
       // Grant welcome credit (idempotent — no-op if already granted)
       void this.walletService
@@ -1510,27 +1868,33 @@ export class ProfileService {
       profile.status === AccountStatus.SUSPENDED &&
       status !== AccountStatus.SUSPENDED;
 
-    await this.prisma.profile.update({
-      where: { id: profileId },
-      data: {
-        status,
-        // The stored reason describes the CURRENT suspension. Leaving it behind
-        // on reactivation would show a stale motive next to an active account.
-        ...(becomingSuspended
-          ? {
-              suspension_reason: trimmedReason,
-              suspended_at: new Date(),
-              suspension_source: SuspensionSource.ADMIN,
-            }
-          : {}),
-        ...(leavingSuspended
-          ? {
-              suspension_reason: null,
-              suspended_at: null,
-              suspension_source: null,
-            }
-          : {}),
-      },
+    await this.prisma.$transaction(async (tx) => {
+      await tx.profile.update({
+        where: { id: profileId },
+        data: {
+          status,
+          // The stored reason describes the CURRENT suspension. Leaving it
+          // behind on reactivation would show a stale motive next to an
+          // active account.
+          ...(becomingSuspended
+            ? {
+                suspension_reason: trimmedReason,
+                suspended_at: new Date(),
+                suspension_source: SuspensionSource.ADMIN,
+              }
+            : {}),
+          ...(leavingSuspended
+            ? {
+                suspension_reason: null,
+                suspended_at: null,
+                suspension_source: null,
+              }
+            : {}),
+        },
+      });
+      // A ban or an admin suspension is the person's: their other account
+      // follows (people; one notification, this one's).
+      await applyAdminStatusToSiblings(tx, profileId, status, trimmedReason);
     });
 
     this.eventEmitter.emit(AdminNotificationEvent.PROFILE_STATUS_CHANGED, {
@@ -1718,14 +2082,40 @@ export class ProfileService {
       dto.profileType ?? profile.profile_type,
       profile.is_business,
     );
+    // A person holds one worker and one employer account: changing one's
+    // type while the other exists would make two of a kind.
+    if (
+      dto.profileType !== undefined &&
+      dto.profileType !== profile.profile_type &&
+      (await siblingProfileIds(this.prisma, profileId)).length > 0
+    ) {
+      throw new BadRequestException(
+        'Cette personne a déjà un compte de chaque type : changez plutôt de compte.',
+      );
+    }
     if (profile.is_business && dto.email) {
       await this.assertNotAnotherBusinessMember(profileId, dto.email);
     }
 
     try {
-      await this.prisma.profile.update({
-        where: { id: profileId },
-        data: this.buildAdminProfileUpdateData(dto),
+      await this.prisma.$transaction(async (tx) => {
+        const { person_id } = await tx.profile.update({
+          where: { id: profileId },
+          data: this.buildAdminProfileUpdateData(dto),
+          select: { person_id: true },
+        });
+        // The number is the person's: theirs and their other profile's
+        // copy follow an admin's edit too (unproven, like this one's).
+        if (dto.phone !== undefined) {
+          await tx.person.update({
+            where: { id: person_id },
+            data: { phone: canonicalPhone(dto.phone) },
+          });
+          await tx.profile.updateMany({
+            where: { person_id, id: { not: profileId } },
+            data: { phone: dto.phone, phone_verified_at: null },
+          });
+        }
       });
     } catch (err) {
       this.throwIfUniqueConstraintViolation(err);
@@ -2938,6 +3328,28 @@ export class ProfileService {
       // a passport replacing an ID card leaves no stale back.
       await tx.kycDocument.deleteMany({ where: { profile_id: profileId } });
       await this.writeKycDocuments(tx, profileId, set);
+
+      // The identity is the person's: their other account reuses these
+      // documents and waits on the same review (one request to the team).
+      for (const id of await siblingProfileIds(tx, profileId)) {
+        await tx.profile.updateMany({
+          where: {
+            id,
+            verification_status: {
+              in: [
+                VerificationStatus.NOT_SUBMITTED,
+                VerificationStatus.REJECTED,
+              ],
+            },
+          },
+          data: {
+            verification_status: VerificationStatus.PENDING,
+            rejection_reason: null,
+          },
+        });
+        await tx.kycDocument.deleteMany({ where: { profile_id: id } });
+        await this.writeKycDocuments(tx, id, set);
+      }
     });
 
     // The replaced files no row points at any more: the abandoned-upload sweep
@@ -3560,8 +3972,21 @@ export class ProfileService {
       verificationStatus = VerificationStatus.PENDING,
     }: { isBusiness?: boolean; verificationStatus?: VerificationStatus } = {},
   ): Promise<{ id: string }> {
+    // The person behind the number first (people): this sign-up's own, the
+    // number refused if a person already holds it.
+    const id = randomUUID();
+    const person = await tx.person.create({
+      data: {
+        phone: canonicalPhone(createProfileDto.phone),
+        is_business: isBusiness,
+        active_profile_id: id,
+      },
+      select: { id: true },
+    });
     return tx.profile.create({
       data: {
+        id,
+        person_id: person.id,
         first_name: createProfileDto.firstName,
         last_name: createProfileDto.lastName,
         // `?? null` like `direct_phone` below, and for the same reason: an
@@ -3734,13 +4159,11 @@ export class ProfileService {
       throw new BadRequestException('Ce numéro est déjà celui de votre compte');
     }
 
-    // `phone` is UNIQUE, so committing a taken number would fail at the
-    // database with an opaque error after the user had already entered a code.
-    // Checked here so the refusal lands on the field they can still edit.
-    const taken = await this.prisma.profile.findUnique({
-      where: { phone },
-      select: { id: true },
-    });
+    // A number is one person's (people.phone is UNIQUE), so committing a
+    // taken number would fail at the database with an opaque error after the
+    // user had already entered a code. Checked here so the refusal lands on
+    // the field they can still edit.
+    const taken = await profileIdForPhone(this.prisma, phone);
     if (taken) {
       throw new ConflictException(
         'Ce numéro est déjà utilisé par un autre compte',
@@ -3846,14 +4269,26 @@ export class ProfileService {
     }
 
     try {
-      await this.prisma.profile.update({
-        where: { id: profileId },
-        data: {
-          phone: pending.phone,
-          whatsapp_connected: true,
-          // Its code was just typed back in.
-          phone_verified_at: new Date(),
-        },
+      // The number is the person's: theirs changes, and every profile they
+      // hold on it follows.
+      await this.prisma.$transaction(async (tx) => {
+        const { person_id } = await tx.profile.findUniqueOrThrow({
+          where: { id: profileId },
+          select: { person_id: true },
+        });
+        await tx.person.update({
+          where: { id: person_id },
+          data: { phone: canonicalPhone(pending.phone) },
+        });
+        await tx.profile.updateMany({
+          where: { person_id },
+          data: {
+            phone: pending.phone,
+            whatsapp_connected: true,
+            // Its code was just typed back in.
+            phone_verified_at: new Date(),
+          },
+        });
       });
     } catch (err) {
       // Someone claimed the number in the five minutes since we checked.

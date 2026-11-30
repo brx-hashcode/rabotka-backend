@@ -1,5 +1,6 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { BotOrchestratorService } from '../bot-orchestrator.service';
+import { samePerson } from '../../../person/person';
 import { PrismaService } from '../../../../common/services/prisma/prisma.service';
 import { BotStateService } from '../bot-state.service';
 import { BotRouterService } from '../../router/bot-router.service';
@@ -1603,6 +1604,28 @@ describe('BotOrchestratorService', () => {
         '✅ *Aucune pénalité impayée.* Votre compte est en règle.',
       ]);
     });
+
+    it.each([
+      ['marketing_opt_out', true],
+      ['marketing_opt_in', false],
+    ])(
+      "« %s » is the number's: it writes every account of the person",
+      async (commandId, optOut) => {
+        deps.router.route.mockReturnValue({ type: 'command', commandId });
+        (deps.prisma.profile as any).updateMany = jest
+          .fn()
+          .mockResolvedValue({ count: 2 });
+
+        await service.handle(PROFILE_ID, PHONE, 'stop');
+
+        expect((deps.prisma.profile as any).updateMany).toHaveBeenCalledWith({
+          where: samePerson(PROFILE_ID),
+          data: {
+            marketing_opt_out_at: optOut ? expect.any(Date) : null,
+          },
+        });
+      },
+    );
 
     it('returns the welcome card when state exists but no route matches', async () => {
       const flowState = {

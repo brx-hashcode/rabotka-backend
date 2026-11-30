@@ -6,6 +6,7 @@ import {
   type ApplicationAcceptedPayload,
 } from '../../common/events/application-accepted.event';
 import { PrismaService } from '../../common/services/prisma/prisma.service';
+import { siblingProfileIds } from '../person/person';
 import { COLLECTIONS } from '../qdrant/qdrant.config';
 import { QdrantService } from '../qdrant/qdrant.service';
 import { spreadSimilarity } from '../recommendation-engine/scoring';
@@ -93,13 +94,17 @@ export class SimilarHireNudgeService {
         category_id: true,
         city: true,
         country_code: true,
+        employer_id: true,
         category: { select: { name: true } },
       },
     });
     if (!offer?.category_id || !offer.category) return 0;
 
+    // A person's own other account (people): never suggested to itself.
+    const own = await siblingProfileIds(this.prisma, offer.employer_id);
     const base = {
       id: { not: hiredWorkerId },
+      ...(own.length > 0 ? { NOT: { id: { in: own } } } : {}),
       profile_type: ProfileType.WORKER,
       status: AccountStatus.ACTIVE,
       verification_status: VerificationStatus.VERIFIED,

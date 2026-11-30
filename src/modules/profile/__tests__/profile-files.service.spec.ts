@@ -26,7 +26,15 @@ const profileRow = (over: Record<string, unknown> = {}) => ({
 });
 
 function setup(rows: unknown[], env = ENV) {
-  const tx = { profile: { findMany: jest.fn().mockResolvedValue(rows) } };
+  // `profile.findMany` answers the purged rows first, then (avatars only) the
+  // profiles outside the purge that still use the same photo.
+  const tx = {
+    profile: {
+      findMany: jest.fn().mockResolvedValueOnce(rows).mockResolvedValue([]),
+    },
+    kycDocument: { findMany: jest.fn().mockResolvedValue([]) },
+    kycVerificationImage: { findMany: jest.fn().mockResolvedValue([]) },
+  };
   const storage = { delete: jest.fn().mockResolvedValue(undefined) };
   const service = new ProfileFilesService(
     storage as never,
@@ -73,6 +81,59 @@ describe('ProfileFilesService', () => {
         { key: 'files/cv.pdf' },
         { key: 'portfolio/a.jpg' },
       ]);
+    });
+
+    it('keeps a KYC file another profile of the person still uses', async () => {
+      const { tx, service } = setup([
+        profileRow({
+          kyc_documents: [
+            { storage_key: 'kyc-documents/id.jpg', document_url: 'u1' },
+            { storage_key: 'kyc-documents/own.jpg', document_url: 'u2' },
+          ],
+          kyc_verification_images: [
+            { storage_key: 'kyc-verification/selfie.jpg', image_url: 'u3' },
+          ],
+        }),
+      ]);
+      // The sibling profile (outside the purged ids) reuses the ID card and
+      // the selfie: same storage keys.
+      tx.kycDocument.findMany.mockResolvedValue([
+        { storage_key: 'kyc-documents/id.jpg', document_url: 'u1' },
+      ]);
+      tx.kycVerificationImage.findMany.mockResolvedValue([
+        { storage_key: 'kyc-verification/selfie.jpg', image_url: 'u3' },
+      ]);
+
+      const out = await service.collect(tx, ['p1']);
+
+      expect(out).toEqual([
+        { key: 'kyc-documents/own.jpg', bucket: 'kyc-bucket' },
+      ]);
+      expect(tx.kycDocument.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({ profile_id: { notIn: ['p1'] } }),
+        }),
+      );
+    });
+
+    it('keeps an avatar another profile still uses', async () => {
+      const { tx, service } = setup([
+        profileRow({
+          avatar_url: 'https://files.rabotka.test/avatars/me.jpg',
+        }),
+      ]);
+      tx.profile.findMany
+        .mockReset()
+        .mockResolvedValueOnce([
+          profileRow({
+            avatar_url: 'https://files.rabotka.test/avatars/me.jpg',
+          }),
+        ])
+        .mockResolvedValueOnce([
+          { avatar_url: 'https://files.rabotka.test/avatars/me.jpg' },
+        ]);
+
+      expect(await service.collect(tx, ['p1'])).toEqual([]);
     });
 
     it('deletes « Mon CV », each version from its own bucket', async () => {

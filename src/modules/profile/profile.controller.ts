@@ -15,6 +15,7 @@ import {
   ForbiddenException,
   Inject,
   Param,
+  ParseUUIDPipe,
   Logger,
   Headers,
   Optional,
@@ -87,6 +88,7 @@ import {
   ALLOWED_IMAGE_MIME_TYPES,
   isAllowedImageMimeType,
 } from '../../common/constants/image-upload';
+import { AddAccountDto } from './dto/add-account.dto';
 
 /**
  * One KYC file: 10 MB at most, an image or a scanned PDF. Shared by the
@@ -775,6 +777,72 @@ export class ProfileController {
     @Body() dto: SubmitKycDocumentsDto,
   ) {
     return this.profileService.submitKycDocuments(req.user.profileId, dto);
+  }
+
+  @Post('me/accounts')
+  @UseGuards(ProfileAuthGuard)
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @ApiBearerAuth()
+  @ApiCookieAuth()
+  @ApiOperation({
+    summary: 'Add the other account type on the same number',
+    description:
+      'A worker adds an employer account, or the reverse (at most one of each per number). Names, number, address, verification and identity documents are reused; the photo too unless avatar is NONE (a different one goes to POST me/accounts/:id/avatar). Then POST auth/switch-profile opens it. Refused for a business, a team member, a banned or admin-suspended account, and an existing type.',
+  })
+  @ApiResponse({ status: 201, description: '{ id, profileType }' })
+  @ApiResponse({ status: 409, description: 'That account already exists' })
+  async addAccount(
+    @Req() req: ProfileAuthenticatedRequest,
+    @Body() dto: AddAccountDto,
+  ) {
+    return this.profileService.addSiblingAccount(
+      req.user.profileId,
+      req.user.memberId,
+      dto,
+    );
+  }
+
+  @Post('me/accounts/:id/avatar')
+  @UseGuards(ProfileAuthGuard, UnblockedProfileGuard)
+  @UseInterceptors(
+    FileInterceptor('avatar', {
+      limits: { fileSize: 5 * 1024 * 1024 }, // 5MB, as POST avatar
+      fileFilter: (_req, file, cb) => {
+        cb(null, isAllowedImageMimeType(file.mimetype));
+      },
+    }),
+  )
+  @ApiBearerAuth()
+  @ApiCookieAuth()
+  @ApiOperation({
+    summary: 'Upload the photo of the person’s other account',
+    description:
+      'From the account in use, the photo of its sibling on the same number (« Ajouter un compte » chose a different photo). Refused for anyone else’s account and for a team member.',
+  })
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['avatar'],
+      properties: { avatar: { type: 'string', format: 'binary' } },
+    },
+  })
+  @ApiResponse({ status: 201, description: '{ avatarUrl }' })
+  @ApiResponse({ status: 404, description: 'Not this person’s account' })
+  async uploadSiblingAvatar(
+    @Req() req: ProfileAuthenticatedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @UploadedFile() avatar: Express.Multer.File,
+  ): Promise<{ avatarUrl: string }> {
+    if (!avatar) {
+      throw new BadRequestException('La photo de profil est requise');
+    }
+    return this.profileService.updateSiblingAvatar(
+      req.user.profileId,
+      req.user.memberId,
+      id,
+      avatar,
+    );
   }
 
   @Post('phone-change/request')

@@ -8,6 +8,7 @@ import {
   PaymentFlow,
 } from '@prisma/client';
 import { randomInt } from 'node:crypto';
+import { createSeedProfile } from './seed-person';
 
 function generateJobReference(): string {
   const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -31,7 +32,7 @@ export async function seedProfiles(prisma: PrismaClient): Promise<void> {
     return;
   }
 
-  const worker = await prisma.profile.create({
+  const worker = await createSeedProfile(prisma, {
     data: {
       first_name: 'Jean',
       last_name: 'Travailleur',
@@ -50,7 +51,7 @@ export async function seedProfiles(prisma: PrismaClient): Promise<void> {
     `[Profile seed] Created worker: ${worker.first_name} ${worker.last_name} (id: ${worker.id})`,
   );
 
-  const employer = await prisma.profile.create({
+  const employer = await createSeedProfile(prisma, {
     data: {
       first_name: 'Marie',
       last_name: 'Employeuse',
@@ -74,7 +75,7 @@ export async function seedProfiles(prisma: PrismaClient): Promise<void> {
   // "profile has no email" is a branch nobody exercises until production does:
   // no welcome mail, no invoice mail, a CV with no contact-line email, and an
   // OIDC token whose `email` claim is absent rather than null.
-  const workerNoEmail = await prisma.profile.create({
+  const workerNoEmail = await createSeedProfile(prisma, {
     data: {
       first_name: 'Pascal',
       last_name: 'Sanscourriel',
@@ -353,7 +354,7 @@ export async function seedProfilesBulk(prisma: PrismaClient): Promise<void> {
       verificationStatus === VerificationStatus.REJECTED
         ? `Document non lisible (seed ${n}).`
         : null;
-    await prisma.profile.create({
+    await createSeedProfile(prisma, {
       data: {
         first_name: first,
         last_name: last,

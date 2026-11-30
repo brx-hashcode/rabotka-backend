@@ -244,6 +244,8 @@ const profile = (
   walletBalance: 750,
   categoryIds: [],
   categoryNames: ['Comptabilité'],
+  linkedAccounts: [],
+  canAddAccountType: null,
   ...more,
 });
 

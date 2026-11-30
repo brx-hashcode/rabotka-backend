@@ -416,7 +416,7 @@ export class WalletService {
 
     const wallet = await this.getOrCreateProfileWallet(profileId);
 
-    await this.prisma.$transaction(async (tx) => {
+    const credited = await this.prisma.$transaction(async (tx) => {
       // Atomic claim: only proceed if flag is still false at commit time.
       // If two callers race past the early-return above, only one will
       // match this updateMany (the other gets count=0 and bails out).
@@ -424,7 +424,18 @@ export class WalletService {
         where: { id: profileId, whatsapp_activation_bonus_granted: false },
         data: { whatsapp_activation_bonus_granted: true },
       });
-      if (claim.count === 0) return;
+      if (claim.count === 0) return false;
+      // And once per person (people): a worker who adds an employer account,
+      // or the reverse, is welcomed once. The second account's flag is set
+      // all the same, so it is never tried again.
+      const personClaim = await tx.person.updateMany({
+        where: {
+          profiles: { some: { id: profileId } },
+          welcome_credit_granted_at: null,
+        },
+        data: { welcome_credit_granted_at: new Date() },
+      });
+      if (personClaim.count === 0) return false;
 
       await tx.walletTransaction.create({
         data: {
@@ -439,9 +450,10 @@ export class WalletService {
         where: { id: wallet.id },
         data: { balance: { increment: amount } },
       });
+      return true;
     });
 
-    return amount;
+    return credited ? amount : 0;
   }
 
   async payPenaltyFromWallet(

@@ -445,13 +445,45 @@ model SystemConfig {
   @@map("system_configs")
 }
 
+/// The person behind a WhatsApp number. One person holds at most one WORKER
+/// and one non-business EMPLOYER profile (or one business profile, alone),
+/// and signs in once for both: the WhatsApp code proves the number and opens
+/// the primary profile (the first created); the menu switches to the other.
+model Person {
+  id                        String    @id @default(uuid()) @db.Uuid
+  created_at                DateTime  @default(now())
+  updated_at                DateTime  @updatedAt
+  /// Canonical E.164 (`toE164`), the person's only sign-in identity.
+  phone                     String    @unique
+  /// A business person holds its one business profile and nothing else.
+  is_business               Boolean   @default(false)
+  /// The profile last switched to (in the app or on WhatsApp): the one the
+  /// WhatsApp bot acts as. A sign-in always lands on the primary profile,
+  /// the first one created. No FK: a stale id falls back to the primary.
+  active_profile_id         String?   @db.Uuid
+  /// The welcome credit is the person's, once, whichever profile is verified
+  /// first.
+  welcome_credit_granted_at DateTime?
+  profiles                  Profile[]
+
+  @@map("people")
+}
+
 model Profile {
   id                                String             @id @default(uuid()) @db.Uuid
   created_at                        DateTime           @default(now())
   updated_at                        DateTime           @updatedAt
   first_name                        String
   last_name                         String
-  phone                             String             @unique
+  /// The person's WhatsApp number, copied from `people.phone` (kept equal by
+  /// the phone change). No longer unique: a person may hold one WORKER and
+  /// one non-business EMPLOYER profile on the same number.
+  phone                             String
+  /// The person behind the number (see Person). Business profiles are
+  /// alone on theirs (composite FK + partial unique, migration
+  /// 20261129100000_people).
+  person_id                         String             @db.Uuid
+  person                            Person             @relation(fields: [person_id], references: [id], onDelete: Restrict)
   /// When THIS phone number was proven by a WhatsApp code: at a WhatsApp
   /// sign-up, a business sign-up, or a confirmed phone change. Null when it
   /// was set any other way (an admin edit) or never proven. OIDC derives
@@ -632,6 +664,10 @@ model Profile {
 
   @@index([email], name: "idx_profile_email")
   @@index([phone], name: "idx_profile_phone")
+  @@index([person_id], name: "idx_profile_person")
+  // One live profile per type per person: partial unique index
+  // profiles_person_type_live (person_id, profile_type) WHERE deleted_at IS
+  // NULL, in migration 20261129100000_people (Prisma cannot express it).
   @@index([status], name: "idx_profile_status")
   @@index([profile_type], name: "idx_profile_type")
   @@index([reliability_score], name: "idx_profile_reliability")
