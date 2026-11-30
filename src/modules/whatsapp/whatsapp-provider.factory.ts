@@ -12,6 +12,9 @@ import {
 import { parseWhatsappConfig } from './whatsapp.config';
 import { TwilioProvider } from './providers/twilio/twilio.provider';
 import { CloudProvider } from './providers/cloud/cloud.provider';
+import { SimulatorProvider } from './providers/simulator/simulator.provider';
+import { WhatsappSimulatorStore } from './simulator/simulator.store';
+import { whatsappSimulatorEnabled } from './simulator/simulator-flag';
 
 /**
  * Resolves the active provider once, at boot, from validated config.
@@ -24,8 +27,20 @@ import { CloudProvider } from './providers/cloud/cloud.provider';
 export function createWhatsappProvider(
   config: ConfigService,
   twilio: TwilioProvider,
+  simulatorStore: WhatsappSimulatorStore,
 ): WhatsappProvider {
   const logger = new Logger('WhatsAppProvider');
+
+  // Develop only: nothing is sent, everything is captured for the admin's
+  // Settings › WhatsApp simulator. Checked before the provider config, which
+  // a develop server running the simulator need not have.
+  if (whatsappSimulatorEnabled()) {
+    logger.warn(
+      'WhatsApp provider: SIMULATOR — no WhatsApp is sent; see Settings › WhatsApp simulator',
+    );
+    return new SimulatorProvider(simulatorStore);
+  }
+
   const resolved = parseWhatsappConfig(process.env);
 
   assertTemplateBindings(resolved.provider, logger);
@@ -58,7 +73,8 @@ export function createWhatsappProvider(
  * deploy that is still running on Twilio.
  */
 export function assertTemplateBindings(
-  provider: ProviderName,
+  // A real provider: the simulator sends no template and binds nothing.
+  provider: Exclude<ProviderName, 'sim'>,
   logger: Logger,
 ): void {
   const problems = findTemplateBindingProblems(provider);
@@ -77,5 +93,5 @@ export function assertTemplateBindings(
 export const whatsappProviderFactory: Provider = {
   provide: WHATSAPP_PROVIDER,
   useFactory: createWhatsappProvider,
-  inject: [ConfigService, TwilioProvider],
+  inject: [ConfigService, TwilioProvider, WhatsappSimulatorStore],
 };

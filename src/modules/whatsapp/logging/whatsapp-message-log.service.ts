@@ -1,3 +1,4 @@
+import { maskCodes } from './mask-codes';
 import { Injectable, Logger } from '@nestjs/common';
 import {
   MessageDirection,
@@ -111,6 +112,9 @@ export class WhatsappMessageLogService {
    * this one" and carry on; they must not skip the send.
    */
   async begin(phone: string, ctx: SendLogContext): Promise<string | null> {
+    const category = ctx.templateKey
+      ? (WHATSAPP_TEMPLATES[ctx.templateKey]?.category ?? null)
+      : null;
     try {
       const row = await this.prisma.whatsappMessage.create({
         data: {
@@ -120,14 +124,15 @@ export class WhatsappMessageLogService {
           profile_id: ctx.profileId ?? (await this.profileIdForPhone(phone)),
           kind: ctx.kind,
           template_key: ctx.templateKey ?? null,
-          template_category: ctx.templateKey
-            ? (WHATSAPP_TEMPLATES[ctx.templateKey]?.category ?? null)
-            : null,
+          template_category: category,
           body_preview: truncate(ctx.bodyPreview),
           // Prisma's `InputJsonValue` does not accept an open
           // `Record<string, unknown>`; the values here are template arguments,
-          // which are always JSON-serializable by construction.
-          variables: (ctx.variables as Prisma.InputJsonValue) ?? undefined,
+          // which are always JSON-serializable by construction. A sign-in
+          // code is masked: the log must not hold a usable password.
+          variables:
+            (maskCodes(category, ctx.variables) as Prisma.InputJsonValue) ??
+            undefined,
           status: WhatsappDeliveryStatus.QUEUED,
           sent_by_id: ctx.sentById ?? null,
         },

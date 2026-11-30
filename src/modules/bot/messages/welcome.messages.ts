@@ -172,11 +172,17 @@ export function screenCardMessage(destination: string): string {
 
 export function welcomePlatformMessage(
   destination: string = WELCOME_PATH,
+  /**
+   * For a person with a worker and an employer account on this number: the
+   * line saying which one the bot speaks for, and how to change it.
+   */
+  accountLine?: string,
 ): string {
   const body = [
     '*Rabotka*',
     'La première marketplace d’emploi sur WhatsApp en Afrique.',
     'Offres, candidatures et missions : tout se passe dans l’application.',
+    ...(accountLine ? ['', accountLine] : []),
   ].join('\n');
 
   return ctaReply({

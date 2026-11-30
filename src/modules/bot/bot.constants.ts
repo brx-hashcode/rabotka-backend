@@ -179,6 +179,40 @@ export const CMD_SUPPORT = [
 ];
 
 /**
+ * Move to the person's other account on the same number (worker ⇄ employer).
+ *
+ * Answered in every account state, like `CMD_SUPPORT`: someone whose employer
+ * account is held up must still be able to reach their worker one. Not
+ * « compte » alone, which `CMD_ACCOUNT` already reads as « sign me up ».
+ */
+export const CMD_SWITCH_ACCOUNT = [
+  'changer de compte',
+  'changer compte',
+  'changer de profil',
+  'changer profil',
+  'autre compte',
+  'mon autre compte',
+];
+
+/**
+ * Whether a message asks to switch account: accents, case, a trailing « . »
+ * or « ! », doubled spaces and WhatsApp's own markup do not matter. The bot
+ * writes « répondez *Changer de compte* », and copying that keeps the stars,
+ * so « *Changer de compte* » has to count.
+ */
+export function isSwitchAccountCommand(text: string): boolean {
+  const normalized = text
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[*_~]/g, '')
+    .replace(/[.!?…]+\s*$/u, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return CMD_SWITCH_ACCOUNT.includes(normalized);
+}
+
+/**
  * Base URL for links the bot puts in a message.
  *
  * Must match `FRONTEND_URL`, because that is what

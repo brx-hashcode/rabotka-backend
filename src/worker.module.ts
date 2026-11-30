@@ -4,6 +4,7 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
 import { validateWhatsappEnv } from './modules/whatsapp/whatsapp.config';
 import { TwilioProvider } from './modules/whatsapp/providers/twilio/twilio.provider';
 import { whatsappProviderFactory } from './modules/whatsapp/whatsapp-provider.factory';
+import { WhatsappSimulatorStore } from './modules/whatsapp/simulator/simulator.store';
 import {
   WHATSAPP_PROVIDER,
   type WhatsappProvider,
@@ -131,6 +132,8 @@ export class WorkerModule {
         useFactory: (twilio: TwilioService) => new TwilioProvider(twilio),
         inject: [TwilioService],
       },
+      // The simulator's store: the provider factory needs it (develop only).
+      WhatsappSimulatorStore,
       whatsappProviderFactory,
       WhatsappMessageLogService,
       {
