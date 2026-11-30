@@ -165,8 +165,10 @@ describe('InvoiceService', () => {
         'tpl-invoice-1',
         expect.objectContaining({
           AMOUNT: '5000',
-          CHARGED_AMOUNT: '8,5',
+          CHARGED_AMOUNT: '8,50',
           CURRENCY: 'USD',
+          // One field for the template: what left the payer's account.
+          AMOUNT_WITH_CURRENCY: '8,50 USD',
         }),
       );
     });

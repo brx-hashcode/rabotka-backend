@@ -78,6 +78,12 @@ import {
 } from '@prisma/client';
 import { cancellationPatch } from '../application/application.constants';
 import { GeoService } from '../geo/geo.service';
+import { ExchangeRateService } from '../../common/services/fx/exchange-rate.service';
+import { isCfa } from '../../common/services/fx/local-price';
+import {
+  formatOfferMoney,
+  offerCurrencyFor,
+} from '../../common/services/fx/offer-currency';
 import { siblingProfileIds } from '../person/person';
 import { InteractionEventService } from '../recommendation-engine/interaction-event.service';
 import {
@@ -199,6 +205,16 @@ const DESCRIPTION_MIN = 20;
 const DESCRIPTION_MAX = 2500;
 const AMOUNT_MIN_FCFA = 1000;
 const AMOUNT_MAX_FCFA = 1_000_000;
+
+/** What an offer's pay may be, in its own currency. */
+export type AmountRules = { currency: string; min: number; max: number };
+/** The rules for an offer's pay, with the currencies the employer may pick. */
+export type OfferAmountRules = AmountRules & { choices: string[] };
+const FCFA_RULES: AmountRules = {
+  currency: 'XAF',
+  min: AMOUNT_MIN_FCFA,
+  max: AMOUNT_MAX_FCFA,
+};
 const ADDRESS_MIN = 10;
 const NOTE_MAX = 500;
 const QUANTITY_MIN = 1;
@@ -220,6 +236,8 @@ export type AdminJobOfferListItem = {
    * open price, and saving the form wrote that 0 back over the null.
    */
   amount: number | null;
+  /** The currency `amount` is in (USD in the DRC, XAF/XOF in the CFA zone). */
+  currency: string;
   paymentFlow: PaymentFlow | null;
   /** Null for a remote job — render `isRemote` instead of an empty line. */
   address: string | null;
@@ -381,6 +399,8 @@ export type JobOfferListItem = {
   description: string;
   scheduled_at: Date | null;
   amount: number | null;
+  /** The currency `amount` is in (USD in the DRC, XAF/XOF in the CFA zone). */
+  currency: string;
   payment_flow: PaymentFlow | null;
   /** Null for a remote job — render `is_remote` instead of an empty line. */
   address: string | null;
@@ -458,7 +478,92 @@ export class JobOfferService {
     // Appended and optional: the specs build this service positionally.
     @Optional()
     private readonly subscriptions?: BusinessSubscriptionService,
+    @Optional()
+    private readonly fx?: ExchangeRateService,
   ) {}
+
+  /**
+   * The currency an employer's offers pay in: its organisation's country's
+   * (a business), else its own (dollars in the DRC, FCFA in the CFA zone).
+   */
+  async employerCurrency(employerId: string): Promise<string> {
+    const [business, profile] = await Promise.all([
+      this.prisma.business.findUnique({
+        where: { profile_id: employerId },
+        select: { country_code: true },
+      }),
+      this.prisma.profile.findUnique({
+        where: { id: employerId },
+        select: { country_code: true },
+      }),
+    ]);
+    return offerCurrencyFor(
+      business?.country_code ?? profile?.country_code ?? null,
+    );
+  }
+
+  /**
+   * The FCFA bounds of an offer's pay (1 000 to 1 000 000), said in its
+   * currency at the day's rate: the minimum rounded up, the maximum down, so
+   * both are whole figures the form can show. With no rate, any positive pay.
+   */
+  async amountRules(currency: string): Promise<AmountRules> {
+    if (isCfa(currency)) return { ...FCFA_RULES, currency };
+    const rate = await this.fx?.rate(currency).catch(() => null);
+    if (!rate) return { currency, min: 1, max: 99_999_999 };
+    return {
+      currency,
+      min: Math.max(1, Math.ceil(AMOUNT_MIN_FCFA * rate.perXaf)),
+      max: Math.floor(AMOUNT_MAX_FCFA * rate.perXaf),
+    };
+  }
+
+  /**
+   * The currencies an offer's pay may be in: the currency of the country the
+   * job is in (its « Pays »), and US dollars. A remote job, with no country,
+   * takes its organisation's country's.
+   */
+  async currencyChoices(
+    employerId: string,
+    country: string | null | undefined,
+  ): Promise<string[]> {
+    const local = country
+      ? offerCurrencyFor(country)
+      : await this.employerCurrency(employerId);
+    return [...new Set([local, 'USD'])];
+  }
+
+  /**
+   * The currency of an offer's pay: the one the employer picked, when it is
+   * among the choices for that country, else that country's own.
+   */
+  async offerCurrency(
+    employerId: string,
+    country: string | null | undefined,
+    picked: string | null | undefined,
+  ): Promise<string> {
+    const choices = await this.currencyChoices(employerId, country);
+    if (picked && !choices.includes(picked.toUpperCase())) {
+      throw new BadRequestException(
+        `Devise non proposée pour ce pays : ${choices.join(' ou ')}`,
+      );
+    }
+    return picked ? picked.toUpperCase() : choices[0];
+  }
+
+  /**
+   * The rules for the pay of an offer this employer is writing, for the
+   * country the job is in and the currency it picked (its default otherwise).
+   */
+  async amountRulesFor(
+    employerId: string,
+    opts: { country?: string | null; currency?: string | null } = {},
+  ): Promise<OfferAmountRules> {
+    const choices = await this.currencyChoices(employerId, opts.country);
+    const wanted = opts.currency?.toUpperCase();
+    const currency = wanted && choices.includes(wanted) ? wanted : choices[0];
+    return { ...(await this.amountRules(currency)), choices };
+  }
 
   /**
    * The location columns for a new offer: whatever it declares, else the
@@ -541,7 +646,21 @@ export class JobOfferService {
       );
     }
 
-    this.validateCreateDto(dto, employer.is_business);
+    // Where the job is: what it declares, else the employer's own location;
+    // nowhere for a remote job.
+    const location = dto.isRemote ? null : this.offerLocation(dto, employer);
+    // The pay's currency: the one picked, among that country's and dollars;
+    // by default the job's country's (its organisation's for a remote job).
+    const currency = await this.offerCurrency(
+      employerId,
+      location?.country_code ?? null,
+      dto.currency,
+    );
+    this.validateCreateDto(
+      dto,
+      employer.is_business,
+      await this.amountRules(currency),
+    );
     const questions = normalizeQuestions(dto.questions ?? []);
     // A business publishes within its plan's offers for the period.
     await this.subscriptions?.assertCanPublishOffer(employerId);
@@ -564,6 +683,7 @@ export class JobOfferService {
       scheduled_at: scheduledAt,
       employment_type: dto.employment_type ?? EmploymentType.MISSION,
       amount: dto.amount,
+      currency,
       payment_flow: dto.payment_flow,
       is_remote: dto.isRemote ?? false,
       // A remote job stores NO location at all — not the employer's, not a
@@ -583,7 +703,7 @@ export class JobOfferService {
             // that DOES declare a location always wins, because recruiting for
             // a site away from your base is exactly the case the employer's
             // address gets wrong.
-            ...this.offerLocation(dto, employer),
+            ...location,
           }),
       note: dto.note?.trim() ?? null,
       quantity: dto.quantity ?? 1,
@@ -1458,7 +1578,11 @@ export class JobOfferService {
     return this.toListItem(updated);
   }
 
-  validateCreateDto(dto: CreateJobOfferDto, isBusiness = false): void {
+  validateCreateDto(
+    dto: CreateJobOfferDto,
+    isBusiness = false,
+    amount: AmountRules = FCFA_RULES,
+  ): void {
     if (
       !dto.title ||
       dto.title.trim().length < TITLE_MIN ||
@@ -1498,10 +1622,10 @@ export class JobOfferService {
     }
     if (
       dto.amount != null &&
-      (dto.amount < AMOUNT_MIN_FCFA || dto.amount > AMOUNT_MAX_FCFA)
+      (dto.amount < amount.min || dto.amount > amount.max)
     ) {
       throw new BadRequestException(
-        `Le montant doit être entre ${AMOUNT_MIN_FCFA} et ${AMOUNT_MAX_FCFA} FCFA`,
+        `Le montant doit être entre ${formatOfferMoney(amount.min, amount.currency)} et ${formatOfferMoney(amount.max, amount.currency)}`,
       );
     }
     /**
@@ -1668,6 +1792,7 @@ export class JobOfferService {
       scheduledAt: o.scheduled_at?.toISOString() ?? null,
       employmentType: o.employment_type,
       amount: o.amount == null ? null : Number(o.amount),
+      currency: o.currency ?? 'XAF',
       paymentFlow: o.payment_flow,
       address: o.address,
       isRemote: o.is_remote,
@@ -1932,6 +2057,7 @@ export class JobOfferService {
       scheduledAt: offer.scheduled_at?.toISOString() ?? null,
       employmentType: offer.employment_type,
       amount: offer.amount == null ? null : Number(offer.amount),
+      currency: offer.currency ?? 'XAF',
       paymentFlow: offer.payment_flow,
       address: offer.address,
       isRemote: offer.is_remote,
@@ -2292,13 +2418,21 @@ export class JobOfferService {
   ): Promise<AdminJobOfferDetailResponse> {
     const offer = await this.prisma.jobOffer.findUnique({
       where: { id },
-      select: { id: true, status: true },
+      select: { id: true, status: true, currency: true },
     });
     if (!offer) {
       throw new NotFoundException("Offre d'emploi introuvable");
     }
     if (offer.status !== JobOfferStatus.ACTIVE) {
       throw new BadRequestException('Only active job offers can be edited');
+    }
+    if (dto.amount != null) {
+      const rules = await this.amountRules(offer.currency);
+      if (dto.amount < rules.min || dto.amount > rules.max) {
+        throw new BadRequestException(
+          `Amount must be between ${formatOfferMoney(rules.min, rules.currency)} and ${formatOfferMoney(rules.max, rules.currency)}`,
+        );
+      }
     }
 
     const data: Prisma.JobOfferUpdateInput = {};
@@ -2394,6 +2528,18 @@ export class JobOfferService {
     }
 
     const currentAmount = offer.amount == null ? null : Number(offer.amount);
+    // The pay keeps its currency unless the employer picks another, among the
+    // job's country's (after this edit) and dollars.
+    const currency =
+      dto.currency === undefined
+        ? offer.currency
+        : await this.offerCurrency(
+            actorProfileId,
+            (dto.isRemote ?? offer.is_remote)
+              ? null
+              : (dto.countryCode ?? offer.country_code),
+            dto.currency,
+          );
     const undated = dto.scheduled_at === null || !offer.scheduled_at;
     const owner = undated
       ? await this.prisma.profile.findUnique({
@@ -2417,6 +2563,7 @@ export class JobOfferService {
         quantity: dto.quantity ?? offer.quantity,
       },
       owner?.is_business ?? false,
+      await this.amountRules(currency),
     );
 
     const scheduledAt = dto.scheduled_at
@@ -2475,6 +2622,7 @@ export class JobOfferService {
     if (dto.employment_type !== undefined)
       data.employment_type = dto.employment_type;
     if (dto.amount !== undefined) data.amount = dto.amount ?? null;
+    if (currency !== offer.currency) data.currency = currency;
     if (dto.payment_flow !== undefined)
       data.payment_flow = dto.payment_flow ?? null;
     if (dto.category_id) data.category = { connect: { id: dto.category_id } };
@@ -2607,6 +2755,7 @@ export class JobOfferService {
       description: string;
       scheduled_at: Date | null;
       amount: unknown;
+      currency?: string;
       payment_flow: PaymentFlow | null;
       address: string | null;
       is_remote?: boolean;
@@ -2632,6 +2781,7 @@ export class JobOfferService {
       description: offer.description,
       scheduled_at: offer.scheduled_at,
       amount: offer.amount == null ? null : Number(offer.amount),
+      currency: offer.currency ?? 'XAF',
       payment_flow: offer.payment_flow,
       address: offer.address,
       is_remote: offer.is_remote ?? false,

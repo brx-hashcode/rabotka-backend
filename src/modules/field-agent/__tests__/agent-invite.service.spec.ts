@@ -25,6 +25,7 @@ function lead(over: Record<string, unknown> = {}) {
       is_remote: false,
       scheduled_at: null,
       amount: 15000,
+      currency: 'USD',
       payment_flow: 'ONE_TIME',
       employment_type: null,
       note: 'Apporter ses outils',
@@ -74,6 +75,7 @@ describe('AgentInviteService', () => {
       job: {
         title: 'Plombier',
         amount: 15000,
+        currency: 'USD',
         isRemote: false,
         countryName: 'Congo',
         paymentFlow: 'ONE_TIME',

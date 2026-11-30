@@ -52,6 +52,8 @@ const JOB_OFFER_FIELDS = [
   'description',
   'employment_type',
   'amount',
+  // The currency `amount` is in: « 50 $ » for a DRC job, FCFA in the CFA zone.
+  'currency',
   'payment_flow',
   'city',
   'country_name',

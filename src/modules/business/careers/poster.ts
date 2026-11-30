@@ -4,6 +4,7 @@ import {
   isDatedMission,
 } from '../../job-offer/utils/employment-type.util';
 import { POSTER_FONTS } from './poster-fonts';
+import { formatOfferMoney } from '../../../common/services/fx/offer-currency';
 
 const esc = (s: string) =>
   s
@@ -348,6 +349,8 @@ export type PosterInput = {
   closesAt: Date | null;
   place: string | null;
   amount: number | null;
+  /** The currency `amount` is in (USD in the DRC, XAF/XOF in the CFA zone). */
+  currency: string;
   paymentFlow: PaymentFlow | null;
   qrDataUrl: string;
   /** Shown under the code, for those who type it. */
@@ -367,7 +370,8 @@ export function posterHtml(
     p.amount === null
       ? null
       : // fr-FR groups with a narrow no-break space; a plain one prints everywhere.
-        `${p.amount.toLocaleString('fr-FR').replace(/\s/g, ' ')} FCFA${per ? ` / ${per}` : ''}`;
+        // In the offer's own currency (« 50 $ » in the DRC).
+        `${formatOfferMoney(p.amount, p.currency).replace(/\u202f/g, ' ')}${per ? ` / ${per}` : ''}`;
   const day = p.closesAt
     ? p.closesAt.toLocaleDateString('fr-FR', {
         day: 'numeric',

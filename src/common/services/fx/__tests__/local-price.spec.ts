@@ -13,8 +13,6 @@ describe('toLocalAmount', () => {
   });
 
   it('converts and rounds to the nearest clean figure', () => {
-    // 1 000 XAF at 0.001701 USD = 1.701 → $1.70
-    expect(toLocalAmount(1000, 'USD', 0.001701, rules(2))).toBe(1.7);
     // 1 000 XAF at 3.9747 CDF = 3 974.7 → 4 000 CDF
     expect(toLocalAmount(1000, 'CDF', 3.974701, rules(0))).toBe(4000);
     // 1 000 XAF at 0.2217 KES = 221.7 → 220 KES
@@ -23,18 +21,42 @@ describe('toLocalAmount', () => {
     expect(toLocalAmount(25000, 'UGX', 6.794274, rules(0))).toBe(170000);
   });
 
-  it('rounds coarser with one figure: 1 000 XAF is $2', () => {
-    expect(toLocalAmount(1000, 'USD', 0.001701, rules(2, 1))).toBe(2);
+  describe('a currency with cents is charged in half units, rounded up', () => {
+    it('cents above .50 make the next whole unit', () => {
+      // 1 000 XAF at 0.001701 USD = 1.701 → $2
+      expect(toLocalAmount(1000, 'USD', 0.001701, rules(2))).toBe(2);
+      expect(toLocalAmount(1000, 'USD', 0.00151, rules(2))).toBe(2);
+    });
+
+    it('cents up to .50 make .50', () => {
+      // 1.20 → $1.50; exactly 1.50 stays $1.50
+      expect(toLocalAmount(1000, 'USD', 0.0012, rules(2))).toBe(1.5);
+      expect(toLocalAmount(1000, 'USD', 0.0015, rules(2))).toBe(1.5);
+      // 0.30 → $0.50
+      expect(toLocalAmount(1000, 'USD', 0.0003, rules(2))).toBe(0.5);
+    });
+
+    it('keeps a whole amount whole', () => {
+      expect(toLocalAmount(1000, 'USD', 0.003, rules(2))).toBe(3);
+    });
+
+    it('ignores the significant digits, whatever they are', () => {
+      expect(toLocalAmount(1000, 'USD', 0.001701, rules(2, 1))).toBe(2);
+      // 34.12 stays near its value: $34.50, not $34 nor $30
+      expect(toLocalAmount(1000, 'USD', 0.03412, rules(2, 1))).toBe(34.5);
+    });
   });
 
   it('adds the margin before rounding', () => {
-    // 1.701 × 1.10 = 1.871 → $1.90
-    expect(toLocalAmount(1000, 'USD', 0.001701, rules(2, 2, 10))).toBe(1.9);
+    // 1.701 × 1.10 = 1.871 → $2
+    expect(toLocalAmount(1000, 'USD', 0.001701, rules(2, 2, 10))).toBe(2);
+    // 1.2 × 1.10 = 1.32 → $1.50
+    expect(toLocalAmount(1000, 'USD', 0.0012, rules(2, 2, 10))).toBe(1.5);
   });
 
   it('never goes finer than the currency allows, nor down to nothing', () => {
-    // 1 XAF in USD is 0.0017: the smallest price is one cent.
-    expect(toLocalAmount(1, 'USD', 0.001701, rules(2))).toBe(0.01);
+    // 1 XAF in USD is 0.0017: the smallest price is half a dollar.
+    expect(toLocalAmount(1, 'USD', 0.001701, rules(2))).toBe(0.5);
     // A currency without decimals keeps whole units.
     expect(toLocalAmount(5, 'GHS', 0.019942, rules(0))).toBe(1);
   });

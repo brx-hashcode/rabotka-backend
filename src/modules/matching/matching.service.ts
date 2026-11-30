@@ -1,4 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { isCfa } from '../../common/services/fx/local-price';
+import { formatOfferMoney } from '../../common/services/fx/offer-currency';
 import { jobLocationLabel } from '../../common/utils/job-location.util';
 import { PrismaService } from '../../common/services/prisma/prisma.service';
 import { QdrantService } from '../qdrant/qdrant.service';
@@ -151,8 +153,12 @@ function computeReliabilityBucket(score: number | null | undefined): string {
 
 function computeAmountBucket(
   amount: { toNumber?: () => number } | number | null | undefined,
+  currency?: string | null,
 ): string {
   if (amount == null) return 'inconnu';
+  // The bands are in FCFA: a pay in another currency (« 50 $ ») is not
+  // banded rather than misread as a small FCFA budget.
+  if (currency && !isCfa(currency)) return 'inconnu';
   const n = typeof amount === 'number' ? amount : (amount.toNumber?.() ?? 0);
   if (n <= 0) return 'inconnu';
   if (n < 5000) return 'petit budget';
@@ -349,6 +355,7 @@ export class MatchingService {
     description: string;
     address: string | null;
     amount?: { toNumber?: () => number } | number | null;
+    currency?: string | null;
     payment_flow?: string | null;
     quantity?: number | null;
     note?: string | null;
@@ -376,8 +383,11 @@ export class MatchingService {
           ? job.amount
           : (job.amount.toNumber?.() ?? 0);
       if (n > 0) {
-        parts.push(`Rémunération: ${n.toLocaleString('fr-FR')} FCFA`);
-        parts.push(computeAmountBucket(n));
+        // Same text as before for FCFA; « 50 $ » for a pay in dollars.
+        parts.push(
+          `Rémunération: ${formatOfferMoney(n, job.currency ?? 'XAF')}`,
+        );
+        parts.push(computeAmountBucket(n, job.currency));
       }
     }
 
@@ -935,6 +945,7 @@ export class MatchingService {
         country_code: true,
         city: true,
         amount: true,
+        currency: true,
         payment_flow: true,
         quantity: true,
         note: true,
@@ -977,7 +988,7 @@ export class MatchingService {
         description: job.description,
         address: job.address,
         amount: job.amount != null ? job.amount.toString() : '',
-        amountBucket: computeAmountBucket(job.amount),
+        amountBucket: computeAmountBucket(job.amount, job.currency),
         payment_flow: job.payment_flow ?? '',
         quantity: job.quantity,
         note: job.note ?? '',

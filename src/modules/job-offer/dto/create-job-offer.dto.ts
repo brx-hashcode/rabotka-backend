@@ -15,6 +15,7 @@ import {
   IsArray,
   ArrayMaxSize,
   ValidateNested,
+  Matches,
 } from 'class-validator';
 import { Type } from 'class-transformer';
 import { EmploymentType, OfferQuestionKind, PaymentFlow } from '@prisma/client';
@@ -114,13 +115,26 @@ export class CreateJobOfferDto extends LocationDto {
 
   @ApiPropertyOptional({
     example: 15000,
-    description: 'Amount in FCFA (0 or omitted = not specified)',
+    description:
+      "The pay, in the employer's currency (its organisation's country's: " +
+      'USD in the DRC, FCFA in the CFA zone). Its bounds depend on that ' +
+      'currency: `GET job-offers/amount-rules`. Omitted = not specified.',
   })
   @IsOptional()
-  @IsNumber()
-  @Min(1_000, { message: 'Le montant minimum est 1 000 FCFA' })
-  @Max(1_000_000, { message: 'Le montant maximum est 1 000 000 FCFA' })
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0.01, { message: 'Le montant doit être positif' })
+  @Max(99_999_999, { message: 'Le montant est trop élevé' })
   amount?: number;
+
+  @ApiPropertyOptional({
+    example: 'USD',
+    description:
+      "The pay's currency: the job country's own (default) or USD — " +
+      '`GET job-offers/amount-rules?country=` lists the choices.',
+  })
+  @IsOptional()
+  @Matches(/^[A-Za-z]{3}$/, { message: 'Devise invalide' })
+  currency?: string;
 
   @ApiPropertyOptional({ enum: PaymentFlow })
   @IsOptional()

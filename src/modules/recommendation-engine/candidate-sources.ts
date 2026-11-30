@@ -55,6 +55,8 @@ export type Candidate = {
   scheduledAt: Date | null;
   createdAt: Date;
   amount: number | null;
+  /** The currency `amount` is in; the pay bands are in FCFA. */
+  currency?: string;
   paymentFlow: string | null;
   latitude: number | null;
   longitude: number | null;
@@ -203,6 +205,7 @@ const CANDIDATE_SELECT = {
   scheduled_at: true,
   created_at: true,
   amount: true,
+  currency: true,
   payment_flow: true,
   latitude: true,
   longitude: true,
@@ -223,6 +226,7 @@ const toCandidate = (r: CandidateRow): Candidate => ({
   scheduledAt: r.scheduled_at,
   createdAt: r.created_at,
   amount: r.amount == null ? null : Number(r.amount),
+  currency: r.currency,
   paymentFlow: r.payment_flow,
   latitude: r.latitude,
   longitude: r.longitude,

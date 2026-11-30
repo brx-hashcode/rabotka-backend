@@ -132,6 +132,7 @@ export class CareersPageService {
         is_remote: true,
         city: true,
         amount: true,
+        currency: true,
         payment_flow: true,
       },
     });
@@ -156,6 +157,7 @@ export class CareersPageService {
         closesAt: offer.scheduled_at,
         place: offer.is_remote ? 'Télétravail' : offer.city,
         amount: offer.amount === null ? null : Number(offer.amount),
+        currency: offer.currency,
         paymentFlow: offer.payment_flow,
         qrDataUrl: qr,
         url: url.replace(/^https?:\/\//, ''),

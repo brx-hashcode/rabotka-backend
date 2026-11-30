@@ -1,3 +1,5 @@
+import { isCfa } from '../../../common/services/fx/local-price';
+import { formatOfferMoney } from '../../../common/services/fx/offer-currency';
 import type {
   ApplicationStatus,
   EmploymentType,
@@ -45,11 +47,16 @@ export const day = (d: Date | null | undefined): string | null =>
 export function pay(
   amount: number | null,
   flow: PaymentFlow | null,
+  currency = 'XAF',
 ): string | null {
   if (amount === null || amount <= 0) return null;
-  const n = `${Math.round(amount)
-    .toString()
-    .replace(/\B(?=(\d{3})+(?!\d))/g, ' ')} FCFA`;
+  // In the offer's own currency (« 50 $ » in the DRC), plain spaces so a
+  // spreadsheet reads it as text the way it reads « 15 000 FCFA ».
+  const n = isCfa(currency)
+    ? `${Math.round(amount)
+        .toString()
+        .replace(/\B(?=(\d{3})+(?!\d))/g, ' ')} FCFA`
+    : formatOfferMoney(amount, currency).replace(/\s/g, ' ');
   return flow ? `${n} / ${PER[flow]}` : n;
 }
 
@@ -108,6 +115,8 @@ export type HireRow = {
   /** A mission's day; open-ended contracts have none. */
   missionAt: Date | null;
   amount: number | null;
+  /** The currency `amount` is in (USD in the DRC); XAF when missing. */
+  currency?: string;
   paymentFlow: PaymentFlow | null;
   city: string | null;
   origin: string;
@@ -140,7 +149,7 @@ export function staffTable(rows: HireRow[]): DataTable {
       CONTRACT[r.contract],
       day(r.hiredAt),
       r.contract === 'MISSION' ? day(r.missionAt) : null,
-      pay(r.amount, r.paymentFlow),
+      pay(r.amount, r.paymentFlow, r.currency),
       r.city,
       r.origin,
       r.phone,

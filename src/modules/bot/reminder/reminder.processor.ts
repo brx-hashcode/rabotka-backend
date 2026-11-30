@@ -26,6 +26,7 @@ import {
   reminderStartFreeForm,
   statusCheckFreeForm,
 } from '../messages/notifications.messages';
+import { formatAmount } from '../messages/offers.messages';
 import {
   NotificationDispatcher,
   type FreeFormMessage,
@@ -1208,7 +1209,12 @@ export class ReminderProcessor {
       offerTitle: app.job_offer.title,
       date: formatDate(app.job_offer.scheduled_at),
       address: jobLocationLabel(app.job_offer),
-      amount: Number(app.job_offer.amount).toLocaleString('fr-FR'),
+      // Carries its own currency: the approved template text has no « FCFA ».
+      amount: formatAmount(
+        app.job_offer.amount != null ? Number(app.job_offer.amount) : null,
+        null,
+        app.job_offer.currency,
+      ),
       employerName: publicEmployerFullName(app.job_offer.employer),
       employerPhone: publicEmployerContact(app.job_offer.employer).phone,
       cancellationThresholdHours: String(fees.cancellationThresholdHours),

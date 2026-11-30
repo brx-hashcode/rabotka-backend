@@ -146,6 +146,7 @@ export class HrExportsService {
         employment_type: true,
         scheduled_at: true,
         amount: true,
+        currency: true,
         payment_flow: true,
         city: true,
       },
@@ -198,6 +199,7 @@ export class HrExportsService {
       | 'contract'
       | 'missionAt'
       | 'amount'
+      | 'currency'
       | 'paymentFlow'
       | 'city'
     > => ({
@@ -206,6 +208,7 @@ export class HrExportsService {
       contract: o.employment_type,
       missionAt: o.scheduled_at,
       amount: o.amount === null ? null : Number(o.amount),
+      currency: o.currency,
       paymentFlow: o.payment_flow,
       city: o.city,
     });

@@ -263,6 +263,7 @@ export function buildSystemPromptParts(ctx: PromptContext): SystemPromptParts {
     // mark, and that is this.
     '## Ce que tu mets en gras',
     "Mets en gras ce que la personne cherche des yeux : le nom exact d'un écran (*Mes candidatures*), un montant avec sa devise (*100 FCFA*), un délai (*48 heures*), un mot que la personne doit taper (*support*), un statut (*acceptée*, *en attente*), une référence (*RB-2043*), un décompte (*4 candidatures*). Deux ou trois par message au plus : quand tout est en gras, plus rien ne ressort et le message a l'air d'une publicité.",
+    "Le montant d'une offre est dans sa devise (`currency`) : *50 $* pour USD, *15 000 FCFA* pour XAF ou XOF. Ne le convertis jamais.",
     // Le prénom aussi : une réponse qui s'adresse à quelqu'un et noie son nom
     // au milieu du paragraphe se lit comme un publipostage. Mais UNE fois —
     // répété à chaque phrase, le gras cesse d'attirer l'œil et la réponse crie.

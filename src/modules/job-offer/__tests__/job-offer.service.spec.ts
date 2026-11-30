@@ -86,6 +86,8 @@ describe('JobOfferService', () => {
 
   beforeEach(async () => {
     const mockPrisma = {
+      // The organisation's country sets an offer's currency: none by default.
+      business: { findUnique: jest.fn().mockResolvedValue(null) },
       profile: {
         findUnique: jest.fn(),
         // The person's own other account (people): none by default.
@@ -361,6 +363,104 @@ describe('JobOfferService', () => {
       await expect(
         service.create(EMPLOYER_ID, { ...baseDto, amount: 2_000_000 }),
       ).rejects.toThrow(BadRequestException);
+    });
+
+    describe("in the job's country's currency, or dollars", () => {
+      // A Kenyan organisation by default.
+      beforeEach(() => {
+        (prisma.business.findUnique as jest.Mock).mockResolvedValue({
+          country_code: 'KE',
+        });
+        (service as any).fx = {
+          rate: jest.fn().mockResolvedValue({
+            perXaf: 0.001701,
+            asOf: new Date(),
+          }),
+        };
+      });
+      afterEach(() => {
+        (prisma.business.findUnique as jest.Mock).mockResolvedValue(null);
+        (service as any).fx = undefined;
+      });
+      const inKinshasa = {
+        ...baseDto,
+        countryCode: 'CD',
+        city: 'Kinshasa',
+      };
+
+      it("pays a job in the DRC in dollars, whoever's organisation", async () => {
+        await service.create(EMPLOYER_ID, { ...inKinshasa, amount: 50 });
+        expect(prisma.jobOffer.create).toHaveBeenCalledWith(
+          expect.objectContaining({
+            data: expect.objectContaining({ amount: 50, currency: 'USD' }),
+          }),
+        );
+      });
+
+      it('pays a job in Brazzaville in FCFA by default, or in dollars if picked', async () => {
+        const inBrazzaville = {
+          ...baseDto,
+          countryCode: 'CG',
+          city: 'Brazzaville',
+        };
+        await service.create(EMPLOYER_ID, { ...inBrazzaville, amount: 15000 });
+        expect(prisma.jobOffer.create).toHaveBeenLastCalledWith(
+          expect.objectContaining({
+            data: expect.objectContaining({ currency: 'XAF' }),
+          }),
+        );
+        await service.create(EMPLOYER_ID, {
+          ...inBrazzaville,
+          amount: 50,
+          currency: 'usd',
+        });
+        expect(prisma.jobOffer.create).toHaveBeenLastCalledWith(
+          expect.objectContaining({
+            data: expect.objectContaining({ currency: 'USD' }),
+          }),
+        );
+      });
+
+      it("refuses a currency that is neither the country's nor dollars", async () => {
+        await expect(
+          service.create(EMPLOYER_ID, {
+            ...inKinshasa,
+            amount: 50,
+            currency: 'EUR',
+          }),
+        ).rejects.toThrow('Devise non proposée');
+      });
+
+      it("takes the organisation's currency for a remote job", async () => {
+        await service.create(EMPLOYER_ID, {
+          ...baseDto,
+          isRemote: true,
+          // Inside the test rate's bounds (the fake rate is the same for all).
+          amount: 500,
+        });
+        expect(prisma.jobOffer.create).toHaveBeenCalledWith(
+          expect.objectContaining({
+            data: expect.objectContaining({ currency: 'KES' }),
+          }),
+        );
+      });
+
+      it('gives the choices and converts the FCFA bounds: $2 to $1 701', async () => {
+        await expect(
+          service.amountRulesFor(EMPLOYER_ID, { country: 'CD' }),
+        ).resolves.toEqual({
+          currency: 'USD',
+          min: 2,
+          max: 1701,
+          choices: ['USD'],
+        });
+        await expect(
+          service.amountRulesFor(EMPLOYER_ID, { country: 'CG' }),
+        ).resolves.toMatchObject({ currency: 'XAF', choices: ['XAF', 'USD'] });
+        await expect(
+          service.create(EMPLOYER_ID, { ...inKinshasa, amount: 1 }),
+        ).rejects.toThrow(/entre 2\s\$ et 1\s701\s\$/);
+      });
     });
   });
 

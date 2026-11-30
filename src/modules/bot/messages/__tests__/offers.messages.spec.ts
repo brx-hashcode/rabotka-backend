@@ -1,4 +1,8 @@
-import { formatPaymentFlow, type OfferListItem } from '../offers.messages';
+import {
+  formatAmount,
+  formatPaymentFlow,
+  type OfferListItem,
+} from '../offers.messages';
 
 const date = new Date('2026-03-20T09:00:00');
 
@@ -31,4 +35,20 @@ describe('formatPaymentFlow', () => {
     expect(formatPaymentFlow('TASK')).toBe('la tâche'));
   it('returns the value unchanged for unknown flow', () =>
     expect(formatPaymentFlow('WEEKLY')).toBe('WEEKLY'));
+});
+
+describe('formatAmount', () => {
+  it('keeps FCFA for the default and CFA currencies', () => {
+    expect(formatAmount(15000, 'TASK').replace(/\s/g, ' ')).toBe(
+      '15 000 FCFA la tâche',
+    );
+    expect(formatAmount(15000, null, 'XOF')).toContain('FCFA');
+  });
+  it('uses the offer currency for a USD offer', () => {
+    expect(formatAmount(50, 'DAILY', 'USD')).toMatch(/^50\s\$ par jour$/);
+  });
+  it('says « A négocier » for a null or zero amount', () => {
+    expect(formatAmount(null, 'DAILY', 'USD')).toBe('A négocier');
+    expect(formatAmount(0, null)).toBe('A négocier');
+  });
 });

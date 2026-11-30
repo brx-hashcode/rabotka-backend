@@ -6,6 +6,7 @@ import {
   Param,
   ParseUUIDPipe,
   Post,
+  Query,
   Req,
   UseGuards,
 } from '@nestjs/common';
@@ -49,6 +50,28 @@ export class JobOfferController {
     // form and gets the reference on the success screen, so a push adds nothing
     // but noise. The bot's own publish flow still answers inline, in-conversation.
     return this.jobOfferService.create(req.user.profileId, dto);
+  }
+
+  @Get('amount-rules')
+  @ApiBearerAuth()
+  @ApiCookieAuth()
+  @ApiOperation({
+    summary: "The currency and bounds of the pay of this employer's next offer",
+    description:
+      "`country`: the job's country (its organisation's when omitted, for a " +
+      'remote job). `choices`: that country\'s currency and USD; `currency`: ' +
+      'the one picked (or the first), with the 1 000 – 1 000 000 FCFA bounds ' +
+      'converted into it.',
+  })
+  amountRules(
+    @Req() req: ProfileAuthenticatedRequest,
+    @Query('country') country?: string,
+    @Query('currency') currency?: string,
+  ) {
+    return this.jobOfferService.amountRulesFor(req.user.profileId, {
+      country: country || null,
+      currency: currency || null,
+    });
   }
 
   @Post(':id/close')

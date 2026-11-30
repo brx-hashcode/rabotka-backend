@@ -40,6 +40,12 @@ describe('jobsFeedXml', () => {
     expect(out).not.toContain('<expirationdate>');
   });
 
+  it("writes the pay in the offer's currency (dollars in the DRC)", () => {
+    const out = xml([job({ amount: 800, currency: 'USD' })]);
+    expect(out.replace(/\s/g, ' ')).toContain('800 $ / mois');
+    expect(out).not.toContain('FCFA');
+  });
+
   it('keeps an old open offer fresh enough for aggregators', () => {
     const out = xml([job({ createdAt: new Date('2026-07-01T08:00:00Z') })]);
     expect(out).toContain(new Date('2026-09-23T10:00:00Z').toUTCString());

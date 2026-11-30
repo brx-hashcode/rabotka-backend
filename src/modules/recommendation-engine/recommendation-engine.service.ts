@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { isCfa } from '../../common/services/fx/local-price';
 import { PrismaService } from '../../common/services/prisma/prisma.service';
 import { SystemConfigService } from '../system-config/system-config.service';
 import {
@@ -979,8 +980,10 @@ export class RecommendationEngineService {
     const flowFit = candidate.paymentFlow
       ? features.paymentFlowAffinity[candidate.paymentFlow]
       : undefined;
+    // The bands are in FCFA: a pay in another currency is left neutral.
     const bandFit =
-      candidate.amount != null
+      candidate.amount != null &&
+      (!candidate.currency || isCfa(candidate.currency))
         ? features.amountBandAffinity[amountBand(candidate.amount)]
         : undefined;
     if (flowFit === undefined && bandFit === undefined) return null;

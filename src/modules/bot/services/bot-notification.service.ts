@@ -934,6 +934,7 @@ export class BotNotificationService {
           select: {
             title: true,
             amount: true,
+            currency: true,
             payment_flow: true,
             address: true,
             scheduled_at: true,
@@ -972,6 +973,7 @@ export class BotNotificationService {
         amount: formatAmount(
           offer.amount != null ? Number(offer.amount) : null,
           offer.payment_flow,
+          offer.currency,
         ),
         address: jobLocationLabel(offer),
         date: dateStr ?? 'Non précisée',
