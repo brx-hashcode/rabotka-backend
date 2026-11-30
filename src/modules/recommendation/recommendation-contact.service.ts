@@ -35,6 +35,7 @@ import { generatePaymentReference } from '../../common/utils/payment-reference';
 import { InteractionEventService } from '../recommendation-engine/interaction-event.service';
 import { assertAccountActive } from '../../common/exceptions/account-not-active.exception';
 import { CONTACTABLE_WORKER } from './contactable-worker';
+import { samePerson } from '../person/person';
 
 /**
  * EMPLOYER pays to unlock a RECOMMENDED worker's contact. Stateless / single-sided
@@ -66,7 +67,7 @@ export class RecommendationContactService {
     workerId: string,
   ): Promise<{ ok: true }> {
     await this.assertEmployerActive(employerId);
-    const worker = await this.getActiveWorker(workerId);
+    const worker = await this.getActiveWorker(workerId, employerId);
     const fee = await this.systemConfig.getRecommendationContactFee();
     const workerName = `${worker.first_name} ${worker.last_name}`.trim();
 
@@ -210,7 +211,7 @@ export class RecommendationContactService {
     workerId: string,
   ): Promise<{ token: string }> {
     await this.assertEmployerActive(employerId);
-    const worker = await this.getActiveWorker(workerId);
+    const worker = await this.getActiveWorker(workerId, employerId);
     const fee = await this.systemConfig.getRecommendationContactFee();
     const workerName = `${worker.first_name} ${worker.last_name}`.trim();
 
@@ -249,9 +250,14 @@ export class RecommendationContactService {
     assertAccountActive(employer.status, employer.suspension_reason);
   }
 
-  private async getActiveWorker(workerId: string) {
+  private async getActiveWorker(workerId: string, employerId: string) {
     const worker = await this.prisma.profile.findFirst({
-      where: { id: workerId, ...CONTACTABLE_WORKER },
+      where: {
+        id: workerId,
+        ...CONTACTABLE_WORKER,
+        // Never their own worker account (one number, both accounts).
+        NOT: samePerson(employerId),
+      },
       select: {
         first_name: true,
         last_name: true,

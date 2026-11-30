@@ -3,6 +3,17 @@ import {
   NUDGE_COOLDOWN_SECONDS,
   SimilarHireNudgeService,
 } from '../similar-hire-nudge.service';
+import { siblingProfileIds } from '../../person/person';
+
+// The employer's own other account (people): none unless a test says so.
+// Mocked at the module, since `profile.findMany` here is the candidate pool.
+jest.mock('../../person/person', () => ({
+  ...jest.requireActual('../../person/person'),
+  siblingProfileIds: jest.fn().mockResolvedValue([]),
+}));
+const siblingsMock = siblingProfileIds as jest.MockedFunction<
+  typeof siblingProfileIds
+>;
 
 const OFFER = {
   category_id: 'cat-1',
@@ -112,6 +123,22 @@ describe('SimilarHireNudgeService', () => {
       marketing_opt_out_at: null,
       city: 'Brazzaville',
       categories: { some: { category_id: 'cat-1' } },
+    });
+  });
+
+  it("never nudges the employer's own worker account", async () => {
+    // The same person's worker profile (people).
+    siblingsMock.mockResolvedValueOnce(['own-worker']);
+    const { service, prisma } = make({
+      offer: { ...OFFER, employer_id: 'emp-1' },
+      cityPool: [noPhoto('w-1')],
+    });
+    await service.nudge('hired', 'job-1');
+
+    expect(siblingsMock).toHaveBeenCalledWith(prisma, 'emp-1');
+    expect(prisma.profile.findMany.mock.calls[0][0].where).toMatchObject({
+      id: { not: 'hired' },
+      NOT: { id: { in: ['own-worker'] } },
     });
   });
 

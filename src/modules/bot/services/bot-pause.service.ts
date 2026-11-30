@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../../../common/services/prisma/prisma.service';
+import { samePerson } from '../../person/person';
 
 /**
  * How long a pause lasts before the bot takes the conversation back.
@@ -50,8 +51,9 @@ export class BotPauseService {
   /** Switch the bot off for this profile, for one window. */
   async pause(profileId: string): Promise<Date> {
     const until = new Date(Date.now() + BOT_PAUSE_WINDOW_MS);
-    await this.prisma.profile.update({
-      where: { id: profileId },
+    // One WhatsApp conversation, whichever account the bot speaks as.
+    await this.prisma.profile.updateMany({
+      where: samePerson(profileId),
       data: { bot_paused_until: until },
     });
     return until;
@@ -59,8 +61,8 @@ export class BotPauseService {
 
   /** Hand the conversation back to the bot immediately. */
   async resume(profileId: string): Promise<void> {
-    await this.prisma.profile.update({
-      where: { id: profileId },
+    await this.prisma.profile.updateMany({
+      where: samePerson(profileId),
       data: { bot_paused_until: null },
     });
   }
@@ -75,7 +77,10 @@ export class BotPauseService {
   async refresh(profileId: string): Promise<void> {
     try {
       await this.prisma.profile.updateMany({
-        where: { id: profileId, bot_paused_until: { gt: new Date() } },
+        where: {
+          ...samePerson(profileId),
+          bot_paused_until: { gt: new Date() },
+        },
         data: { bot_paused_until: new Date(Date.now() + BOT_PAUSE_WINDOW_MS) },
       });
     } catch (error) {

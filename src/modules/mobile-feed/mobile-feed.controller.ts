@@ -62,6 +62,7 @@ import { JobOfferService } from '../job-offer/job-offer.service';
 import { UpdateJobOfferDto } from '../job-offer/dto/update-job-offer.dto';
 import { ApplicationService } from '../application/application.service';
 import { MatchingService } from '../matching/matching.service';
+import { siblingProfileIds } from '../person/person';
 import { EngineRolloutService } from '../recommendation-engine/engine-rollout.service';
 import { InteractionEventService } from '../recommendation-engine/interaction-event.service';
 import { RecommendationEngineService } from '../recommendation-engine/recommendation-engine.service';
@@ -140,6 +141,10 @@ const JOB_SEARCH_SELECT = {
   },
 } satisfies Prisma.JobOfferSelect;
 
+/** A person's own other account (people): never suggested to itself. */
+const notOwnOffers = (ownEmployerIds: string[]): Prisma.JobOfferWhereInput =>
+  ownEmployerIds.length > 0 ? { employer_id: { notIn: ownEmployerIds } } : {};
+
 /**
  * Profile-facing (mobile) read endpoints. Thin role-gated wrappers over the
  * existing job-offer / application / matching services that were previously only
@@ -180,12 +185,14 @@ export class MobileFeedController {
     await this.assertProfileType(profileId, ProfileType.WORKER);
 
     const topN = this.parseInt(limit, 10, 50);
+    // A person's own other account (people): never suggested to itself.
+    const own = await siblingProfileIds(this.prisma, profileId);
 
     // A domain chip pins the feed to that single category.
     if (categoryId) {
       return this.hydrateWorkerJobs(
         profileId,
-        await this.recentOpenOfferHits([categoryId], topN),
+        await this.recentOpenOfferHits([categoryId], topN, own),
         { surface: 'job_feed_category', requestId: req.requestId },
       );
     }
@@ -200,12 +207,13 @@ export class MobileFeedController {
     // looked broken. Ranking now decides ORDER, not membership.
     const matched = await this.keepOpenOffers(
       (await this.rankForYou(profileId, topN)) ?? [],
+      own,
     );
 
     const workerCategoryIds = await this.workerCategoryIds(profileId);
     const [ownDomains, everythingElse] = await Promise.all([
-      this.recentOpenOfferHits(workerCategoryIds, topN),
-      this.recentOpenOfferHits([], topN),
+      this.recentOpenOfferHits(workerCategoryIds, topN, own),
+      this.recentOpenOfferHits([], topN, own),
     ]);
 
     return this.hydrateWorkerJobs(
@@ -264,6 +272,7 @@ export class MobileFeedController {
   private async recentOpenOfferHits(
     categoryIds: string[],
     take: number,
+    ownEmployerIds: string[],
   ): Promise<{ id: string; score: number }[]> {
     const rows = await this.prisma.jobOffer.findMany({
       where: {
@@ -271,6 +280,7 @@ export class MobileFeedController {
           in: [JobOfferStatus.ACTIVE, JobOfferStatus.PARTIALLY_FILLED],
         },
         deleted_at: null,
+        ...notOwnOffers(ownEmployerIds),
         ...(categoryIds.length > 0 ? { category_id: { in: categoryIds } } : {}),
       },
       orderBy: { created_at: 'desc' },
@@ -287,6 +297,7 @@ export class MobileFeedController {
    */
   private async keepOpenOffers(
     hits: { id: string; score: number }[],
+    ownEmployerIds: string[],
   ): Promise<{ id: string; score: number }[]> {
     if (hits.length === 0) return hits;
     const rows = await this.prisma.jobOffer.findMany({
@@ -296,6 +307,7 @@ export class MobileFeedController {
           in: [JobOfferStatus.ACTIVE, JobOfferStatus.PARTIALLY_FILLED],
         },
         deleted_at: null,
+        ...notOwnOffers(ownEmployerIds),
       },
       select: { id: true },
     });
@@ -353,6 +365,7 @@ export class MobileFeedController {
     let where: Prisma.JobOfferWhereInput = {
       status: { in: OPEN_JOB_STATUSES },
       deleted_at: null,
+      ...notOwnOffers(await siblingProfileIds(this.prisma, profileId)),
     };
 
     if (categoryId) {

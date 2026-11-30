@@ -3,6 +3,7 @@ import { PrismaService } from '../../common/services/prisma/prisma.service';
 import { QdrantService } from '../qdrant/qdrant.service';
 import { COLLECTIONS } from '../qdrant/qdrant.config';
 import { InterestClusterService } from './interest-cluster.service';
+import { siblingProfileIds } from '../person/person';
 import {
   haversineKm,
   proximityScore,
@@ -54,7 +55,7 @@ export class InterestRecommendationService {
       if (!profile) {
         void this.clusters.ensureSeeded(workerId).catch(() => undefined);
       }
-      return this.fallback(workerId, limit);
+      return this.dropOwnOffers(workerId, await this.fallback(workerId, limit));
     }
 
     const exploitRatio =
@@ -91,7 +92,26 @@ export class InterestRecommendationService {
     mergeUnique(fallbackResults, seen, results, limit);
 
     const merged = results.slice(0, limit);
-    return this.rerank(workerId, merged);
+    return this.rerank(workerId, await this.dropOwnOffers(workerId, merged));
+  }
+
+  /** A person's own other account (people): never suggested to itself. */
+  private async dropOwnOffers(
+    workerId: string,
+    results: RecommendedJob[],
+  ): Promise<RecommendedJob[]> {
+    if (results.length === 0) return results;
+    const own = await siblingProfileIds(this.prisma, workerId);
+    if (own.length === 0) return results;
+    const mine = await this.prisma.jobOffer.findMany({
+      where: {
+        id: { in: results.map((r) => r.jobId) },
+        employer_id: { in: own },
+      },
+      select: { id: true },
+    });
+    const drop = new Set(mine.map((o) => o.id));
+    return results.filter((r) => !drop.has(r.jobId));
   }
 
   // ── Re-ranking: combine qdrant score + proximity + urgency ────────────────

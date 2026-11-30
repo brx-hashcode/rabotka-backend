@@ -42,6 +42,7 @@ import {
   withPairCancellation,
 } from './scoring';
 import { loadPairCancellationFactors, pairKey } from './pair-cancellation';
+import { siblingProfileIds } from '../person/person';
 
 /** Which generator produced a candidate — logged so tier mix is observable. */
 export type CandidateTier = 'affinity' | 'cf' | 'declared' | 'all_open';
@@ -161,12 +162,15 @@ export class RecommendationEngineService {
     // Loaded before retrieval, not after: the pool itself is kept to where the
     // worker can actually work.
     const workerPlace = toPlace(await this.placeOf(workerId));
+    // A person's own other account (people): never suggested to itself.
+    const ownEmployerIds = await siblingProfileIds(this.prisma, workerId);
     const pools = await this.gatherCandidates(
       workerId,
       features,
       declaredCategories,
       limit,
       workerPlace,
+      ownEmployerIds,
     );
     if (pools.size === 0) return [];
 
@@ -348,7 +352,11 @@ export class RecommendationEngineService {
       rng?: () => number;
     } = {},
   ): Promise<RankedWorker[]> {
-    const exclude = opts.exclude ?? new Set<string>();
+    // A person's own other account (people): never suggested to itself.
+    const exclude = new Set([
+      ...(opts.exclude ?? []),
+      ...(await siblingProfileIds(this.prisma, employerId)),
+    ]);
     const features = await this.features.get(employerId);
 
     const fees = await this.systemConfig.getFees();
@@ -585,6 +593,8 @@ export class RecommendationEngineService {
     const exclude = new Set([
       ...(opts.exclude ?? []),
       ...applied.map((a) => a.worker_id),
+      // A person's own other account (people): never suggested to itself.
+      ...(await siblingProfileIds(this.prisma, offer.employer_id)),
     ]);
 
     const queryOpts = {
@@ -830,6 +840,7 @@ export class RecommendationEngineService {
     declaredCategories: string[],
     limit: number,
     place: WorkerPlace,
+    ownEmployerIds: string[],
   ): Promise<Map<CandidateTier, Candidate[]>> {
     const pools = new Map<CandidateTier, Candidate[]>();
     const add = (tier: CandidateTier, list: Candidate[]) => {
@@ -837,7 +848,13 @@ export class RecommendationEngineService {
     };
 
     const [affinity, cf] = await Promise.all([
-      this.sources.fromAffinities(workerId, features, limit, place),
+      this.sources.fromAffinities(
+        workerId,
+        features,
+        limit,
+        place,
+        ownEmployerIds,
+      ),
       this.cfEnabled().then((on) =>
         on
           ? this.sources.fromCollaborativeFiltering(
@@ -845,6 +862,7 @@ export class RecommendationEngineService {
               features,
               limit,
               place,
+              ownEmployerIds,
             )
           : [],
       ),
@@ -863,11 +881,15 @@ export class RecommendationEngineService {
           declaredCategories,
           limit,
           place,
+          ownEmployerIds,
         ),
       );
     }
     if (gathered() < limit) {
-      add('all_open', await this.sources.fromAllOpen(workerId, limit, place));
+      add(
+        'all_open',
+        await this.sources.fromAllOpen(workerId, limit, place, ownEmployerIds),
+      );
     }
     return pools;
   }

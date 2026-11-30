@@ -2,6 +2,7 @@ import type { Logger } from '@nestjs/common';
 import type { EngineRolloutService } from '../recommendation-engine/engine-rollout.service';
 import type { RecommendationEngineService } from '../recommendation-engine/recommendation-engine.service';
 import type { MatchingService } from './matching.service';
+import { siblingProfileIds } from '../person/person';
 
 export type RankedWorkerRef = {
   id: string;
@@ -14,6 +15,8 @@ export type RankWorkersDeps = {
   matching: Pick<MatchingService, 'findMatchingWorkersForJob'>;
   engine: Pick<RecommendationEngineService, 'recommendWorkersForJobOffer'>;
   rollout: Pick<EngineRolloutService, 'versionFor'>;
+  /** Reads the employer's own other account (people). */
+  prisma: Parameters<typeof siblingProfileIds>[0];
   logger?: Pick<Logger, 'warn'>;
 };
 
@@ -44,20 +47,24 @@ export async function rankWorkersForOffer(
   offer: { id: string; employer_id: string },
   opts: RankWorkersOptions,
 ): Promise<RankedWorkerRef[]> {
+  // A person's own other account (people): never suggested to itself, on
+  // either engine.
+  const own = new Set(await siblingProfileIds(deps.prisma, offer.employer_id));
+  const notOwn = (ranked: RankedWorkerRef[]) =>
+    own.size > 0 ? ranked.filter((w) => !own.has(w.id)) : ranked;
+
   if ((await deps.rollout.versionFor(offer.employer_id)) === 'v2') {
     try {
       // No fallback on an empty result, unlike the feed controllers. There an
       // empty list is a bug; here it is the whole point of `keepAtLeast: 0`,
       // and falling through would restore the floored threshold this exists
       // to escape. Only a throw falls back.
-      return await deps.engine.recommendWorkersForJobOffer(
-        offer.id,
-        opts.limit,
-        {
+      return notOwn(
+        await deps.engine.recommendWorkersForJobOffer(offer.id, opts.limit, {
           minScore: opts.minScore,
           keepAtLeast: 0,
           requireVerified: await opts.requireVerified(),
-        },
+        }),
       );
     } catch (err) {
       deps.logger?.warn(
@@ -73,5 +80,5 @@ export async function rankWorkersForOffer(
     offer.id,
     opts.limit,
   );
-  return ranked.filter((w) => w.score >= opts.minScore);
+  return notOwn(ranked.filter((w) => w.score >= opts.minScore));
 }

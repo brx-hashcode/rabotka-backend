@@ -9,6 +9,7 @@ import {
   PaymentFlow,
 } from '@prisma/client';
 import { generateJobReference } from './job-reference.util';
+import { createSeedProfile } from './seed-person';
 
 const RESUME_WORKER_EMAIL = 'fariol+resume@akieni.tech';
 const RESUME_EMPLOYER_EMAIL = 'fariol+resume-employer@akieni.tech';
@@ -112,7 +113,7 @@ export async function seedResumeTest(prisma: PrismaClient): Promise<void> {
     where: { slug: WORKER_CATEGORY_SLUG },
   });
 
-  const worker = await prisma.profile.create({
+  const worker = await createSeedProfile(prisma, {
     data: {
       first_name: 'Alex',
       last_name: 'Makaya',
@@ -136,7 +137,7 @@ export async function seedResumeTest(prisma: PrismaClient): Promise<void> {
     },
   });
 
-  const employer = await prisma.profile.create({
+  const employer = await createSeedProfile(prisma, {
     data: {
       first_name: 'Rabotka',
       last_name: 'Clients',

@@ -68,13 +68,25 @@ function row(overrides: Partial<IdentityCheck> = {}): IdentityCheck {
   };
 }
 
+/** The person row profileIdForPhone reads: one number, its live profiles. */
+const personOf = (id: string) => ({
+  active_profile_id: id,
+  profiles: [
+    { id, deleted_at: null, last_login_at: null, created_at: new Date(0) },
+  ],
+});
+
 function setup() {
   const queueAdd = jest.fn().mockResolvedValue({ id: 'job' });
   const prisma = {
     profile: {
       findFirst: jest.fn().mockResolvedValue(null),
+      // The fallback of profileIdForPhone: no profile under the number.
+      findMany: jest.fn().mockResolvedValue([]),
       findUniqueOrThrow: jest.fn(),
     },
+    // Who owns a WhatsApp number (people.phone); none by default.
+    person: { findUnique: jest.fn().mockResolvedValue(null) },
     identityCheck: {
       create: jest.fn(({ data }: { data: Partial<IdentityCheck> }) =>
         Promise.resolve(row({ ...data })),
@@ -137,6 +149,7 @@ describe('IdentityCheckService.create', () => {
   it('answers a known and an unknown number identically', async () => {
     const unknown = setup();
     const known = setup();
+    known.prisma.person.findUnique.mockResolvedValue(personOf('profile-1'));
     known.prisma.profile.findFirst.mockResolvedValue({ id: 'profile-1' });
 
     const a = await unknown.service.create(APP, DTO, undefined, {});
@@ -170,19 +183,46 @@ describe('IdentityCheckService.create', () => {
     );
   });
 
-  it('normalises the phone and looks it up in both stored spellings', async () => {
+  it('normalises the phone and looks up the person owning that number', async () => {
     const { service, prisma } = setup();
     await service.create(APP, DTO, undefined, {});
 
-    expect(prisma.profile.findFirst).toHaveBeenCalledWith(
+    // The person owning the canonical number, then (no person) the profiles
+    // still holding it.
+    expect(prisma.person.findUnique).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { phone: '+242061234567' } }),
+    );
+    expect(prisma.profile.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: expect.objectContaining({
-          phone: { in: ['+242061234567', '242061234567'] },
-          deleted_at: null,
-          status: { not: AccountStatus.BANNED },
-        }),
+        where: { phone: { in: ['+242061234567'] } },
       }),
     );
+  });
+
+  it('resolves the profile through the number person, live and not banned', async () => {
+    const { service, prisma } = setup();
+    prisma.person.findUnique.mockResolvedValue(personOf('profile-1'));
+    prisma.profile.findFirst.mockResolvedValue({ id: 'profile-1' });
+
+    await service.create(APP, DTO, undefined, {});
+
+    expect(prisma.profile.findFirst).toHaveBeenCalledWith({
+      where: {
+        id: 'profile-1',
+        deleted_at: null,
+        status: { not: AccountStatus.BANNED },
+      },
+      select: { id: true },
+    });
+    expect(prisma.identityCheck.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ profile_id: 'profile-1' }),
+    });
+  });
+
+  it('normalises the phone for the check it stores', async () => {
+    const { service, prisma } = setup();
+    await service.create(APP, DTO, undefined, {});
+
     expect(prisma.identityCheck.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
         phone_e164: '+242061234567',
@@ -203,6 +243,7 @@ describe('IdentityCheckService.create', () => {
 
   it('stops sending consent requests past the daily cap, silently', async () => {
     const { service, prisma } = setup();
+    prisma.person.findUnique.mockResolvedValue(personOf('profile-1'));
     prisma.profile.findFirst.mockResolvedValue({ id: 'profile-1' });
     prisma.identityCheck.count.mockResolvedValue(
       MAX_CONSENT_REQUESTS_PER_PHONE_PER_DAY,

@@ -8,3 +8,4 @@ export * from './update-admin-me.dto';
 export * from './whatsapp-session.dto';
 export * from './signup-otp.dto';
 export * from './business-otp.dto';
+export * from './switch-profile.dto';

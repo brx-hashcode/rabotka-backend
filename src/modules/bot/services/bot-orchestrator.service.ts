@@ -63,6 +63,7 @@ import { RecommendationEngineService } from '../../recommendation-engine/recomme
 import { InvoiceService } from '../../invoice/invoice.service';
 import { PortfolioService } from '../../portfolio/portfolio.service';
 import { ConfigService } from '@nestjs/config';
+import { profileIdForPhone, samePerson } from '../../person/person';
 
 const INACTIVE_MESSAGE = `Votre compte est créé mais pas encore activé. Cliquez sur le lien de confirmation que nous vous avons envoyé par WhatsApp pour l'activer.`;
 
@@ -854,8 +855,10 @@ export class BotOrchestratorService {
     profileId: string,
     optOut: boolean,
   ): Promise<string[]> {
-    await this.prisma.profile.update({
-      where: { id: profileId },
+    // The number's, not one account's: a person with a worker and an
+    // employer account stops announcements on WhatsApp for both.
+    await this.prisma.profile.updateMany({
+      where: samePerson(profileId),
       data: { marketing_opt_out_at: optOut ? new Date() : null },
     });
 
@@ -912,7 +915,7 @@ export class BotOrchestratorService {
     return legacy.map((r) => r.jobId);
   }
 
-  private loadProfileWhere(where: { id: string } | { phone: string }) {
+  private loadProfileWhere(where: { id: string }) {
     return this.prisma.profile.findUnique({
       where,
       select: {
@@ -1009,8 +1012,11 @@ export class BotOrchestratorService {
   // Public so the inbound path can fetch the profile by phone once (for its
   // unregistered-number check) and hand it straight to handle(), instead of
   // this service re-fetching the same row by id on every message.
-  loadProfileByPhone(phone: string) {
-    return this.loadProfileWhere({ phone });
+  async loadProfileByPhone(phone: string) {
+    // The number's person, then the profile the bot acts as: the one last
+    // switched to, else the primary one.
+    const id = await profileIdForPhone(this.prisma, phone, 'active');
+    return id ? this.loadProfileWhere({ id }) : null;
   }
 }
 

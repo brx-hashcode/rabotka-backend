@@ -13,6 +13,7 @@ import {
 } from '../contracts';
 import { WHATSAPP_TEMPLATES } from '../../../common/constants/whatsapp-templates';
 import { toDigits, toE164 } from '../contracts/address';
+import { profileIdForPhone as profileIdForPhoneOfPerson } from '../../person/person';
 
 /**
  * The durable record of every WhatsApp message, sent or received.
@@ -172,12 +173,9 @@ export class WhatsappMessageLogService {
    */
   private async profileIdForPhone(phone: string): Promise<string | null> {
     try {
-      const e164 = toE164(phone);
-      const profile = await this.prisma.profile.findFirst({
-        where: { phone: { in: [e164, toDigits(phone)] } },
-        select: { id: true },
-      });
-      return profile?.id ?? null;
+      // The number's person, then the profile the bot acts as (person.ts):
+      // a message on that number belongs to that conversation.
+      return await profileIdForPhoneOfPerson(this.prisma, phone, 'active');
     } catch {
       return null;
     }

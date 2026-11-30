@@ -36,6 +36,14 @@ const mockProfile = {
   whatsapp_connected: true,
 };
 
+/** The person row profileIdForPhone reads: one number, its live profiles. */
+const personOf = (id: string) => ({
+  active_profile_id: id,
+  profiles: [
+    { id, deleted_at: null, last_login_at: null, created_at: new Date(0) },
+  ],
+});
+
 const mockUser = {
   id: USER_ID,
   email: 'admin@example.com',
@@ -75,7 +83,14 @@ describe('AuthService', () => {
     const mockPrismaService = {
       // `update` is the last_login_at stamp, fired and not awaited by every
       // profile sign-in path.
-      profile: { findUnique: jest.fn(), update: jest.fn().mockResolvedValue({}) },
+      profile: {
+        findUnique: jest.fn(),
+        // The fallback of profileIdForPhone: no profile under the number.
+        findMany: jest.fn().mockResolvedValue([]),
+        update: jest.fn().mockResolvedValue({}),
+      },
+      // Who owns a WhatsApp number (people.phone); none by default.
+      person: { findUnique: jest.fn().mockResolvedValue(null) },
       user: { findUnique: jest.fn(), update: jest.fn() },
       businessMember: {
         findFirst: jest.fn().mockResolvedValue(null),
@@ -183,6 +198,9 @@ describe('AuthService', () => {
 
     it('records no attempt for a number that already has an account', async () => {
       (prisma.profile.findUnique as jest.Mock).mockResolvedValue(mockProfile);
+      (prisma.person.findUnique as jest.Mock).mockResolvedValue(
+        personOf(PROFILE_ID),
+      );
 
       await expect(service.sendSignupOtp('+24200000001')).rejects.toThrow(
         ConflictException,
@@ -201,6 +219,9 @@ describe('AuthService', () => {
 
     it('refuses a number that already has an account', async () => {
       (prisma.profile.findUnique as jest.Mock).mockResolvedValue(mockProfile);
+      (prisma.person.findUnique as jest.Mock).mockResolvedValue(
+        personOf(PROFILE_ID),
+      );
 
       await expect(service.sendSignupOtp('+24200000001')).rejects.toThrow(
         ConflictException,
@@ -301,6 +322,9 @@ describe('AuthService', () => {
 
     it('sends OTP via WhatsApp when phone is provided and WhatsApp is connected', async () => {
       (prisma.profile.findUnique as jest.Mock).mockResolvedValue(mockProfile);
+      (prisma.person.findUnique as jest.Mock).mockResolvedValue(
+        personOf(PROFILE_ID),
+      );
 
       const result = await service.sendOtp('+24200000001');
 
@@ -319,6 +343,9 @@ describe('AuthService', () => {
       it('logs the code and skips the paid WhatsApp in NODE_ENV=development', async () => {
         withEnv({ NODE_ENV: 'development' });
         (prisma.profile.findUnique as jest.Mock).mockResolvedValue(mockProfile);
+        (prisma.person.findUnique as jest.Mock).mockResolvedValue(
+          personOf(PROFILE_ID),
+        );
 
         const result = await service.sendOtp('+24200000001');
 
@@ -329,6 +356,9 @@ describe('AuthService', () => {
       it('still sends on the develop server (NODE_ENV=production, IS_PROD=false)', async () => {
         withEnv({ NODE_ENV: 'production', IS_PROD: 'false' });
         (prisma.profile.findUnique as jest.Mock).mockResolvedValue(mockProfile);
+        (prisma.person.findUnique as jest.Mock).mockResolvedValue(
+          personOf(PROFILE_ID),
+        );
 
         await service.sendOtp('+24200000001');
         expect(whatsAppService.sendTemplateMessage).toHaveBeenCalled();
@@ -337,6 +367,9 @@ describe('AuthService', () => {
       it('never skips in production, whatever NODE_ENV says', async () => {
         withEnv({ NODE_ENV: 'development', IS_PROD: 'true' });
         (prisma.profile.findUnique as jest.Mock).mockResolvedValue(mockProfile);
+        (prisma.person.findUnique as jest.Mock).mockResolvedValue(
+          personOf(PROFILE_ID),
+        );
 
         await service.sendOtp('+24200000001');
         expect(whatsAppService.sendTemplateMessage).toHaveBeenCalled();
@@ -362,6 +395,9 @@ describe('AuthService', () => {
         ...mockProfile,
         whatsapp_connected: false,
       });
+      (prisma.person.findUnique as jest.Mock).mockResolvedValue(
+        personOf(PROFILE_ID),
+      );
 
       const result = await service.sendOtp('+24200000001');
 
@@ -406,6 +442,9 @@ describe('AuthService', () => {
 
     it('resends OTP via WhatsApp for phone', async () => {
       (prisma.profile.findUnique as jest.Mock).mockResolvedValue(mockProfile);
+      (prisma.person.findUnique as jest.Mock).mockResolvedValue(
+        personOf(PROFILE_ID),
+      );
       redis.get.mockResolvedValue(null);
       const result = await service.resendOtp('+24200000001');
       expect(result.success).toBe(true);
@@ -417,6 +456,9 @@ describe('AuthService', () => {
         ...mockProfile,
         whatsapp_connected: false,
       });
+      (prisma.person.findUnique as jest.Mock).mockResolvedValue(
+        personOf(PROFILE_ID),
+      );
       redis.get.mockResolvedValue(null);
       const result = await service.resendOtp('+24200000001');
       expect(result.success).toBe(true);
@@ -465,6 +507,9 @@ describe('AuthService', () => {
         Promise.resolve(key.includes('signup:token:') ? businessToken : null),
       );
       (prisma.profile.findUnique as jest.Mock).mockResolvedValue({ id: 'w-1' });
+      (prisma.person.findUnique as jest.Mock).mockResolvedValue(
+        personOf('w-1'),
+      );
       await expect(
         service.sendBusinessSignupPhoneOtp('tok', '+242061234567'),
       ).rejects.toThrow('utilise déjà ce numéro');
@@ -507,6 +552,109 @@ describe('AuthService', () => {
         expect.stringContaining('signup:token:'),
         expect.anything(),
         'KEEPTTL',
+      );
+    });
+  });
+
+  describe('switching to the other account on the same number', () => {
+    const employer = { id: 'e-1', status: 'ACTIVE', profile_type: 'EMPLOYER' };
+
+    beforeEach(() => {
+      (prisma.profile as Record<string, jest.Mock>).findFirst = jest
+        .fn()
+        .mockResolvedValue(employer);
+      (prisma.person as Record<string, jest.Mock>).updateMany = jest
+        .fn()
+        .mockResolvedValue({ count: 1 });
+    });
+
+    it("opens the person's other live account and records it for the bot", async () => {
+      jwtService.verify.mockReturnValue({
+        jti: '11111111-1111-4111-8111-111111111111',
+        exp: Math.floor(Date.now() / 1000) + 600,
+        sub: 'w-1',
+        type: 'profile',
+      });
+      const switched = await service.switchProfileSession(
+        { profileId: 'w-1' },
+        'old-token',
+        'e-1',
+      );
+      expect(switched).toEqual({
+        token: 'jwt-token-abc',
+        profileId: 'e-1',
+        profileType: 'EMPLOYER',
+      });
+      expect(prisma.profile.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            id: 'e-1',
+            deleted_at: null,
+            person: { profiles: { some: { id: 'w-1' } } },
+            NOT: { id: 'w-1' },
+          },
+        }),
+      );
+      expect(prisma.person.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({ data: { active_profile_id: 'e-1' } }),
+      );
+      // The old token stops; the person's other devices keep their sockets.
+      expect(redis.set).toHaveBeenCalledWith(
+        expect.stringContaining(
+          'jwtblocklist:11111111-1111-4111-8111-111111111111',
+        ),
+        '1',
+        'EX',
+        expect.any(Number),
+      );
+    });
+
+    it("refuses someone else's account, or one that may not sign in", async () => {
+      (prisma.profile.findFirst as jest.Mock).mockResolvedValueOnce(null);
+      await expect(
+        service.switchProfileSession({ profileId: 'w-1' }, undefined, 'x-9'),
+      ).rejects.toThrow('pas disponible');
+      (prisma.profile.findFirst as jest.Mock).mockResolvedValueOnce({
+        ...employer,
+        status: 'BANNED',
+      });
+      await expect(
+        service.switchProfileSession({ profileId: 'w-1' }, undefined, 'e-1'),
+      ).rejects.toThrow('pas disponible');
+      expect(jwtService.sign).not.toHaveBeenCalled();
+    });
+
+    it("refuses a business team member's session", async () => {
+      await expect(
+        service.switchProfileSession(
+          { profileId: 'biz-1', memberId: 'm-1' },
+          undefined,
+          'e-1',
+        ),
+      ).rejects.toThrow("membre d'équipe");
+      expect(prisma.profile.findFirst).not.toHaveBeenCalled();
+    });
+
+    it('swaps the mobile token pair, deleting the old refresh token', async () => {
+      jwtService.decode.mockReturnValue({ jti: 'refresh-jti', sub: 'w-1' });
+      // The session user the new pair carries.
+      (prisma.profile.findUnique as jest.Mock).mockResolvedValue({
+        ...mockProfile,
+        id: 'e-1',
+        categories: [],
+      });
+      await service.switchMobileProfile(
+        { profileId: 'w-1' },
+        undefined,
+        'old-refresh',
+        'e-1',
+      );
+      expect(redis.del).toHaveBeenCalledWith(
+        expect.stringContaining('refresh-jti'),
+      );
+      expect(jwtService.sign).toHaveBeenCalledWith(
+        expect.objectContaining({ sub: 'e-1', type: 'profile' }),
+        expect.anything(),
       );
     });
   });

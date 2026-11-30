@@ -36,6 +36,7 @@ import {
   type ClaimedIdentity,
   type StoredIdentity,
 } from './scoring/score';
+import { profileIdForPhone } from '../person/person';
 
 export type IdentityCheckJob =
   | { type: 'send_consent'; checkId: string }
@@ -394,14 +395,18 @@ export class IdentityCheckService {
     appId: string,
     phone: string,
   ): Promise<string | null> {
-    const profile = await this.prisma.profile.findFirst({
-      where: {
-        phone: { in: [phone, toDigits(phone)] },
-        deleted_at: null,
-        status: { not: AccountStatus.BANNED },
-      },
-      select: { id: true },
-    });
+    // The number's person, then the profile it acts as (person.ts).
+    const id = await profileIdForPhone(this.prisma, phone);
+    const profile = id
+      ? await this.prisma.profile.findFirst({
+          where: {
+            id,
+            deleted_at: null,
+            status: { not: AccountStatus.BANNED },
+          },
+          select: { id: true },
+        })
+      : null;
     if (!profile) return null;
 
     const recent = await this.prisma.identityCheck.count({

@@ -318,6 +318,47 @@ describe('CandidateSourceService', () => {
     });
   });
 
+  describe("the worker's own employer account (people)", () => {
+    const own = ['own-emp'];
+    const warm = features({ categoryAffinity: { 'cat-a': 1 } });
+    const ownFilter = { employer_id: { notIn: own } };
+
+    it('is never offered by any job source', async () => {
+      await service.fromAffinities('w1', warm, 10, null, own);
+      await service.fromDeclaredCategories('w1', ['cat-a'], 10, null, own);
+      await service.fromAllOpen('w1', 10, null, own);
+      await service.hydrateOpen(['o1'], 'w1', null, own);
+
+      for (const [args] of prisma.jobOffer.findMany.mock.calls) {
+        expect(args.where).toMatchObject(ownFilter);
+      }
+      expect(prisma.jobOffer.findMany).toHaveBeenCalledTimes(4);
+    });
+
+    it('is left out of collaborative filtering too', async () => {
+      prisma.application.findMany.mockResolvedValue([{ worker_id: 'w2' }]);
+      prisma.application.groupBy.mockResolvedValue([
+        { job_offer_id: 'o1', _count: { _all: 3 } },
+      ]);
+
+      await service.fromCollaborativeFiltering('w1', warm, 10, null, own);
+
+      expect(
+        prisma.application.groupBy.mock.calls[0][0].where.job_offer,
+      ).toMatchObject(ownFilter);
+      expect(prisma.jobOffer.findMany.mock.calls[0][0].where).toMatchObject(
+        ownFilter,
+      );
+    });
+
+    it('adds no filter for a person with a single account', async () => {
+      await service.fromAllOpen('w1', 10);
+      expect(
+        prisma.jobOffer.findMany.mock.calls[0][0].where,
+      ).not.toHaveProperty('employer_id');
+    });
+  });
+
   describe('geography at retrieval', () => {
     const brazzaville = { countryCode: 'CG', city: 'Brazzaville' };
     const where = (call = 0) =>

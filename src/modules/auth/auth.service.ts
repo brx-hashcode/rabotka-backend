@@ -71,6 +71,11 @@ import {
   SESSION_ENDED,
   type SessionEndedEvent,
 } from '../../common/events/session-ended.events';
+import {
+  profileIdForPhone,
+  samePerson,
+  setActiveProfile,
+} from '../person/person';
 
 const TOTP_PENDING_PREFIX = `${REDIS_KEY_PREFIX}admin:totp:pending:`;
 const TOTP_PENDING_TTL = 300;
@@ -270,7 +275,7 @@ export class AuthService {
     }
     if (!isEmail && (await this.findProfileByPhone(normalized))) {
       throw new ConflictException(
-        'Un compte existe déjà avec ce numéro. Connectez-vous.',
+        'Un compte existe déjà avec ce numéro. Connectez-vous, puis ajoutez un autre compte depuis votre profil.',
       );
     }
 
@@ -894,6 +899,82 @@ export class AuthService {
     return this.issueMobileTokens(target.profileId, target.memberId);
   }
 
+  // ── One person, two accounts ─────────────────────────────────────────
+
+  /**
+   * The person's other account a session may switch to: their other live
+   * profile, allowed to sign in (as a WhatsApp code would). A business team
+   * member's session acts for the business and switches to nothing.
+   */
+  async switchTarget(
+    from: { profileId: string; memberId?: string },
+    targetId: string,
+  ): Promise<{ id: string; profileType: ProfileType }> {
+    if (from.memberId) {
+      throw new ForbiddenException(
+        "Un membre d'équipe ne peut pas changer de compte.",
+      );
+    }
+    const target = await this.prisma.profile.findFirst({
+      where: {
+        id: targetId,
+        deleted_at: null,
+        ...samePerson(from.profileId),
+        NOT: { id: from.profileId },
+      },
+      select: { id: true, status: true, profile_type: true },
+    });
+    if (!target || !canMintLoginCode(target.status)) {
+      throw new ForbiddenException('Ce compte n’est pas disponible.');
+    }
+    // The bot speaks as the account last switched to.
+    await setActiveProfile(this.prisma, target.id);
+    return { id: target.id, profileType: target.profile_type };
+  }
+
+  /**
+   * Switches a cookie session to the person's other account: a new session
+   * for it, the old token revoked. The person's sockets on other devices stay
+   * open (no session ended), only this token stops.
+   */
+  async switchProfileSession(
+    from: { profileId: string; memberId?: string },
+    currentToken: string | undefined,
+    targetId: string,
+  ): Promise<{ token: string; profileId: string; profileType: ProfileType }> {
+    const target = await this.switchTarget(from, targetId);
+    const { token } = this.issueProfileSession(target.id);
+    if (currentToken) {
+      await this.revokeToken(currentToken, { endSession: false });
+    }
+    return { token, profileId: target.id, profileType: target.profileType };
+  }
+
+  /** The bearer twin: a new access + refresh pair, the old pair revoked. */
+  async switchMobileProfile(
+    from: { profileId: string; memberId?: string },
+    accessToken: string | undefined,
+    refreshToken: string | undefined,
+    targetId: string,
+  ): Promise<MobileTokens> {
+    const target = await this.switchTarget(from, targetId);
+    const tokens = await this.issueMobileTokens(target.id);
+    if (accessToken) {
+      await this.revokeToken(accessToken, { endSession: false });
+    }
+    if (refreshToken) {
+      try {
+        const payload = this.jwtService.decode(refreshToken);
+        if (payload?.jti && payload.sub === from.profileId) {
+          await this.redis.del(`${MOBILE_REFRESH_PREFIX}${payload.jti}`);
+        }
+      } catch {
+        // Already invalid: nothing to revoke.
+      }
+    }
+    return tokens;
+  }
+
   async logoutMobile(
     accessToken: string | undefined,
     refreshToken?: string,
@@ -1331,8 +1412,12 @@ export class AuthService {
   }
 
   private async findProfileByPhone(phone: string) {
+    // The number's person, then the profile it acts as (person.ts): a number
+    // may hold a worker and an employer profile.
+    const id = await profileIdForPhone(this.prisma, phone);
+    if (!id) return null;
     return this.prisma.profile.findUnique({
-      where: { phone },
+      where: { id },
       select: {
         id: true,
         email: true,
@@ -1618,7 +1703,10 @@ export class AuthService {
    * expired one is fine (it simply writes nothing), the TTL is clamped to the
    * longest session we issue, and the jti must look like the uuids we mint.
    */
-  async revokeToken(token: string): Promise<void> {
+  async revokeToken(
+    token: string,
+    { endSession = true }: { endSession?: boolean } = {},
+  ): Promise<void> {
     try {
       const payload = this.jwtService.verify<{
         jti?: string;
@@ -1626,7 +1714,7 @@ export class AuthService {
         sub?: string;
         type?: string;
       }>(token, { ignoreExpiration: true });
-      if (payload?.sub) {
+      if (endSession && payload?.sub) {
         this.endSession(
           payload.type === 'admin' ? 'admin' : 'profile',
           payload.sub,

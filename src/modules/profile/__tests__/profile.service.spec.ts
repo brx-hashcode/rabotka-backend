@@ -43,7 +43,16 @@ function makePrisma() {
       count: jest.fn().mockResolvedValue(0),
       findMany: jest.fn().mockResolvedValue([baseProfile]),
       findFirst: jest.fn().mockResolvedValue(null),
+      findUniqueOrThrow: jest.fn().mockResolvedValue({ person_id: 'person-1' }),
       updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+    },
+    // The number's person (people.phone): none by default, so a number is free.
+    person: {
+      findUnique: jest.fn().mockResolvedValue(null),
+      create: jest.fn().mockResolvedValue({ id: 'person-1' }),
+      update: jest.fn().mockResolvedValue({}),
+      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+      deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
     },
     penalty: {
       count: jest.fn().mockResolvedValue(0),
@@ -628,10 +637,14 @@ describe('ProfileService', () => {
 
     function givenProfile() {
       prisma.profile.findUnique.mockReset();
-      // 1st call: the profile. 2nd: the uniqueness check on the new number.
-      prisma.profile.findUnique
-        .mockResolvedValueOnce({ id: 'p-1', phone: CURRENT })
-        .mockResolvedValueOnce(null);
+      // The profile; the uniqueness check on the new number goes through the
+      // person (person.findUnique: none by default, and no profile still
+      // holding the number in the fallback: the number is free).
+      prisma.profile.findMany.mockResolvedValue([]);
+      prisma.profile.findUnique.mockResolvedValueOnce({
+        id: 'p-1',
+        phone: CURRENT,
+      });
     }
 
     /** The pending change as `requestPhoneChange` stored it. */
@@ -681,10 +694,7 @@ describe('ProfileService', () => {
       });
 
       it('compares the number in one canonical form', async () => {
-        prisma.profile.findUnique.mockReset();
-        prisma.profile.findUnique
-          .mockResolvedValueOnce({ id: 'p-1', phone: CURRENT })
-          .mockResolvedValueOnce(null);
+        givenProfile();
 
         // Same number as the account, typed without the +.
         await expect(
@@ -722,13 +732,21 @@ describe('ProfileService', () => {
         );
       });
 
-      // `phone` is UNIQUE: without this the failure would surface as an opaque
+      // `people.phone` is UNIQUE: without this the failure would surface as an opaque
       // database error after the user had already entered a code.
       it('refuses a number held by another account', async () => {
-        prisma.profile.findUnique.mockReset();
-        prisma.profile.findUnique
-          .mockResolvedValueOnce({ id: 'p-1', phone: CURRENT })
-          .mockResolvedValueOnce({ id: 'p-2' });
+        givenProfile();
+        prisma.person.findUnique.mockResolvedValue({
+          active_profile_id: 'p-2',
+          profiles: [
+            {
+              id: 'p-2',
+              deleted_at: null,
+              last_login_at: null,
+              created_at: new Date(0),
+            },
+          ],
+        });
 
         await expect(service.requestPhoneChange('p-1', NEW)).rejects.toThrow(
           'déjà utilisé par un autre compte',
@@ -758,15 +776,24 @@ describe('ProfileService', () => {
         const result = await service.confirmPhoneChange('p-1', '123456');
 
         expect(result).toEqual({ success: true, phone: NEW });
-        expect(prisma.profile.update).toHaveBeenCalledWith(
-          expect.objectContaining({
-            data: {
-              phone: NEW,
-              whatsapp_connected: true,
-              phone_verified_at: expect.any(Date),
-            },
-          }),
-        );
+        // The number is the person's: it moves there, and every profile of
+        // that person follows.
+        expect(prisma.profile.findUniqueOrThrow).toHaveBeenCalledWith({
+          where: { id: 'p-1' },
+          select: { person_id: true },
+        });
+        expect(prisma.person.update).toHaveBeenCalledWith({
+          where: { id: 'person-1' },
+          data: { phone: NEW },
+        });
+        expect(prisma.profile.updateMany).toHaveBeenCalledWith({
+          where: { person_id: 'person-1' },
+          data: {
+            phone: NEW,
+            whatsapp_connected: true,
+            phone_verified_at: expect.any(Date),
+          },
+        });
       });
 
       it('consumes the pending change so a code cannot be replayed', async () => {
@@ -879,6 +906,30 @@ describe('ProfileService', () => {
           }),
         }),
       );
+    });
+
+    it("moves the person's number with an admin edit, to its other profile too", async () => {
+      prisma.profile.update.mockResolvedValue({ person_id: 'person-1' });
+
+      await service.updateProfileByAdmin('p-1', { phone: '+242069999999' });
+
+      expect(prisma.profile.update).toHaveBeenCalledWith(
+        expect.objectContaining({ select: { person_id: true } }),
+      );
+      expect(prisma.person.update).toHaveBeenCalledWith({
+        where: { id: 'person-1' },
+        data: { phone: '+242069999999' },
+      });
+      expect(prisma.profile.updateMany).toHaveBeenCalledWith({
+        where: { person_id: 'person-1', id: { not: 'p-1' } },
+        data: { phone: '+242069999999', phone_verified_at: null },
+      });
+    });
+
+    it('leaves the person alone when the admin does not touch the number', async () => {
+      await service.updateProfileByAdmin('p-1', { firstName: 'Bob' });
+      expect(prisma.person.update).not.toHaveBeenCalled();
+      expect(prisma.profile.updateMany).not.toHaveBeenCalled();
     });
 
     it("refuses another business's member as a business's sign-in address", async () => {
@@ -1027,6 +1078,8 @@ describe('ProfileService', () => {
     });
 
     it('dedupes a key submitted twice', async () => {
+      // No sibling account: the evidence is written once.
+      prisma.profile.findMany.mockResolvedValue([]);
       // A double-click must not produce two rows pointing at one object.
       await service.verifyProfileKyc('p-1', 'admin-1', 'VERIFIED', 'Note.', [
         { key: 'kyc-verification/p-1/same.jpg' },
@@ -1051,6 +1104,72 @@ describe('ProfileService', () => {
           }),
         }),
       );
+    });
+
+    describe('with a second account on the same number', () => {
+      beforeEach(() => {
+        prisma.profile.findMany.mockResolvedValue([{ id: 'p-2' }]);
+      });
+
+      it('gives the sibling the same verdict, documents and activation', async () => {
+        await service.verifyProfileKyc(
+          'p-1',
+          'admin-1',
+          'VERIFIED',
+          'Conforme.',
+        );
+
+        expect(prisma.profile.findMany).toHaveBeenCalledWith({
+          where: {
+            id: { not: 'p-1' },
+            deleted_at: null,
+            person: { profiles: { some: { id: 'p-1' } } },
+          },
+          select: { id: true },
+        });
+        expect(prisma.profile.update).toHaveBeenCalledWith(
+          expect.objectContaining({
+            where: { id: 'p-2' },
+            data: expect.objectContaining({
+              verification_status: 'VERIFIED',
+              verified_by: 'admin-1',
+              whatsapp_connected: true,
+            }),
+          }),
+        );
+        expect(prisma.profile.updateMany).toHaveBeenCalledWith({
+          where: { id: 'p-2', status: 'PENDING_ACTIVATION' },
+          data: { status: 'ACTIVE' },
+        });
+        expect(prisma.kycDocument.updateMany).toHaveBeenCalledWith({
+          where: { profile_id: 'p-2' },
+          data: expect.objectContaining({ verification_status: 'VERIFIED' }),
+        });
+        // And the profile itself, still.
+        expect(prisma.profile.update).toHaveBeenCalledWith(
+          expect.objectContaining({ where: { id: 'p-1' } }),
+        );
+      });
+
+      it('rejects the sibling too, without activating it', async () => {
+        await service.verifyProfileKyc('p-1', 'admin-1', 'REJECTED', 'Flou.');
+
+        const siblingCall = prisma.profile.update.mock.calls.find(
+          (c: any[]) => c[0].where.id === 'p-2',
+        );
+        expect(siblingCall?.[0].data).toMatchObject({
+          verification_status: 'REJECTED',
+          rejection_reason: 'Flou.',
+        });
+        expect(siblingCall?.[0].data.whatsapp_connected).toBeUndefined();
+        expect(prisma.profile.updateMany).not.toHaveBeenCalledWith(
+          expect.objectContaining({ data: { status: 'ACTIVE' } }),
+        );
+        expect(prisma.kycDocument.updateMany).toHaveBeenCalledWith({
+          where: { profile_id: 'p-2' },
+          data: expect.objectContaining({ verification_status: 'REJECTED' }),
+        });
+      });
     });
 
     it('leaves the account untouched when KYC is rejected', async () => {
@@ -1255,6 +1374,8 @@ describe('ProfileService', () => {
 
     describe('submitKycDocuments()', () => {
       const owner = (status: string, extra: Record<string, unknown> = {}) => {
+        // No second account unless a test says so.
+        prisma.profile.findMany.mockResolvedValue([]);
         prisma.profile.findFirst.mockResolvedValue({
           first_name: 'Alice',
           last_name: null,
@@ -1284,6 +1405,32 @@ describe('ProfileService', () => {
         );
         expect(categories.sort()).toEqual(['DOCUMENT', 'DOCUMENT_BACK', 'SELFIE']);
         expect(emitted()).toContain(AdminNotificationEvent.PROFILE_KYC_SUBMITTED);
+      });
+
+      it('writes the set for the sibling account too and moves it to PENDING', async () => {
+        owner('NOT_SUBMITTED');
+        prisma.profile.findMany.mockResolvedValue([{ id: 'p-2' }]);
+        prisma.profile.updateMany.mockResolvedValue({ count: 1 });
+
+        await service.submitKycDocuments('p-1', set);
+
+        expect(prisma.profile.updateMany).toHaveBeenCalledWith({
+          where: {
+            id: 'p-2',
+            verification_status: { in: ['NOT_SUBMITTED', 'REJECTED'] },
+          },
+          data: { verification_status: 'PENDING', rejection_reason: null },
+        });
+        expect(prisma.kycDocument.deleteMany).toHaveBeenCalledWith({
+          where: { profile_id: 'p-2' },
+        });
+        const written = (id: string) =>
+          prisma.kycDocument.create.mock.calls
+            .filter((c: any[]) => c[0].data.profile_id === id)
+            .map((c: any[]) => c[0].data.document_category)
+            .sort();
+        expect(written('p-1')).toEqual(['DOCUMENT', 'DOCUMENT_BACK', 'SELFIE']);
+        expect(written('p-2')).toEqual(['DOCUMENT', 'DOCUMENT_BACK', 'SELFIE']);
       });
 
       it('says « sent again » after a rejection, and frees the old files', async () => {
@@ -1400,6 +1547,32 @@ describe('ProfileService', () => {
       prisma.$transaction.mockImplementation((fn: any) => fn(txPrisma));
       const result = await service.createProfile(dto);
       expect(result?.message).toContain('succès');
+    });
+
+    it('creates the person owning the number, then the profile under it', async () => {
+      const txPrisma = makePrisma();
+      txPrisma.person.create.mockResolvedValue({ id: 'person-9' });
+      txPrisma.profile.create.mockResolvedValue({ id: 'new-p-1' });
+      prisma.$transaction.mockImplementation((fn: any) => fn(txPrisma));
+
+      await service.createProfile(dto);
+
+      const personData = txPrisma.person.create.mock.calls[0][0].data;
+      expect(personData).toEqual({
+        phone: expect.stringMatching(/^\+\d+$/),
+        is_business: false,
+        active_profile_id: expect.any(String),
+      });
+      // The person points at the profile it is about to get, by a
+      // pre-generated id, so both rows are created in one pass.
+      expect(txPrisma.profile.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            id: personData.active_profile_id,
+            person_id: 'person-9',
+          }),
+        }),
+      );
     });
 
     it('gives a new worker a portfolio slug straight away', async () => {
@@ -1715,7 +1888,21 @@ describe('ProfileService', () => {
       expect(prisma.profile.update).not.toHaveBeenCalled();
     });
 
+    it('refuses a type change when the person has an account of the other type', async () => {
+      prisma.profile.findUnique.mockResolvedValue({
+        ...baseProfile,
+        profile_type: 'WORKER',
+      });
+      prisma.profile.findMany.mockResolvedValue([{ id: 'p-2' }]);
+      await expect(
+        service.updateProfileByAdmin('p-1', { profileType: 'EMPLOYER' }),
+      ).rejects.toThrow('Cette personne a déjà un compte de chaque type');
+      expect(prisma.profile.update).not.toHaveBeenCalled();
+    });
+
     it('removes from the old collection and indexes into the new one', async () => {
+      // No other account on this number.
+      prisma.profile.findMany.mockResolvedValue([]);
       // Existing profile is a WORKER; admin switches it to EMPLOYER.
       prisma.profile.findUnique.mockResolvedValue({
         ...baseProfile,
@@ -2732,6 +2919,210 @@ describe('ProfileService', () => {
         'rabotka-kyc',
       );
       expect(result.filename).toBe('verification.png');
+    });
+  });
+  describe('addSiblingAccount() — a second account on the same number', () => {
+    const worker = {
+      person_id: 'person-1',
+      profile_type: 'WORKER',
+      is_business: false,
+      status: 'ACTIVE',
+      suspension_source: null,
+      first_name: 'Awa',
+      last_name: 'Ngoma',
+      phone: '+242061234567',
+      phone_verified_at: new Date('2026-01-01'),
+      direct_phone: null,
+      address: 'Bacongo',
+      country_code: 'CG',
+      country_name: 'Congo-Brazzaville',
+      city: 'Brazzaville',
+      latitude: null,
+      longitude: null,
+      avatar_url: 'https://cdn/a.png',
+      verification_status: 'VERIFIED',
+      verified_by: 'admin-1',
+      verified_at: new Date('2026-02-01'),
+      kyc_verification_note: 'OK',
+      rejection_reason: null,
+      whatsapp_connected: true,
+      kyc_documents: [
+        {
+          document_type: 'IDENTITY_CARD',
+          document_category: 'DOCUMENT',
+          document_url: 'kyc://doc',
+          storage_key: 'kyc/doc.jpg',
+          verification_status: 'VERIFIED',
+          verified_at: new Date('2026-02-01'),
+          verified_by: 'admin-1',
+          rejection_reason: null,
+        },
+      ],
+      kyc_verification_images: [],
+    };
+
+    beforeEach(() => {
+      prisma.profile.findFirst.mockResolvedValue(worker);
+      prisma.profile.count.mockResolvedValue(0);
+      prisma.profile.create.mockResolvedValue({ id: 'employer-1' });
+      prisma.$transaction.mockImplementation((calls: unknown) =>
+        Array.isArray(calls)
+          ? Promise.resolve(calls)
+          : (calls as (tx: unknown) => Promise<unknown>)(prisma),
+      );
+    });
+
+    it('creates the employer account with the same person, identity and documents', async () => {
+      await expect(
+        service.addSiblingAccount('worker-1', undefined, {
+          profileType: 'EMPLOYER',
+        }),
+      ).resolves.toEqual({ id: 'employer-1', profileType: 'EMPLOYER' });
+      const data = prisma.profile.create.mock.calls[0][0].data;
+      expect(data).toMatchObject({
+        person_id: 'person-1',
+        profile_type: 'EMPLOYER',
+        first_name: 'Awa',
+        phone: '+242061234567',
+        email: null,
+        is_business: false,
+        // Verified identity: usable at once.
+        status: 'ACTIVE',
+        verification_status: 'VERIFIED',
+        avatar_url: 'https://cdn/a.png',
+      });
+      // The same files, not sent again.
+      expect(data.kyc_documents.create).toEqual(worker.kyc_documents);
+    });
+
+    it("keeps the domains chosen for an employer account too (what it hires for)", async () => {
+      await service.addSiblingAccount('worker-1', undefined, {
+        profileType: 'EMPLOYER',
+        categoryIds: ['c-1', 'c-2'],
+      });
+      expect(prisma.profile.create.mock.calls[0][0].data.categories).toEqual({
+        create: [{ category_id: 'c-1' }, { category_id: 'c-2' }],
+      });
+    });
+
+    it('copies the current photo by default, and none when the person chose « Sans photo »', async () => {
+      await service.addSiblingAccount('worker-1', undefined, {
+        profileType: 'EMPLOYER',
+      });
+      expect(prisma.profile.create.mock.calls[0][0].data.avatar_url).toBe(
+        worker.avatar_url,
+      );
+      prisma.profile.create.mockClear();
+      await service.addSiblingAccount('worker-1', undefined, {
+        profileType: 'EMPLOYER',
+        avatar: 'NONE',
+      });
+      expect(prisma.profile.create.mock.calls[0][0].data.avatar_url).toBeNull();
+    });
+
+    describe('updateSiblingAvatar() — a different photo for the other account', () => {
+      const file = { originalname: 'a.png' } as Express.Multer.File;
+
+      it("uploads it on the person's own other account", async () => {
+        prisma.profile.findFirst.mockResolvedValue({ id: 'employer-1' });
+        const update = jest
+          .spyOn(service, 'updateAvatar')
+          .mockResolvedValue({ avatarUrl: 'https://cdn/a.png' });
+        await expect(
+          service.updateSiblingAvatar('worker-1', undefined, 'employer-1', file),
+        ).resolves.toEqual({ avatarUrl: 'https://cdn/a.png' });
+        expect(prisma.profile.findFirst).toHaveBeenCalledWith(
+          expect.objectContaining({
+            where: expect.objectContaining({
+              id: 'employer-1',
+              deleted_at: null,
+              NOT: { id: 'worker-1' },
+              person: { profiles: { some: { id: 'worker-1' } } },
+            }),
+          }),
+        );
+        expect(update).toHaveBeenCalledWith('employer-1', file);
+      });
+
+      it("refuses someone else's account, and a team member", async () => {
+        prisma.profile.findFirst.mockResolvedValue(null);
+        const update = jest.spyOn(service, 'updateAvatar');
+        await expect(
+          service.updateSiblingAvatar('worker-1', undefined, 'stranger-1', file),
+        ).rejects.toThrow('Compte introuvable');
+        await expect(
+          service.updateSiblingAvatar('worker-1', 'member-1', 'employer-1', file),
+        ).rejects.toThrow('titulaire');
+        expect(update).not.toHaveBeenCalled();
+      });
+    });
+
+    it('starts pending when the identity is not verified yet', async () => {
+      prisma.profile.findFirst.mockResolvedValue({
+        ...worker,
+        verification_status: 'NOT_SUBMITTED',
+      });
+      await service.addSiblingAccount('worker-1', undefined, {
+        profileType: 'EMPLOYER',
+      });
+      expect(prisma.profile.create.mock.calls[0][0].data.status).toBe(
+        'PENDING_ACTIVATION',
+      );
+    });
+
+    it('refuses a second account of a type the person already has', async () => {
+      prisma.profile.count.mockResolvedValue(1);
+      await expect(
+        service.addSiblingAccount('worker-1', undefined, {
+          profileType: 'EMPLOYER',
+        }),
+      ).rejects.toThrow('déjà un compte employeur');
+      await expect(
+        service.addSiblingAccount('worker-1', undefined, {
+          profileType: 'WORKER',
+        }),
+      ).rejects.toThrow('déjà sur votre compte travailleur');
+      expect(prisma.profile.create).not.toHaveBeenCalled();
+    });
+
+    it('refuses a business, a team member and a banned person', async () => {
+      prisma.profile.findFirst.mockResolvedValue({
+        ...worker,
+        is_business: true,
+      });
+      await expect(
+        service.addSiblingAccount('b-1', undefined, {
+          profileType: 'WORKER',
+        }),
+      ).rejects.toThrow('compte entreprise');
+      await expect(
+        service.addSiblingAccount('b-1', 'member-1', {
+          profileType: 'WORKER',
+        }),
+      ).rejects.toThrow("membre d'équipe");
+      prisma.profile.findFirst.mockResolvedValue({
+        ...worker,
+        status: 'BANNED',
+      });
+      await expect(
+        service.addSiblingAccount('worker-1', undefined, {
+          profileType: 'EMPLOYER',
+        }),
+      ).rejects.toThrow('suspendu');
+      expect(prisma.profile.create).not.toHaveBeenCalled();
+    });
+
+    it('lets a worker suspended for unpaid penalties add an employer account', async () => {
+      prisma.profile.findFirst.mockResolvedValue({
+        ...worker,
+        status: 'SUSPENDED',
+        suspension_source: 'UNPAID_PENALTIES',
+      });
+      await expect(
+        service.addSiblingAccount('worker-1', undefined, {
+          profileType: 'EMPLOYER',
+        }),
+      ).resolves.toMatchObject({ profileType: 'EMPLOYER' });
     });
   });
 });

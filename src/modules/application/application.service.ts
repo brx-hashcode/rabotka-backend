@@ -417,6 +417,7 @@ export class ApplicationService {
           verification_status: true,
           first_name: true,
           last_name: true,
+          person_id: true,
         },
       }),
     ]);
@@ -449,7 +450,12 @@ export class ApplicationService {
     ) {
       throw new BadRequestException("Cette offre n'est plus disponible");
     }
-    if (jobOffer.employer_id === workerId) {
+    // Their own offer, from either of their accounts: one person may hold a
+    // worker and an employer account on the same number (people).
+    if (
+      jobOffer.employer_id === workerId ||
+      (!!worker.person_id && jobOffer.employer?.person_id === worker.person_id)
+    ) {
       throw new BadRequestException(
         'Vous ne pouvez pas postuler à votre propre offre',
       );

@@ -30,7 +30,11 @@ import { AuthService } from './auth.service';
 import { extractRequestMeta } from '../../common/utils/request-meta.util';
 import { AdminAuthGuard } from './guards/admin-auth.guard';
 import { ProfileAuthGuard } from './guards/profile-auth.guard';
-import type { AdminAuthenticatedRequest } from './guards/jwt-auth.guard';
+import type {
+  AdminAuthenticatedRequest,
+  ProfileAuthenticatedRequest,
+} from './guards/jwt-auth.guard';
+import type { ProfileType } from '@prisma/client';
 import { Throttle } from '@nestjs/throttler';
 import { setAuthCookie } from './auth-cookie.util';
 import { LogService } from '../log/log.service';
@@ -38,6 +42,8 @@ import {
   SendOtpDto,
   VerifyOtpDto,
   RefreshTokenDto,
+  SwitchProfileDto,
+  MobileSwitchProfileDto,
   MobileLogoutDto,
   SendAdminOtpDto,
   VerifyAdminOtpDto,
@@ -516,6 +522,67 @@ export class AuthController {
 
     await this.authService.logoutMobile(accessToken, logoutDto.refreshToken);
     return { success: true };
+  }
+
+  @Post('switch-profile')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(ProfileAuthGuard)
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @ApiOperation({
+    summary: "Switch to the person's other account (cookie session)",
+    description:
+      'One WhatsApp number holds at most a worker and an employer account. The session moves to the other one: a new cookie for it, the current token revoked. Refused for a business team member and for an account that may not sign in.',
+  })
+  @ApiBody({ type: SwitchProfileDto })
+  @ApiResponse({ status: 200, description: '{ profileId, profileType }' })
+  @ApiResponse({
+    status: 403,
+    description: 'Not this person’s, or unavailable',
+  })
+  async switchProfile(
+    @Req() req: ProfileAuthenticatedRequest,
+    @Body() dto: SwitchProfileDto,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<{ profileId: string; profileType: ProfileType }> {
+    const cookieName = this.configService.get<string>('AUTH_COOKIE_NAME');
+    const current = cookieName
+      ? (req.cookies?.[cookieName] as string | undefined)
+      : undefined;
+    const switched = await this.authService.switchProfileSession(
+      { profileId: req.user.profileId, memberId: req.user.memberId },
+      current,
+      dto.profileId,
+    );
+    this.setAuthCookie(res, switched.token);
+    return { profileId: switched.profileId, profileType: switched.profileType };
+  }
+
+  @Post('mobile/switch-profile')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(ProfileAuthGuard)
+  @ApiBearerAuth()
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @ApiOperation({
+    summary: "[Mobile] Switch to the person's other account",
+    description:
+      'Bearer twin of auth/switch-profile: a new access + refresh pair for the other account, the current pair revoked.',
+  })
+  @ApiBody({ type: MobileSwitchProfileDto })
+  @ApiResponse({ status: 200, description: '{ accessToken, refreshToken, … }' })
+  async mobileSwitchProfile(
+    @Req() req: ProfileAuthenticatedRequest,
+    @Body() dto: MobileSwitchProfileDto,
+  ) {
+    const authHeader = req.headers.authorization;
+    const accessToken = authHeader?.startsWith('Bearer ')
+      ? authHeader.slice(7)
+      : undefined;
+    return this.authService.switchMobileProfile(
+      { profileId: req.user.profileId, memberId: req.user.memberId },
+      accessToken,
+      dto.refreshToken,
+      dto.profileId,
+    );
   }
 
   @Public()

@@ -2,6 +2,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { BadRequestException } from '@nestjs/common';
 import { MessageDirection, BotPlatform } from '@prisma/client';
 import { WhatsAppService } from '../whatsapp.service';
+import { samePerson } from '../../person/person';
 import { PrismaService } from '../../../common/services/prisma/prisma.service';
 import {
   WHATSAPP_PROVIDER,
@@ -19,7 +20,10 @@ const notConfigured = () =>
 import { REDIS_CONNECTION } from '../../../common/services/redis/redis.constants';
 import { ConfigService } from '@nestjs/config';
 import { WalletService } from '../../wallet/wallet.service';
-import { IdempotencyService } from '../../../common/services/idempotency/idempotency.service';
+import {
+  IdempotencyService,
+  outboundKey,
+} from '../../../common/services/idempotency/idempotency.service';
 import { WhatsappMessageLogService } from '../logging/whatsapp-message-log.service';
 
 // Prevent the real Twilio SDK from being loaded in this test suite
@@ -60,7 +64,10 @@ describe('WhatsAppService', () => {
         findUnique: jest.fn(),
         findMany: jest.fn().mockResolvedValue([]),
         update: jest.fn().mockResolvedValue({}),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
+      // Who owns a WhatsApp number (people.phone); none by default.
+      person: { findUnique: jest.fn().mockResolvedValue(null) },
     };
 
     const ok = (id: string) => ({ providerMessageId: id, provider: 'twilio' });
@@ -130,9 +137,21 @@ describe('WhatsAppService', () => {
   describe('business accounts', () => {
     // Product rule: business accounts get email and in-app only, never WhatsApp.
     beforeEach(() => {
-      (prisma.profile as unknown as { findFirst: jest.Mock }).findFirst = jest
-        .fn()
-        .mockResolvedValue({ is_business: true });
+      // A number resolves to its person's profile, which is the business one.
+      (prisma.person.findUnique as jest.Mock).mockResolvedValue({
+        active_profile_id: 'p-business',
+        profiles: [
+          {
+            id: 'p-business',
+            deleted_at: null,
+            last_login_at: null,
+            created_at: new Date(0),
+          },
+        ],
+      });
+      (prisma.profile.findUnique as jest.Mock).mockResolvedValue({
+        is_business: true,
+      });
     });
 
     it('sends no template to a business profile, and reports it delivered', async () => {
@@ -147,6 +166,10 @@ describe('WhatsAppService', () => {
         true,
       );
       expect(provider.sendText).not.toHaveBeenCalled();
+      expect(prisma.profile.findUnique).toHaveBeenCalledWith({
+        where: { id: 'p-business' },
+        select: { is_business: true },
+      });
     });
 
     it('still lets an admin write by hand', async () => {
@@ -155,9 +178,7 @@ describe('WhatsAppService', () => {
     });
 
     it('sends to everyone else', async () => {
-      (
-        prisma.profile as unknown as { findFirst: jest.Mock }
-      ).findFirst.mockResolvedValue({
+      (prisma.profile.findUnique as jest.Mock).mockResolvedValue({
         is_business: false,
       });
       await service.sendTemplateMessage(PHONE, 'kyc', 'Awa', 'p-worker');
@@ -529,9 +550,10 @@ describe('WhatsAppService', () => {
 
       // This stamp IS the 24h window. Losing it does not break a reply, it
       // silently makes every later notification pay for a template.
-      expect(prisma.profile.update).toHaveBeenCalledWith(
+      // The window is the number's: it opens for every account of the person.
+      expect(prisma.profile.updateMany).toHaveBeenCalledWith(
         expect.objectContaining({
-          where: { id: PROFILE_ID },
+          where: samePerson(PROFILE_ID),
           data: { last_inbound_at: expect.any(Date) },
         }),
       );
@@ -549,11 +571,11 @@ describe('WhatsAppService', () => {
       await service.saveMessage(PROFILE_ID, MessageDirection.OUTBOUND, 'ok');
 
       // Our own message proves nothing about whether they will write back.
-      expect(prisma.profile.update).not.toHaveBeenCalled();
+      expect(prisma.profile.updateMany).not.toHaveBeenCalled();
     });
 
     it('keeps the message when the stamp fails', async () => {
-      (prisma.profile.update as jest.Mock).mockRejectedValue(
+      (prisma.profile.updateMany as jest.Mock).mockRejectedValue(
         new Error('deadlock'),
       );
 
@@ -885,6 +907,19 @@ describe('WhatsAppService', () => {
       expect(key).toContain(PHONE);
       expect(key).toContain('otp');
       expect(ttl).toBe(60);
+    });
+
+    it('keys on the number and the account when the account is known', async () => {
+      // A worker and an employer account on one number each get the template.
+      guard().claim.mockResolvedValue(true);
+      await service.sendTemplateMessage(PHONE, 'otp', '000000', PROFILE_ID);
+      await service.sendTemplateMessage(PHONE, 'otp', '000000', 'profile-2');
+
+      const keys = guard().claim.mock.calls.map((c) => c[0] as string);
+      expect(keys[0]).toBe(
+        outboundKey(`${PHONE}#${PROFILE_ID}`, 'otp', '000000'),
+      );
+      expect(keys[1]).not.toBe(keys[0]);
     });
 
     it('gives a different key to different params, so a resend is not eaten', async () => {

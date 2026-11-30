@@ -628,12 +628,16 @@ export class BroadcastService {
 
     let cursor: string | undefined;
     let written = 0;
+    // One WhatsApp message per person: a worker and an employer account on
+    // the same number are one phone. In-app and e-mail stay per account.
+    const onWhatsapp = new Set<string>();
 
     for (;;) {
       const batch = await this.prisma.profile.findMany({
         where,
         select: {
           id: true,
+          person_id: true,
           email: true,
           whatsapp_connected: true,
           is_business: true,
@@ -647,6 +651,12 @@ export class BroadcastService {
       const rows = batch.flatMap((profile) =>
         channels
           .filter((channel) => isReachable(profile, channel))
+          .filter((channel) => {
+            if (channel !== DeliveryChannel.WHATSAPP) return true;
+            if (onWhatsapp.has(profile.person_id)) return false;
+            onWhatsapp.add(profile.person_id);
+            return true;
+          })
           .map((channel) => ({
             broadcast_id: broadcast.id,
             profile_id: profile.id,

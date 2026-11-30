@@ -78,6 +78,7 @@ import {
 } from '@prisma/client';
 import { cancellationPatch } from '../application/application.constants';
 import { GeoService } from '../geo/geo.service';
+import { siblingProfileIds } from '../person/person';
 import { InteractionEventService } from '../recommendation-engine/interaction-event.service';
 import {
   InteractionActor,
@@ -763,6 +764,7 @@ export class JobOfferService {
     }>
   > {
     const { take, cursor, excludeWorkerId, minScheduledAt } = params;
+    const notOwn = await this.notOwnOffersSql(excludeWorkerId);
 
     // Keyset predicate must mirror `ORDER BY scheduled_at ASC, created_at DESC`
     // exactly. It is written out longhand rather than as a row comparison
@@ -858,6 +860,7 @@ export class JobOfferService {
               )`
             : Prisma.empty
         }
+        ${notOwn}
       GROUP BY jo.id
       HAVING COUNT(a.id) FILTER (WHERE a.status = 'ACCEPTED') < jo.quantity
       ORDER BY jo.scheduled_at ASC NULLS LAST, jo.created_at DESC
@@ -865,6 +868,22 @@ export class JobOfferService {
     `;
 
     return rows;
+  }
+
+  /**
+   * A person's own other account (people): never suggested to itself. The
+   * offers the worker's own employer account posted, as a SQL predicate on
+   * `jo`; empty without a worker or a sibling.
+   */
+  private async notOwnOffersSql(
+    workerId: string | null | undefined,
+  ): Promise<Prisma.Sql> {
+    const own = workerId ? await siblingProfileIds(this.prisma, workerId) : [];
+    return own.length > 0
+      ? Prisma.sql`AND jo.employer_id NOT IN (${Prisma.join(
+          own.map((id) => Prisma.sql`${id}::uuid`),
+        )})`
+      : Prisma.empty;
   }
 
   /**
@@ -895,6 +914,7 @@ export class JobOfferService {
     const { categoryId, city, excludeWorkerId } = params;
     // Shown until applications close: an urgent mission is open to the end.
     const minScheduledAt = new Date();
+    const notOwn = await this.notOwnOffersSql(excludeWorkerId);
 
     const rows = await this.prisma.$queryRaw<Array<{ count: bigint }>>`
       SELECT COUNT(*)::bigint AS count FROM (
@@ -919,6 +939,7 @@ export class JobOfferService {
                 )`
               : Prisma.empty
           }
+          ${notOwn}
         GROUP BY jo.id
         HAVING COUNT(a.id) FILTER (WHERE a.status = 'ACCEPTED') < jo.quantity
       ) t

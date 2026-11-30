@@ -2,6 +2,17 @@ import { ForbiddenException, Logger } from '@nestjs/common';
 import { ProfileType } from '@prisma/client';
 import { ContactedProfilesService } from '../../recommendation/contacted-profiles.service';
 import { MobileRecommendationController } from '../mobile-recommendation.controller';
+import { siblingProfileIds } from '../../person/person';
+
+// The employer's own other account (people): none unless a test says so.
+// Mocked at the module, since `profile.findMany` here serves the feed itself.
+jest.mock('../../person/person', () => ({
+  ...jest.requireActual('../../person/person'),
+  siblingProfileIds: jest.fn().mockResolvedValue([]),
+}));
+const siblingsMock = siblingProfileIds as jest.MockedFunction<
+  typeof siblingProfileIds
+>;
 
 type Req = { user: { profileId: string } };
 const reqFor = (profileId: string): Req => ({ user: { profileId } });
@@ -181,6 +192,23 @@ describe('MobileRecommendationController — worker-feed tiers', () => {
       const result = await controller.workerFeed(reqFor('e1') as never);
 
       expect(result.map((w) => w.id)).toEqual(['w-fresh']);
+    });
+
+    it("never suggests the employer's own worker account", async () => {
+      mockType(ProfileType.EMPLOYER);
+      // The same person's worker profile (people).
+      siblingsMock.mockResolvedValueOnce(['own-worker']);
+      rollout.versionFor.mockResolvedValue('v2');
+      engine.recommendWorkersForEmployer.mockResolvedValue([]);
+      mockProfileQueries({ eligible: () => [] });
+
+      await controller.workerFeed(reqFor('e1') as never);
+
+      expect(siblingsMock).toHaveBeenCalledWith(prisma, 'e1');
+      const [, , opts] = engine.recommendWorkersForEmployer.mock.calls[0];
+      expect([...opts.exclude]).toEqual(['own-worker']);
+      // The SQL fallback tiers keep it out as well.
+      expect(lastProfileWhere().id).toEqual({ notIn: ['own-worker'] });
     });
   });
 
@@ -414,6 +442,26 @@ describe('MobileRecommendationController — worker-feed tiers', () => {
       await controller.workerSearch(reqFor('e1') as never, '   ');
       expect(prisma.$queryRaw).not.toHaveBeenCalled();
       expect(searchWhere().id).toBeUndefined();
+      expect(searchWhere().NOT).toBeUndefined();
+    });
+
+    it("never lists the employer's own worker account", async () => {
+      mockType(ProfileType.EMPLOYER);
+      // The same person's worker profile (people).
+      siblingsMock.mockResolvedValueOnce(['own-worker']);
+      prisma.profile.count = jest.fn().mockResolvedValue(1);
+      prisma.$queryRaw = raw([], [{ id: 'own-worker', direct: true }]);
+
+      await controller.workerSearch(reqFor('e1') as never, 'Mabialla');
+
+      // Kept through the search's id narrowing, count included.
+      expect(searchWhere()).toMatchObject({
+        id: { in: ['own-worker'] },
+        NOT: { id: { in: ['own-worker'] } },
+      });
+      expect(prisma.profile.count.mock.calls[0][0].where.NOT).toEqual({
+        id: { in: ['own-worker'] },
+      });
     });
   });
 });

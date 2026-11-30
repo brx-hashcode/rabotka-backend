@@ -101,6 +101,8 @@ describe('RecommendationContactService — employer account status', () => {
           status: 'ACTIVE',
           verification_status: 'VERIFIED',
           deleted_at: null,
+          // Never the paying employer's own worker account (same person).
+          NOT: { person: { profiles: { some: { id: 'emp-1' } } } },
         },
       }),
     );

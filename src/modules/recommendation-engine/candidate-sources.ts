@@ -122,6 +122,14 @@ const OPEN_OFFER_WHERE: Prisma.JobOfferWhereInput = {
   deleted_at: null,
 };
 
+/** A person's own other account (people): never suggested to itself. */
+const notOwnOffers = (
+  ownEmployerIds: readonly string[],
+): Prisma.JobOfferWhereInput =>
+  ownEmployerIds.length > 0
+    ? { employer_id: { notIn: [...ownEmployerIds] } }
+    : {};
+
 export type RetrievalPlace = {
   countryCode: string | null;
   city: string | null;
@@ -290,6 +298,7 @@ export class CandidateSourceService {
     features: UserFeatures,
     limit: number,
     place: RetrievalPlace | null = null,
+    ownEmployerIds: readonly string[] = [],
   ): Promise<Candidate[]> {
     const categoryIds = topKeys(features.categoryAffinity, MAX_AFFINITY_KEYS);
     const employerIds = topKeys(
@@ -305,6 +314,7 @@ export class CandidateSourceService {
     const rows = await this.newestOpenNearFirst(
       {
         ...OPEN_OFFER_WHERE,
+        ...notOwnOffers(ownEmployerIds),
         OR: or,
         // Never resurface something they already acted on.
         applications: { none: { worker_id: workerId } },
@@ -323,6 +333,7 @@ export class CandidateSourceService {
     features: UserFeatures,
     limit: number,
     place: RetrievalPlace | null = null,
+    ownEmployerIds: readonly string[] = [],
   ): Promise<Candidate[]> {
     const seedCategories = topKeys(features.categoryAffinity, 5);
     const geo = offerGeo(place);
@@ -347,6 +358,7 @@ export class CandidateSourceService {
           worker_id: { in: peerIds },
           job_offer: {
             ...OPEN_OFFER_WHERE,
+            ...notOwnOffers(ownEmployerIds),
             category_id: {
               notIn: [...seedCategories, ...features.negativeCategoryIds],
             },
@@ -367,6 +379,7 @@ export class CandidateSourceService {
         where: {
           id: { in: ids },
           ...OPEN_OFFER_WHERE,
+          ...notOwnOffers(ownEmployerIds),
           applications: { none: { worker_id: workerId } },
           ...(geo ? { AND: [geo.country] } : {}),
         },
@@ -389,11 +402,13 @@ export class CandidateSourceService {
     categoryIds: string[],
     limit: number,
     place: RetrievalPlace | null = null,
+    ownEmployerIds: readonly string[] = [],
   ): Promise<Candidate[]> {
     if (categoryIds.length === 0) return [];
     const rows = await this.newestOpenNearFirst(
       {
         ...OPEN_OFFER_WHERE,
+        ...notOwnOffers(ownEmployerIds),
         category_id: { in: categoryIds },
         applications: { none: { worker_id: workerId } },
       },
@@ -407,10 +422,12 @@ export class CandidateSourceService {
     workerId: string,
     limit: number,
     place: RetrievalPlace | null = null,
+    ownEmployerIds: readonly string[] = [],
   ): Promise<Candidate[]> {
     const rows = await this.newestOpenNearFirst(
       {
         ...OPEN_OFFER_WHERE,
+        ...notOwnOffers(ownEmployerIds),
         applications: { none: { worker_id: workerId } },
       },
       place,
@@ -423,6 +440,7 @@ export class CandidateSourceService {
     ids: string[],
     workerId: string,
     place: RetrievalPlace | null = null,
+    ownEmployerIds: readonly string[] = [],
   ): Promise<Candidate[]> {
     if (ids.length === 0) return [];
     const geo = offerGeo(place);
@@ -430,6 +448,7 @@ export class CandidateSourceService {
       where: {
         id: { in: ids },
         ...OPEN_OFFER_WHERE,
+        ...notOwnOffers(ownEmployerIds),
         applications: { none: { worker_id: workerId } },
         ...(geo ? { AND: [geo.country] } : {}),
       },
