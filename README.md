@@ -246,7 +246,7 @@ pnpm db:seed           # Seed development data
 # API (watch mode)
 pnpm start:dev
 
-# Queue worker — must run as a SEPARATE process
+# Queue worker — must run as a SEPARATE process; it restarts on save
 pnpm worker:dev
 ```
 
@@ -263,7 +263,7 @@ Once running:
 | `pnpm start:dev` | Dev server (watch mode) |
 | `pnpm start:prod` | Production server |
 | `pnpm build` | Compile TypeScript |
-| `pnpm worker:dev` | Queue worker (dev, no build) |
+| `pnpm worker:dev` | Queue worker (dev, no build; restarts itself when a file it uses changes) |
 | `pnpm worker` | Queue worker (production, requires build) |
 | `pnpm test` | Unit tests |
 | `pnpm test:watch` | Unit tests (watch) |

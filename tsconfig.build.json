@@ -1,4 +1,8 @@
 {
   "extends": "./tsconfig.json",
+  // No build cache on disk: with one, a compiled file that goes missing while
+  // the cache survives is never re-emitted, and the dev server runs old code.
+  // The watcher keeps its own cache in memory, so edits recompile as fast.
+  "compilerOptions": { "incremental": false },
   "exclude": ["node_modules", "test", "dist", "**/*spec.ts"]
 }
