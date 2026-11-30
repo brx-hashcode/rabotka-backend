@@ -16,7 +16,8 @@ const row = (id: string, over: Record<string, unknown> = {}) => ({
   id,
   category_id: 'cat-a',
   employer_id: 'emp-1',
-  scheduled_at: new Date('2026-08-01T09:00:00Z'),
+  // Still to come: an offer past its date is no longer a candidate.
+  scheduled_at: new Date(Date.now() + 7 * 86_400_000),
   created_at: new Date('2026-07-30T09:00:00Z'),
   amount: null,
   payment_flow: null,
@@ -1035,6 +1036,18 @@ describe('CandidateSourceService', () => {
         (await service.hardBlockedWorkerIds(['w1'], DEFAULT_HARD_BLOCK_DAYS))
           .size,
       ).toBe(0);
+    });
+  });
+
+  describe('an offer past its date', () => {
+    it('is no longer a candidate, a contract past its deadline included', async () => {
+      prisma.jobOffer.findMany.mockResolvedValue([
+        row('open'),
+        row('undated', { scheduled_at: null }),
+        row('closed', { scheduled_at: new Date(Date.now() - 60_000) }),
+      ]);
+      const out = await service.fromAllOpen('worker-1', 10);
+      expect(out.map((c) => c.id)).toEqual(['open', 'undated']);
     });
   });
 });

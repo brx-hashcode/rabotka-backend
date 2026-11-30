@@ -271,29 +271,19 @@ describe('ReminderProcessor', () => {
       );
     });
 
-    it('retires an undated offer on age, since it has no date to be past', async () => {
-      // This scan is the ONLY thing that ever retires an offer, and it filtered
-      // purely on scheduled_at — so a CDI/CDD/STAGE, which carries no closing
-      // date, would sit ACTIVE in the feed forever.
-      prisma.jobOffer.findMany
-        .mockResolvedValueOnce([])
-        .mockResolvedValueOnce([]);
+    it('expires only a mission past its day, never a contract', async () => {
+      prisma.jobOffer.findMany.mockResolvedValue([] as never);
       prisma.application.findMany.mockResolvedValue([] as never);
 
       await processor.process({ data: { type: 'scan' } });
 
-      const overdueQuery = prisma.jobOffer.findMany.mock.calls[1][0] as {
-        where: { OR: unknown[] };
-      };
-      expect(overdueQuery.where.OR).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ scheduled_at: { lt: expect.any(Date) } }),
-          expect.objectContaining({
-            scheduled_at: null,
-            created_at: { lt: expect.any(Date) },
-          }),
-        ]),
+      const expiryQuery = prisma.jobOffer.findMany.mock.calls.find(
+        ([q]: any[]) => q.where?.AND && q.where?.scheduled_at?.lt,
       );
+      expect(expiryQuery[0].where).toMatchObject({
+        employment_type: EmploymentType.MISSION,
+        scheduled_at: { lt: expect.any(Date) },
+      });
     });
 
     it('never auto-starts an ongoing engagement', async () => {
@@ -310,29 +300,6 @@ describe('ReminderProcessor', () => {
         where: { employment_type: unknown };
       };
       expect(autoStartQuery.where.employment_type).toBe(EmploymentType.MISSION);
-    });
-
-    it('stops recruiting on a staffed engagement past its deadline', async () => {
-      // The expiry scan will not touch these — it requires zero accepted
-      // applications, since expiring an offer somebody was hired on would be
-      // wrong. That left a quantity-3 offer with one hire stuck forever:
-      // never full, so never closed; never empty, so never expired.
-      prisma.jobOffer.findMany.mockResolvedValue([] as never);
-      prisma.application.findMany.mockResolvedValue([] as never);
-      prisma.jobOffer.findMany.mockResolvedValueOnce([] as never); // autoStart
-      prisma.jobOffer.findMany.mockResolvedValueOnce([] as never); // expiry
-      prisma.jobOffer.findMany.mockResolvedValueOnce([] as never); // start window
-      prisma.jobOffer.findMany.mockResolvedValueOnce([
-        { id: 'offer-cdd' },
-      ] as never);
-
-      await processor.process({ data: { type: 'scan' } });
-
-      expect(prisma.jobOffer.updateMany).toHaveBeenCalledWith(
-        expect.objectContaining({
-          data: { status: JobOfferStatus.FILLED },
-        }),
-      );
     });
 
     it('cancels uncommitted applicants and notifies them when an offer expires', async () => {
@@ -737,50 +704,11 @@ describe('ReminderProcessor', () => {
       });
     });
 
-    it('stops recruiting silently no more: candidates hear, as automatic', async () => {
-      prisma.assignment = {
-        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
-      };
-      prisma.jobOffer.findMany.mockImplementation(async ({ where }: any) =>
-        where.employment_type
-          ? [
-              {
-                id: 'offer-1',
-                title: 'Comptable',
-                applications: [
-                  {
-                    id: 'app-a',
-                    status: ApplicationStatus.WAITING_PAYMENT,
-                    worker_id: 'w-a',
-                  },
-                ],
-              },
-            ]
-          : [],
-      );
-
-      await processor.process({ data: { type: 'scan' } });
-
-      const rejected = prisma.application.updateMany.mock.calls.find(
-        ([q]: any[]) => q.data.status === ApplicationStatus.REJECTED,
-      );
-      expect(rejected[0].data.rejection_source).toBe('AUTO_FILL');
-      expect(prisma.assignment.updateMany.mock.calls[0][0].where).toEqual({
-        application_id: { in: ['app-a'] },
-      });
-      expect(
-        inAppNotifications(events.emit, 'JOB_OFFER_EXPIRED').map(
-          (p) => p.recipientId,
-        ),
-      ).toEqual(['w-a']);
-      expect(whatsApp.sendTemplateMessage).not.toHaveBeenCalled();
-    });
-
     it('moves a mission left FILLED with nobody on it', async () => {
       await processor.process({ data: { type: 'scan' } });
 
       const expiryQuery = prisma.jobOffer.findMany.mock.calls.find(
-        ([q]: any[]) => q.where?.OR?.[1]?.scheduled_at === null,
+        ([q]: any[]) => q.where?.AND && q.where?.scheduled_at?.lt,
       );
       expect(expiryQuery[0].where.AND[0].OR[1]).toMatchObject({
         status: JobOfferStatus.FILLED,
@@ -788,26 +716,25 @@ describe('ReminderProcessor', () => {
       });
     });
 
-    it('leaves a business its open-ended offers to close itself', async () => {
+    it('leaves every contract to its employer: no sweep touches one', async () => {
       await processor.process({ data: { type: 'scan' } });
 
-      const expiryQuery = prisma.jobOffer.findMany.mock.calls.find(
-        ([q]: any[]) => q.where?.OR?.[1]?.scheduled_at === null,
+      // No sweep looks at a contract (CDI, CDD, stage…): only missions.
+      const offerQueries = prisma.jobOffer.findMany.mock.calls.map(
+        ([q]: any[]) => q?.where ?? {},
       );
-      expect(expiryQuery[0].where.OR[1].employer).toEqual({
-        is_business: false,
-      });
-      const graceQuery = prisma.jobOffer.findMany.mock.calls.find(
-        ([q]: any[]) => q.where?.updated_at,
-      );
-      expect(graceQuery[0].where.employer).toEqual({ is_business: false });
+      for (const w of offerQueries) {
+        expect(w.employment_type).not.toEqual({ not: EmploymentType.MISSION });
+      }
+      // Nor closes a filled one after a grace period.
+      expect(offerQueries.some((w: any) => w.updated_at)).toBe(false);
     });
 
     it('never expires a deleted offer', async () => {
       await processor.process({ data: { type: 'scan' } });
 
       const expiryQuery = prisma.jobOffer.findMany.mock.calls.find(
-        ([q]: any[]) => q.where?.OR?.[1]?.scheduled_at === null,
+        ([q]: any[]) => q.where?.AND && q.where?.scheduled_at?.lt,
       );
       expect(expiryQuery[0].where.deleted_at).toBeNull();
     });
@@ -867,20 +794,12 @@ describe('ReminderProcessor', () => {
         expect(whatsApp.sendTemplateMessage).not.toHaveBeenCalled();
       });
 
-      it("says a CDI's applications close, not that the offer ends", async () => {
-        prisma.jobOffer.findMany.mockImplementation(async ({ where }: any) =>
-          where.employer?.is_business
-            ? [{ ...ending, employment_type: 'CDI' }]
-            : [],
-        );
-
+      it("never warns about a contract's deadline: missions only", async () => {
         await processor.process({ data: { type: 'scan' } });
-
-        const [n] = inAppNotifications(events.emit, 'JOB_OFFER_EXPIRING');
-        expect(n.input).toEqual(expect.objectContaining({ deadline: true }));
-        const sent = mail.sendMail.mock.calls[0][0];
-        expect(sent.subject).toContain('Les candidatures se ferment');
-        expect(sent.html).toContain('Vous gardez celles déjà reçues');
+        const warnQuery = prisma.jobOffer.findMany.mock.calls.find(
+          ([q]: any[]) => q.where?.employer?.is_business === true,
+        );
+        expect(warnQuery[0].where.employment_type).toBe(EmploymentType.MISSION);
       });
 
       it('keeps the mission wording for a mission', async () => {
@@ -895,34 +814,6 @@ describe('ReminderProcessor', () => {
         expect(mail.sendMail.mock.calls[0][0].subject).toContain(
           'Votre offre se termine bientôt',
         );
-      });
-    });
-
-    describe("a business's CDI/CDD/stage deadline", () => {
-      const wheres = () =>
-        prisma.jobOffer.findMany.mock.calls.map(([q]: any) => q?.where ?? {});
-
-      it('never expires it nor rejects its candidates: it only stops new applications', async () => {
-        prisma.jobOffer.findMany.mockResolvedValue([]);
-        await processor.process({ data: { type: 'scan' } });
-
-        // « Stop recruiting at the deadline »: individual employers only.
-        const stopRecruiting = wheres().find(
-          (w: any) =>
-            w.employment_type?.not === 'MISSION' && w.scheduled_at?.lt,
-        );
-        expect(stopRecruiting?.employer).toEqual({ is_business: false });
-
-        // « Expire the empty overdue »: a date passed counts for a mission, or
-        // for any type of an individual employer — not a business's deadline.
-        const expire = wheres().find((w: any) =>
-          w.OR?.some((b: any) => b.scheduled_at?.lt),
-        );
-        const dated = expire.OR.find((b: any) => b.scheduled_at?.lt);
-        expect(dated.OR).toEqual([
-          { employment_type: 'MISSION' },
-          { employer: { is_business: false } },
-        ]);
       });
     });
 

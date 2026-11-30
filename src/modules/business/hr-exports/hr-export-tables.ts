@@ -21,6 +21,7 @@ const PER: Record<PaymentFlow, string> = {
   HOURLY: 'heure',
   DAILY: 'jour',
   MONTHLY: 'mois',
+  YEARLY: 'an',
 };
 
 const RABOTKA_STATUS: Record<ApplicationStatus, string> = {

@@ -365,6 +365,43 @@ describe('JobOfferService', () => {
       ).rejects.toThrow(BadRequestException);
     });
 
+    describe('the pay rhythm follows the type', () => {
+      it('pays a contract per month or per year', () => {
+        const cdi = (payment_flow: PaymentFlow) => () =>
+          service.validateCreateDto(
+            { ...baseDto, employment_type: EmploymentType.CDI, payment_flow },
+            true,
+          );
+        expect(cdi(PaymentFlow.YEARLY)).not.toThrow();
+        // A yearly pay goes past the monthly ceiling, up to twelve months of it.
+        const yearly = (amount: number) => () =>
+          service.validateCreateDto(
+            {
+              ...baseDto,
+              employment_type: EmploymentType.CDI,
+              payment_flow: PaymentFlow.YEARLY,
+              amount,
+            },
+            true,
+          );
+        expect(yearly(1_800_000)).not.toThrow();
+        expect(yearly(12_000_001)).toThrow(/entre/);
+        expect(cdi(PaymentFlow.MONTHLY)).not.toThrow();
+        expect(cdi(PaymentFlow.DAILY)).toThrow(
+          'Un contrat se paie au mois ou à l’année',
+        );
+      });
+
+      it('never pays a mission per year', async () => {
+        await expect(
+          service.create(EMPLOYER_ID, {
+            ...baseDto,
+            payment_flow: PaymentFlow.YEARLY,
+          }),
+        ).rejects.toThrow('Une mission se paie');
+      });
+    });
+
     describe("in the job's country's currency, or dollars", () => {
       // A Kenyan organisation by default.
       beforeEach(() => {
@@ -421,14 +458,14 @@ describe('JobOfferService', () => {
         );
       });
 
-      it("refuses a currency that is neither the country's nor dollars", async () => {
+      it('refuses a currency Rabotka does not support', async () => {
         await expect(
           service.create(EMPLOYER_ID, {
             ...inKinshasa,
             amount: 50,
             currency: 'EUR',
           }),
-        ).rejects.toThrow('Devise non proposée');
+        ).rejects.toThrow('Devise non prise en charge');
       });
 
       it("takes the organisation's currency for a remote job", async () => {
@@ -448,15 +485,22 @@ describe('JobOfferService', () => {
       it('gives the choices and converts the FCFA bounds: $2 to $1 701', async () => {
         await expect(
           service.amountRulesFor(EMPLOYER_ID, { country: 'CD' }),
-        ).resolves.toEqual({
-          currency: 'USD',
-          min: 2,
-          max: 1701,
-          choices: ['USD'],
-        });
+        ).resolves.toMatchObject({ currency: 'USD', min: 2, max: 1701 });
+        // Every supported currency, the country's first (the default), then
+        // dollars: a Kenyan organisation can still pay in shillings in Brazzaville.
+        const cg = await service.amountRulesFor(EMPLOYER_ID, { country: 'CG' });
+        expect(cg.currency).toBe('XAF');
+        expect(cg.choices.slice(0, 2)).toEqual(['XAF', 'USD']);
+        expect(cg.choices).toEqual(
+          expect.arrayContaining(['XOF', 'KES', 'NGN']),
+        );
+        expect(new Set(cg.choices).size).toBe(cg.choices.length);
         await expect(
-          service.amountRulesFor(EMPLOYER_ID, { country: 'CG' }),
-        ).resolves.toMatchObject({ currency: 'XAF', choices: ['XAF', 'USD'] });
+          service.amountRulesFor(EMPLOYER_ID, {
+            country: 'CG',
+            currency: 'kes',
+          }),
+        ).resolves.toMatchObject({ currency: 'KES' });
         await expect(
           service.create(EMPLOYER_ID, { ...inKinshasa, amount: 1 }),
         ).rejects.toThrow(/entre 2\s\$ et 1\s701\s\$/);
@@ -678,7 +722,12 @@ describe('JobOfferService', () => {
 
         expect(() =>
           service.validateCreateDto(
-            { ...noDate, employment_type } as typeof baseDto,
+            // A contract is paid per month (or year), never per day.
+            {
+              ...noDate,
+              employment_type,
+              payment_flow: PaymentFlow.MONTHLY,
+            } as typeof baseDto,
             true,
           ),
         ).not.toThrow();
