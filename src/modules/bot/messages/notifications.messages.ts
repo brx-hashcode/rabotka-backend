@@ -227,7 +227,7 @@ export function reminder24hFreeForm(p: {
       `${p.offerTitle}`,
       `Date : ${p.date}`,
       `Lieu : ${p.address}`,
-      `Rémunération : ${p.amount} FCFA`,
+      `Rémunération : ${p.amount}`,
       `Employeur : ${p.employerName} — ${p.employerPhone}`,
       '',
       // The penalty terms are the reason this message is worth sending at all:

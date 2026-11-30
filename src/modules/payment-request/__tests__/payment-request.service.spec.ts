@@ -729,15 +729,15 @@ describe('PaymentRequestService', () => {
         .initiatePayment(TOKEN, '+243810000000', 'ORANGE_COD')
         .catch(() => undefined);
 
-      // 5 000 XAF × 0.001701 = 8.505 → $8.50
+      // 5 000 XAF × 0.001701 = 8.505 → $9 (cents above .50, rounded up)
       expect(gw.initiatePayment).toHaveBeenCalledWith(
-        expect.objectContaining({ amount: 8.5, currency: 'USD' }),
+        expect.objectContaining({ amount: 9, currency: 'USD' }),
       );
       expect(prisma.paymentRequest.updateMany).toHaveBeenCalledWith(
         expect.objectContaining({
           data: expect.objectContaining({
             charged_currency: 'USD',
-            charged_amount: 8.5,
+            charged_amount: 9,
             fx_per_xaf: 0.001701,
           }),
         }),
@@ -767,7 +767,7 @@ describe('PaymentRequestService', () => {
         makeRequest(PaymentRequestStatus.PENDING, { amount: 5000 }),
       );
       const page = await service.getByToken(TOKEN);
-      expect(page.prices).toEqual([{ currency: 'USD', amount: 8.5 }]);
+      expect(page.prices).toEqual([{ currency: 'USD', amount: 9 }]);
     });
 
     it("gives a country's payers its preferred currency, and XAF elsewhere", async () => {
@@ -780,6 +780,25 @@ describe('PaymentRequestService', () => {
       await expect(service.currencyFor('FR')).resolves.toMatchObject({
         currency: 'XAF',
         perXaf: 1,
+      });
+    });
+
+    it('converts prices for display exactly as checkout charges them', async () => {
+      const res = await service.localPricesFor('CD', [100, 500, 5000]);
+      expect(res.currency).toBe('USD');
+      // 0.17 → $0.50, 0.85 → $1, 8.505 → $9: the same as the charge above.
+      expect(res.prices).toEqual([
+        { xaf: 100, amount: 0.5 },
+        { xaf: 500, amount: 1 },
+        { xaf: 5000, amount: 9 },
+      ]);
+    });
+
+    it('keeps FCFA prices as set where nothing converts', async () => {
+      const res = await service.localPricesFor('FR', [1250]);
+      expect(res).toMatchObject({
+        currency: 'XAF',
+        prices: [{ xaf: 1250, amount: 1250 }],
       });
     });
   });

@@ -36,7 +36,8 @@ describe('ExchangeRateService', () => {
     ]);
     await expect(service.quote(1000, 'USD', 2, NOW)).resolves.toMatchObject({
       currency: 'USD',
-      amount: 1.7,
+      // 1.701 → $2: cents above .50 round up to the next dollar.
+      amount: 2,
     });
   });
 

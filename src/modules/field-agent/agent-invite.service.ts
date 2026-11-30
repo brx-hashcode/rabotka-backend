@@ -44,6 +44,7 @@ export class AgentInviteService {
         isRemote: job.is_remote,
         scheduledAt: job.scheduled_at,
         amount: job.amount === null ? null : Number(job.amount),
+        currency: job.currency,
         paymentFlow: job.payment_flow,
         employmentType: job.employment_type,
         // The worker sees the employer's note on the offer anyway; it is the
@@ -123,6 +124,7 @@ export class AgentInviteService {
             is_remote: true,
             scheduled_at: true,
             amount: true,
+            currency: true,
             payment_flow: true,
             employment_type: true,
             note: true,

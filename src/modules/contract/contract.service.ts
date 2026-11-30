@@ -10,6 +10,7 @@ import {
   Inject,
 } from '@nestjs/common';
 import Redis from 'ioredis';
+import { isCfa } from '../../common/services/fx/local-price';
 import { jobLocationLabel } from '../../common/utils/job-location.util';
 import { PrismaService } from '../../common/services/prisma/prisma.service';
 import { DocumentService } from '../document/document.service';
@@ -175,6 +176,8 @@ export class ContractService {
         description: string;
         address: string | null;
         amount: { toString(): string } | null;
+        /** The currency `amount` is in (USD in the DRC); XAF when missing. */
+        currency?: string | null;
         payment_flow: PaymentFlow | null;
         employment_type: EmploymentType | null;
         scheduled_at: Date | null;
@@ -226,6 +229,9 @@ export class ContractService {
 
     const amountFormatted =
       job.amount == null ? '-' : Number(job.amount).toLocaleString('fr-FR');
+    const currencyCode = isCfa(job.currency ?? 'XAF')
+      ? 'FCFA'
+      : (job.currency ?? 'XAF');
 
     // The party is the organisation for a business; its owner stays named
     // below (EMPLOYER_FIRST/LAST_NAME) as the one who represents it.
@@ -255,6 +261,13 @@ export class ContractService {
       PAY_MODE: paymentFlowPayModeFr(job.payment_flow),
       PAY_FREQUENCY: paymentFlowFrequencyFr(job.payment_flow),
       AMOUNT: amountFormatted,
+      // The offer's currency, by its code in a contract (« FCFA », « USD »:
+      // « $ » could be read as several currencies), and the amount with it,
+      // for a template that says « [AMOUNT] [CURRENCY] » or
+      // « [AMOUNT_WITH_CURRENCY] ».
+      CURRENCY: currencyCode,
+      AMOUNT_WITH_CURRENCY:
+        job.amount == null ? '-' : `${amountFormatted} ${currencyCode}`,
       WORKER_FIRST_NAME: s(worker.first_name),
       WORKER_LAST_NAME: s(worker.last_name),
       EMPLOYER_FIRST_NAME: s(employer.first_name),

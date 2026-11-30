@@ -22,6 +22,14 @@ export function toLocalAmount(
   const raw = xaf * perXaf * (1 + Math.max(0, rules.marginPercent) / 100);
   if (!Number.isFinite(raw) || raw <= 0) return 0;
 
+  // A currency with cents ($…) is charged in half units, always rounded up:
+  // cents up to .50 make .50, above it the next whole unit ($1.20 → $1.50,
+  // $1.70 → $2). The epsilon keeps an exact half (1.5 computed as
+  // 1.5000000001) from jumping to the next one.
+  if (Math.floor(rules.decimals) >= 1) {
+    return Math.max(Math.ceil(raw * 2 - 1e-9) / 2, 0.5);
+  }
+
   const digits = Math.max(1, Math.floor(rules.significantDigits));
   const decimals = Math.max(0, Math.floor(rules.decimals));
   const magnitude = Math.floor(Math.log10(raw));

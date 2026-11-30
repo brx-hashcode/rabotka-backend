@@ -186,7 +186,7 @@ export function languageDirective(language: ReplyLanguage): string {
         '- screen names (*Mes candidatures*, *Publier une mission*, *Portefeuille*…);',
         '- the names of job domains;',
         '- any word the user has to type (*support*) and any button label (*Payer mes pénalités*);',
-        '- the currency, always FCFA.',
+        "- the currency FCFA, as written (an offer's pay is in its own `currency`: FCFA, or $ for USD…).",
         'So « Open *Mes candidatures* to see where each one stands. » is exactly right. Address the user as "you".',
       ].join('\n')
     : "RÉPONDS ENTIÈREMENT EN FRANÇAIS. Jamais un mot d'anglais, jamais deux langues dans la même réponse. Vouvoie l'utilisateur dans chaque phrase.";

@@ -30,7 +30,7 @@
 | Entry / notification channel | **WhatsApp bot** — Twilio *or* Meta Cloud API, selected by `WHATSAPP_PROVIDER` | `[CODE]` `src/modules/whatsapp/whatsapp.config.ts`, `docs/whatsapp-providers.md` |
 | Main surface | React SPA at `https://rabotka.work`, opened from WhatsApp links | `[CODE]` `rabotka-client/` |
 | App type | **Web app (SPA, nginx-served)**, plus an Expo/React-Native app (`scheme: rabotkamobile`) | `[CODE]` `rabotka-client/nginx.conf`, `rabotka-mobile/app.config.ts` |
-| Currency | FCFA / XAF, integer amounts | `[CODE]` `src/modules/bot/messages/*.ts` |
+| Currency | Rabotka's prices, fees and wallet: FCFA / XAF, integer amounts. An offer's pay: its own `currency` (the job country's or USD, e.g. USD in the DRC) | `[CODE]` `src/modules/bot/messages/*.ts` |
 
 The WhatsApp bot is the doorway, not the destination. The bot's links are
 rewritten into **one-tap auto-login links** before sending (see §8.2), so

@@ -1,4 +1,5 @@
 import { publicEmployerFullName } from '../business/public-employer';
+import { formatOfferMoney } from '../../common/services/fx/offer-currency';
 import {
   Injectable,
   Inject,
@@ -62,6 +63,7 @@ type ResumeAssignment = Prisma.AssignmentGetPayload<{
         title: true;
         address: true;
         amount: true;
+        currency: true;
         scheduled_at: true;
         payment_flow: true;
         category_id: true;
@@ -155,6 +157,7 @@ export class ResumeService {
               title: true,
               address: true,
               amount: true,
+              currency: true,
               scheduled_at: true,
               payment_flow: true,
               category_id: true,
@@ -230,7 +233,7 @@ export class ResumeService {
         status: inProgress ? 'En cours' : 'Terminé',
         ongoing: inProgress,
         title: job.title,
-        amount: this.formatAmount(job.amount),
+        amount: this.formatAmount(job.amount, job.currency),
         location: jobLocationLabel(job),
       };
     });
@@ -387,11 +390,15 @@ export class ResumeService {
     return this.logoDataUri || null;
   }
 
-  private formatAmount(amount: Prisma.Decimal | null): string {
+  /** The mission's pay in its offer's own currency (« 50 $ » in the DRC). */
+  private formatAmount(
+    amount: Prisma.Decimal | null,
+    currency: string | null | undefined,
+  ): string {
     if (amount == null) return '—';
     const n = Number(amount);
     if (!Number.isFinite(n)) return '—';
-    return `${n.toLocaleString('fr-FR')} FCFA`;
+    return formatOfferMoney(n, currency ?? 'XAF');
   }
 
   private async renderHtmlToPdf(html: string): Promise<Buffer> {

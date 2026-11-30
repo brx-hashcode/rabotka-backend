@@ -67,17 +67,28 @@ function chargedOf(pr: Charged | undefined): {
 function chargedFields(
   xaf: unknown,
   pr: Charged | undefined,
-): { CHARGED_AMOUNT: string; CURRENCY: string } {
+): { CHARGED_AMOUNT: string; CURRENCY: string; AMOUNT_WITH_CURRENCY: string } {
   const { chargedCurrency, chargedAmount } = chargedOf(pr);
-  return chargedCurrency
+  const fields = chargedCurrency
     ? {
-        CHARGED_AMOUNT: Number(chargedAmount).toLocaleString('fr-FR'),
+        // Cents as two digits when there are some: « 4,50 », « 9 ».
+        CHARGED_AMOUNT: Number(chargedAmount).toLocaleString('fr-FR', {
+          minimumFractionDigits: Number.isInteger(Number(chargedAmount))
+            ? 0
+            : 2,
+          maximumFractionDigits: 2,
+        }),
         CURRENCY: chargedCurrency,
       }
     : {
         CHARGED_AMOUNT: Number(xaf).toLocaleString('fr-FR'),
         CURRENCY: 'FCFA',
       };
+  // The same in one field, as contracts have it: « 2 500 FCFA », « 9 USD ».
+  return {
+    ...fields,
+    AMOUNT_WITH_CURRENCY: `${fields.CHARGED_AMOUNT} ${fields.CURRENCY}`,
+  };
 }
 
 /** « 5 000 FCFA », or « 8,5 USD (5 000 FCFA) » for a converted charge. */

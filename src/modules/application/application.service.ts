@@ -145,6 +145,8 @@ export type AdminApplicationDetailResponse = AdminApplicationListItem & {
   /** Null for an offer with no closing date — CDI/CDD/STAGE. */
   jobScheduledAt: string | null;
   jobAmount: number;
+  /** The currency `jobAmount` is in (USD in the DRC, XAF/XOF in the CFA zone). */
+  jobCurrency: string;
   jobAddress: string;
   jobPaymentFlow: string | null;
   jobStatus: string;
@@ -194,6 +196,7 @@ export type ApplicationListItem = {
     title: string;
     scheduled_at: Date | null;
     amount: number;
+    currency?: string;
     address: string | null;
     status: string;
     employer_id: string;
@@ -221,6 +224,7 @@ export type ApplicationWithOffer = ApplicationListItem & {
         and whether END means "work finished" or "we were hired". */
     employment_type: EmploymentType | null;
     amount: number | null;
+    currency?: string;
     payment_flow: string | null;
     address: string | null;
     /** Address alone cannot say "remote", and a blank line is what the
@@ -269,6 +273,7 @@ const WORKER_MISSION_SELECT = {
       // API then rejected it.
       employment_type: true,
       amount: true,
+      currency: true,
       address: true,
       // The rest of the location. Without these the worker's mission screen had
       // nothing to fall back on when `address` was null, so every remote job —
@@ -2701,6 +2706,7 @@ export class ApplicationService {
         scheduledAt: a.job_offer.scheduled_at?.toISOString() ?? null,
         employmentType: a.job_offer.employment_type,
         amount: a.job_offer.amount == null ? null : Number(a.job_offer.amount),
+        currency: a.job_offer.currency,
         address: a.job_offer.address,
         isRemote: a.job_offer.is_remote,
         city: a.job_offer.city,
@@ -3115,6 +3121,7 @@ export class ApplicationService {
             title: true,
             scheduled_at: true,
             amount: true,
+            currency: true,
             address: true,
             is_remote: true,
             city: true,
@@ -3183,6 +3190,7 @@ export class ApplicationService {
       jobOfferId: app.job_offer_id,
       jobScheduledAt: app.job_offer.scheduled_at?.toISOString() ?? null,
       jobAmount: Number(app.job_offer.amount),
+      jobCurrency: app.job_offer.currency,
       jobAddress: jobLocationLabel(app.job_offer),
       jobPaymentFlow: app.job_offer.payment_flow,
       jobStatus: app.job_offer.status,
@@ -3469,6 +3477,7 @@ export class ApplicationService {
       title: string;
       scheduled_at: Date | null;
       amount: unknown;
+      currency?: string;
       address: string | null;
       status: string;
       employer_id: string;
@@ -3492,6 +3501,7 @@ export class ApplicationService {
         title: app.job_offer.title,
         scheduled_at: app.job_offer.scheduled_at,
         amount: Number(app.job_offer.amount),
+        currency: app.job_offer.currency,
         address: app.job_offer.address,
         status: app.job_offer.status,
         employer_id: app.job_offer.employer_id,
@@ -3516,6 +3526,7 @@ export class ApplicationService {
       description: string;
       scheduled_at: Date | null;
       amount: unknown;
+      currency?: string;
       payment_flow: string | null;
       address: string | null;
       is_remote: boolean;
@@ -3552,6 +3563,7 @@ export class ApplicationService {
         scheduled_at: app.job_offer.scheduled_at,
         amount:
           app.job_offer.amount == null ? null : Number(app.job_offer.amount),
+        currency: app.job_offer.currency,
         payment_flow: app.job_offer.payment_flow,
         address: app.job_offer.address,
         is_remote: app.job_offer.is_remote,

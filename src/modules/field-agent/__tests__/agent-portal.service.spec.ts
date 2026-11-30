@@ -54,6 +54,7 @@ const JOB_ROW = {
   employment_type: 'MISSION',
   scheduled_at: null,
   amount: { toString: () => '15000' },
+  currency: 'XAF',
   payment_flow: 'DAILY',
   address: 'Moungali',
   is_remote: false,
@@ -295,6 +296,7 @@ describe('AgentPortalService', () => {
       expect(result.data[0]).toMatchObject({
         id: 'job-1',
         amount: 15000,
+        currency: 'XAF',
         seatsLeft: 2,
       });
       // The privacy rule, end to end: no employer in what an agent receives.

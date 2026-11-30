@@ -6,7 +6,9 @@ import {
   Body,
   Param,
   Req,
+  Query,
   HttpCode,
+  BadRequestException,
   UnauthorizedException,
   Optional,
 } from '@nestjs/common';
@@ -58,6 +60,23 @@ export class PaymentRequestPublicController {
   })
   currencyFor(@Param('country') country: string) {
     return this.service.currencyFor(country);
+  }
+
+  /**
+   * XAF prices in a country's currency, converted and rounded exactly as
+   * checkout charges them. The apps display these and never convert:
+   * `?xaf=100,2500` (or `xaf` repeated), up to 50 prices.
+   */
+  @Public()
+  @Get('payment-currency/:country/prices')
+  @ApiOperation({
+    summary: "XAF prices in a country's currency, as checkout charges them",
+  })
+  localPrices(
+    @Param('country') country: string,
+    @Query('xaf') xaf: string | string[] | undefined,
+  ) {
+    return this.service.localPricesFor(country, parseXafList(xaf));
   }
 
   @Public()
@@ -215,4 +234,22 @@ export function boundedPayload(payload: unknown): unknown {
   return json.length <= MAX_LOGGED_PAYLOAD
     ? payload
     : `${json.slice(0, MAX_LOGGED_PAYLOAD)}… [truncated, ${json.length} chars]`;
+}
+
+/** `?xaf=100,2500` or `?xaf=100&xaf=2500`: whole, non-negative, at most 50. */
+export function parseXafList(raw: string | string[] | undefined): number[] {
+  const parts = (Array.isArray(raw) ? raw : [raw ?? ''])
+    .flatMap((v) => String(v).split(','))
+    .map((v) => v.trim())
+    .filter((v) => v !== '');
+  if (parts.length === 0 || parts.length > 50) {
+    throw new BadRequestException('Entre 1 et 50 prix (xaf) attendus');
+  }
+  return parts.map((v) => {
+    const n = Number(v);
+    if (!Number.isFinite(n) || n < 0 || n > 1_000_000_000) {
+      throw new BadRequestException(`Prix invalide : ${v}`);
+    }
+    return n;
+  });
 }

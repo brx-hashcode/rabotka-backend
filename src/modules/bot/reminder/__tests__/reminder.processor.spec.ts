@@ -998,6 +998,45 @@ describe('ReminderProcessor', () => {
       );
     });
 
+    const sentAmount = () =>
+      JSON.stringify(whatsApp.sendTemplateMessage.mock.calls[0]).replace(
+        /[\u00a0\u202f]/g,
+        ' ',
+      );
+
+    it('prints the offer pay in its own currency', async () => {
+      prisma.application.findUnique.mockResolvedValue(
+        buildApplication({
+          job_offer: {
+            ...buildApplication().job_offer,
+            amount: 50,
+            currency: 'USD',
+          },
+        }),
+      );
+      await processor.process({
+        data: { type: 'reminder_24h', applicationId: 'app-1' },
+      });
+      expect(sentAmount()).toContain('50 $');
+      expect(sentAmount()).not.toContain('FCFA');
+    });
+
+    it('prints « A négocier » rather than 0 when the offer has no amount', async () => {
+      prisma.application.findUnique.mockResolvedValue(
+        buildApplication({
+          job_offer: {
+            ...buildApplication().job_offer,
+            amount: null,
+            currency: 'XAF',
+          },
+        }),
+      );
+      await processor.process({
+        data: { type: 'reminder_24h', applicationId: 'app-1' },
+      });
+      expect(sentAmount()).toContain('A négocier');
+    });
+
     it('skips if redis key already set (already sent)', async () => {
       redis.set.mockResolvedValueOnce(null); // NX returns null when key exists
 

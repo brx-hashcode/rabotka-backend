@@ -1334,6 +1334,7 @@ export class ProfileService {
         // Number(null) is 0, which reads as "this job pays nothing" rather
         // than "the price is open".
         amount: a.job_offer.amount == null ? null : Number(a.job_offer.amount),
+        currency: a.job_offer.currency,
         address: a.job_offer.address,
         // An address alone cannot express a remote job, so the applications
         // list had a blank where the location goes.

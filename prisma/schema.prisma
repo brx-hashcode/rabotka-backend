@@ -1436,6 +1436,9 @@ model JobOffer {
   /// `closes_at` touches ~50 call sites and is deliberately a separate change.
   scheduled_at            DateTime?
   amount                  Decimal?       @db.Decimal(10, 2)
+  /// The currency `amount` is in: the organisation's country's when published
+  /// (dollars in the DRC, XAF or XOF in the CFA zone). Offers before it: XAF.
+  currency                String         @default("XAF") @db.VarChar(3)
   payment_flow            PaymentFlow?
   /// Null for a remote job, which has no site to travel to. Everything that
   /// renders it must handle that rather than printing an empty line.
