@@ -6,7 +6,23 @@ export function jobOfferExpiringEmail(
   jobTitle: string,
   endsAt: string,
   url: string,
+  /** A CDI/CDD/stage's application deadline: it does not end the offer. */
+  deadline = false,
 ): string {
+  if (deadline) {
+    return `
+    <p>Bonjour ${escapeHtml(firstName)},</p>
+    <p>
+      Les candidatures à votre offre <strong>${escapeHtml(jobTitle)}</strong>
+      se ferment le <strong>${escapeHtml(endsAt)}</strong>.
+    </p>
+    <p>
+      Ensuite, l'offre ne reçoit plus de candidatures et quitte les recherches.
+      Vous gardez celles déjà reçues et clôturez l'offre quand vous le décidez.
+    </p>
+    ${emailButton(url, "Voir l'offre")}
+  `;
+  }
   return `
     <p>Bonjour ${escapeHtml(firstName)},</p>
     <p>

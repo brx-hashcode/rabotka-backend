@@ -1424,11 +1424,13 @@ model JobOffer {
   /// When the offer CLOSES — the point after which it stops accepting
   /// applications. Shown as «Date de clôture».
   ///
-  /// Null only for CDI/CDD/STAGE: a permanent role has no single hour, while a
-  /// MISSION still requires one. Null means the offer never expires on a date,
-  /// so `expireEmptyOverdueOffers` falls back to created_at + 30 days — without
-  /// that it would sit ACTIVE forever, since expiry is the only thing that ever
-  /// retires an offer.
+  /// Required for a MISSION (its day). Optional for CDI/CDD/STAGE…: an
+  /// application deadline. For a business, that deadline only stops new
+  /// applications (feeds, search, applying) — the offer stays ACTIVE with its
+  /// candidates until the business closes it; the deadline sweeps skip it.
+  /// Null means the offer never expires on a date, so an individual employer's
+  /// undated offer falls back to created_at + 30 days in
+  /// `expireEmptyOverdueOffers` (a business closes its own).
   ///
   /// The column keeps its old name while the meaning has moved; renaming it to
   /// `closes_at` touches ~50 call sites and is deliberately a separate change.

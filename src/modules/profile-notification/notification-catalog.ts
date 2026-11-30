@@ -212,6 +212,11 @@ export type NotificationInput =
       jobOfferId: string;
       jobTitle: string;
       endsAt: string;
+      /**
+       * A CDI/CDD/stage's application deadline rather than a mission's day:
+       * it stops new applications, it does not end the offer.
+       */
+      deadline?: boolean;
     }
   | { type: 'KYC_REJECTED'; reason: string | null }
   | { type: 'ACCOUNT_SUSPENDED'; reason: string | null }
@@ -640,11 +645,17 @@ export function renderNotification(
           };
 
     case 'JOB_OFFER_EXPIRING':
-      return {
-        title: 'Votre offre se termine bientôt',
-        body: `${quoted(input.jobTitle).trim()} se termine le ${shortDate(input.endsAt)} et aucun candidat n’est encore retenu.`,
-        link: `/job-offers/${input.jobOfferId}`,
-      };
+      return input.deadline
+        ? {
+            title: 'Les candidatures se ferment bientôt',
+            body: `Les candidatures à${quoted(input.jobTitle)} se ferment le ${shortDate(input.endsAt)}. Vous gardez celles reçues et clôturez l’offre vous-même.`,
+            link: `/job-offers/${input.jobOfferId}`,
+          }
+        : {
+            title: 'Votre offre se termine bientôt',
+            body: `${quoted(input.jobTitle).trim()} se termine le ${shortDate(input.endsAt)} et aucun candidat n’est encore retenu.`,
+            link: `/job-offers/${input.jobOfferId}`,
+          };
 
     case 'KYC_REJECTED': {
       // The reviewer's words usually end with their own full stop; adding
