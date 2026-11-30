@@ -25,6 +25,7 @@ export function formatPaymentFlow(flow: string | null): string {
     HOURLY: 'par heure',
     DAILY: 'par jour',
     MONTHLY: 'par mois',
+    YEARLY: 'par an',
     // Reads as "15 000 FCFA la tâche".
     TASK: 'la tâche',
   };

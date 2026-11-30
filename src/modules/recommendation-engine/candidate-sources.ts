@@ -219,6 +219,14 @@ type CandidateRow = Prisma.JobOfferGetPayload<{
   select: typeof CANDIDATE_SELECT;
 }>;
 
+/**
+ * Still taking applications: no date, or one to come. A contract past its
+ * application deadline stays ACTIVE (its employer closes it; no sweep does),
+ * so it is dropped here, as the feed drops it.
+ */
+const stillOpen = (r: CandidateRow): boolean =>
+  r.scheduled_at === null || r.scheduled_at.getTime() > Date.now();
+
 const toCandidate = (r: CandidateRow): Candidate => ({
   id: r.id,
   categoryId: r.category_id,
@@ -329,7 +337,7 @@ export class CandidateSourceService {
       place,
       limit * POOL_FACTOR,
     );
-    return rows.map(toCandidate);
+    return rows.filter(stillOpen).map(toCandidate);
   }
 
   async fromCollaborativeFiltering(
@@ -394,6 +402,7 @@ export class CandidateSourceService {
       return ids
         .map((id) => byId.get(id))
         .filter((r): r is CandidateRow => r !== undefined)
+        .filter(stillOpen)
         .map(toCandidate);
     } catch (err) {
       this.logger.warn(`CF candidates failed for ${workerId}`, err);
@@ -419,7 +428,7 @@ export class CandidateSourceService {
       place,
       limit * POOL_FACTOR,
     );
-    return rows.map(toCandidate);
+    return rows.filter(stillOpen).map(toCandidate);
   }
 
   async fromAllOpen(
@@ -437,7 +446,7 @@ export class CandidateSourceService {
       place,
       limit * POOL_FACTOR,
     );
-    return rows.map(toCandidate);
+    return rows.filter(stillOpen).map(toCandidate);
   }
 
   async hydrateOpen(
@@ -462,6 +471,7 @@ export class CandidateSourceService {
     return ids
       .map((id) => byId.get(id))
       .filter((r): r is CandidateRow => r !== undefined)
+      .filter(stillOpen)
       .map(toCandidate);
   }
 

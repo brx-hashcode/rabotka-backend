@@ -129,6 +129,8 @@ export function paymentFlowPayModeFr(
       return 'Rémunération à la journée';
     case 'MONTHLY':
       return 'Rémunération au mois';
+    case 'YEARLY':
+      return 'Rémunération annuelle';
     case 'TASK':
       return 'Rémunération forfaitaire, à la tâche';
     default:
@@ -146,6 +148,8 @@ export function paymentFlowFrequencyFr(
       return 'Journalier';
     case 'MONTHLY':
       return 'Mensuel';
+    case 'YEARLY':
+      return 'Annuel';
     case 'TASK':
       return 'Forfait';
     default:

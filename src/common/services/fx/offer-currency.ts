@@ -53,6 +53,14 @@ const NATIONAL: Record<string, string> = {
   ZW: 'USD',
 };
 
+/**
+ * Every currency an offer's pay may be in: the two CFA francs, the US dollar
+ * and each national currency above.
+ */
+export const OFFER_CURRENCIES: readonly string[] = [
+  ...new Set(['XAF', 'XOF', 'USD', ...Object.values(NATIONAL)]),
+].sort();
+
 export function offerCurrencyFor(country: string | null | undefined): string {
   const code = (country ?? '').trim().toUpperCase();
   if (XAF_ZONE.has(code)) return 'XAF';

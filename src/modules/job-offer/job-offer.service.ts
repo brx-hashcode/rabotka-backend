@@ -82,6 +82,7 @@ import { ExchangeRateService } from '../../common/services/fx/exchange-rate.serv
 import { isCfa } from '../../common/services/fx/local-price';
 import {
   formatOfferMoney,
+  OFFER_CURRENCIES,
   offerCurrencyFor,
 } from '../../common/services/fx/offer-currency';
 import { siblingProfileIds } from '../person/person';
@@ -206,14 +207,23 @@ const DESCRIPTION_MAX = 2500;
 const AMOUNT_MIN_FCFA = 1000;
 const AMOUNT_MAX_FCFA = 1_000_000;
 
-/** What an offer's pay may be, in its own currency. */
-export type AmountRules = { currency: string; min: number; max: number };
+/**
+ * What an offer's pay may be, in its own currency. `yearlyMax`: the ceiling
+ * of a yearly pay (twelve months of `max`), which `max` would cut short.
+ */
+export type AmountRules = {
+  currency: string;
+  min: number;
+  max: number;
+  yearlyMax: number;
+};
 /** The rules for an offer's pay, with the currencies the employer may pick. */
 export type OfferAmountRules = AmountRules & { choices: string[] };
 const FCFA_RULES: AmountRules = {
   currency: 'XAF',
   min: AMOUNT_MIN_FCFA,
   max: AMOUNT_MAX_FCFA,
+  yearlyMax: AMOUNT_MAX_FCFA * 12,
 };
 const ADDRESS_MIN = 10;
 const NOTE_MAX = 500;
@@ -510,18 +520,22 @@ export class JobOfferService {
   async amountRules(currency: string): Promise<AmountRules> {
     if (isCfa(currency)) return { ...FCFA_RULES, currency };
     const rate = await this.fx?.rate(currency).catch(() => null);
-    if (!rate) return { currency, min: 1, max: 99_999_999 };
+    if (!rate) {
+      return { currency, min: 1, max: 99_999_999, yearlyMax: 99_999_999 };
+    }
     return {
       currency,
       min: Math.max(1, Math.ceil(AMOUNT_MIN_FCFA * rate.perXaf)),
       max: Math.floor(AMOUNT_MAX_FCFA * rate.perXaf),
+      yearlyMax: Math.floor(AMOUNT_MAX_FCFA * 12 * rate.perXaf),
     };
   }
 
   /**
-   * The currencies an offer's pay may be in: the currency of the country the
-   * job is in (its « Pays »), and US dollars. A remote job, with no country,
-   * takes its organisation's country's.
+   * The currencies an offer's pay may be in: every supported one, the
+   * currency of the country the job is in (its « Pays ») first — the default
+   * — then US dollars. A remote job, with no country, starts with its
+   * organisation's country's.
    */
   async currencyChoices(
     employerId: string,
@@ -530,7 +544,7 @@ export class JobOfferService {
     const local = country
       ? offerCurrencyFor(country)
       : await this.employerCurrency(employerId);
-    return [...new Set([local, 'USD'])];
+    return [...new Set([local, 'USD', ...OFFER_CURRENCIES])];
   }
 
   /**
@@ -544,9 +558,7 @@ export class JobOfferService {
   ): Promise<string> {
     const choices = await this.currencyChoices(employerId, country);
     if (picked && !choices.includes(picked.toUpperCase())) {
-      throw new BadRequestException(
-        `Devise non proposée pour ce pays : ${choices.join(' ou ')}`,
-      );
+      throw new BadRequestException(`Devise non prise en charge : ${picked}`);
     }
     return picked ? picked.toUpperCase() : choices[0];
   }
@@ -1620,12 +1632,34 @@ export class JobOfferService {
     if (scheduledAt !== null && Number.isNaN(scheduledAt.getTime())) {
       throw new BadRequestException('Format de date invalide');
     }
-    if (
-      dto.amount != null &&
-      (dto.amount < amount.min || dto.amount > amount.max)
-    ) {
+    // A contract (CDI, CDD, stage…) is paid per month or per year; a mission
+    // per task, hour, day or month.
+    if (dto.payment_flow) {
+      const mission =
+        (dto.employment_type ?? EmploymentType.MISSION) ===
+        EmploymentType.MISSION;
+      const allowed: PaymentFlow[] = mission
+        ? [
+            PaymentFlow.TASK,
+            PaymentFlow.HOURLY,
+            PaymentFlow.DAILY,
+            PaymentFlow.MONTHLY,
+          ]
+        : [PaymentFlow.MONTHLY, PaymentFlow.YEARLY];
+      if (!allowed.includes(dto.payment_flow)) {
+        throw new BadRequestException(
+          mission
+            ? 'Une mission se paie à la tâche, à l’heure, à la journée ou au mois'
+            : 'Un contrat se paie au mois ou à l’année',
+        );
+      }
+    }
+    // A yearly pay is twelve months of the monthly ceiling.
+    const max =
+      dto.payment_flow === PaymentFlow.YEARLY ? amount.yearlyMax : amount.max;
+    if (dto.amount != null && (dto.amount < amount.min || dto.amount > max)) {
       throw new BadRequestException(
-        `Le montant doit être entre ${formatOfferMoney(amount.min, amount.currency)} et ${formatOfferMoney(amount.max, amount.currency)}`,
+        `Le montant doit être entre ${formatOfferMoney(amount.min, amount.currency)} et ${formatOfferMoney(max, amount.currency)}`,
       );
     }
     /**
@@ -2418,7 +2452,7 @@ export class JobOfferService {
   ): Promise<AdminJobOfferDetailResponse> {
     const offer = await this.prisma.jobOffer.findUnique({
       where: { id },
-      select: { id: true, status: true, currency: true },
+      select: { id: true, status: true, currency: true, payment_flow: true },
     });
     if (!offer) {
       throw new NotFoundException("Offre d'emploi introuvable");
@@ -2428,9 +2462,12 @@ export class JobOfferService {
     }
     if (dto.amount != null) {
       const rules = await this.amountRules(offer.currency);
-      if (dto.amount < rules.min || dto.amount > rules.max) {
+      const flow =
+        dto.paymentFlow !== undefined ? dto.paymentFlow : offer.payment_flow;
+      const max = flow === PaymentFlow.YEARLY ? rules.yearlyMax : rules.max;
+      if (dto.amount < rules.min || dto.amount > max) {
         throw new BadRequestException(
-          `Amount must be between ${formatOfferMoney(rules.min, rules.currency)} and ${formatOfferMoney(rules.max, rules.currency)}`,
+          `Amount must be between ${formatOfferMoney(rules.min, rules.currency)} and ${formatOfferMoney(max, rules.currency)}`,
         );
       }
     }
@@ -2558,6 +2595,9 @@ export class JobOfferService {
             : (dto.scheduled_at ?? offer.scheduled_at?.toISOString()),
         amount:
           dto.amount !== undefined ? dto.amount : (currentAmount ?? undefined),
+        // Checked against the type only when the rhythm itself changes: an
+        // older contract paid per day can still be edited otherwise.
+        ...(dto.payment_flow ? { payment_flow: dto.payment_flow } : {}),
         address: dto.address ?? offer.address ?? undefined,
         note: dto.note ?? offer.note ?? undefined,
         quantity: dto.quantity ?? offer.quantity,

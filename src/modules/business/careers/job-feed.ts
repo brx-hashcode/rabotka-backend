@@ -46,6 +46,7 @@ const PER: Partial<Record<PaymentFlow, string>> = {
   HOURLY: 'heure',
   DAILY: 'jour',
   MONTHLY: 'mois',
+  YEARLY: 'an',
 };
 
 /** A site's key in links and stats: lower-case letters, digits and dashes. */

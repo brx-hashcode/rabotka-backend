@@ -215,6 +215,9 @@ enum PaymentFlow {
   /// outfit to sew. Most missions are paid this way, and the three time-based
   /// flows left an employer with a fixed price nothing true to pick.
   TASK
+  /// A contract's annual pay (CDI, CDD…): a contract is paid per month or
+  /// per year, a mission per task, hour, day or month.
+  YEARLY
 }
 
 /// What kind of engagement an offer is.
