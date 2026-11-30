@@ -450,6 +450,18 @@ export class ApplicationService {
     ) {
       throw new BadRequestException("Cette offre n'est plus disponible");
     }
+    // A CDI/CDD/stage's application deadline has passed: no new applications,
+    // though the offer stays with its candidates until the business closes it.
+    // (A mission's date is its start: the expiry job retires it.)
+    if (
+      jobOffer.employment_type !== EmploymentType.MISSION &&
+      jobOffer.scheduled_at &&
+      jobOffer.scheduled_at.getTime() < Date.now()
+    ) {
+      throw new BadRequestException(
+        'La date limite de candidature de cette offre est passée',
+      );
+    }
     // Their own offer, from either of their accounts: one person may hold a
     // worker and an employer account on the same number (people).
     if (
@@ -1282,7 +1294,10 @@ export class ApplicationService {
   }> {
     const application = await this.prisma.application.findUnique({
       where: { id: applicationId },
-      include: { job_offer: true, worker: true },
+      include: {
+        job_offer: { include: { employer: { select: { is_business: true } } } },
+        worker: true,
+      },
     });
 
     if (!application) {
@@ -1319,7 +1334,9 @@ export class ApplicationService {
     }
 
     const now = new Date();
-    const scheduledAt = application.job_offer.scheduled_at;
+    // A start time only: a business's CDI/CDD/stage date is an application
+    // deadline, which is neither « started » nor anything to be late for.
+    const scheduledAt = startTime(application.job_offer);
 
     // Block cancellation after the job has already started. An offer with no
     // closing date has not "already started" — there is no instant to be past.
@@ -1702,7 +1719,9 @@ export class ApplicationService {
   ): Promise<boolean> {
     const app = await this.prisma.application.findUnique({
       where: { id: applicationId },
-      include: { job_offer: true },
+      include: {
+        job_offer: { include: { employer: { select: { is_business: true } } } },
+      },
     });
     if (app?.worker_id !== workerId) return false;
     // The same statuses `cancel()` penalises. PENDING used to be here too, so
@@ -1713,11 +1732,12 @@ export class ApplicationService {
       app.status !== ('WAITING_PAYMENT' as ApplicationStatus)
     )
       return false;
-    // Undated engagements carry no penalty — there is no deadline to miss.
-    if (app.job_offer.scheduled_at === null) return false;
+    // Undated engagements carry no penalty — there is no deadline to miss —
+    // nor does a business's CDI/CDD/stage deadline (not a start).
+    const starts = startTime(app.job_offer);
+    if (starts === null) return false;
     const now = new Date();
-    const hoursUntil =
-      (app.job_offer.scheduled_at.getTime() - now.getTime()) / (60 * 60 * 1000);
+    const hoursUntil = (starts.getTime() - now.getTime()) / (60 * 60 * 1000);
     const fees = await this.systemConfigService.getFees();
     return hoursUntil >= 0 && hoursUntil < fees.cancellationThresholdHours;
   }
@@ -3565,4 +3585,24 @@ export function refusalMessage(reason?: string | null): string | null {
     );
   }
   return text;
+}
+
+/**
+ * The offer's date as a start time: always a mission's, and any type's for an
+ * individual employer (as before). A business's CDI/CDD/stage date is an
+ * application deadline, not a start: null here.
+ */
+function startTime(offer: {
+  scheduled_at: Date | null;
+  employment_type: EmploymentType;
+  employer?: { is_business: boolean } | null;
+}): Date | null {
+  if (!offer.scheduled_at) return null;
+  if (
+    offer.employment_type !== EmploymentType.MISSION &&
+    offer.employer?.is_business
+  ) {
+    return null;
+  }
+  return offer.scheduled_at;
 }

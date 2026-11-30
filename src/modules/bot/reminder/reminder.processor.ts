@@ -358,12 +358,15 @@ export class ReminderProcessor {
         title: true,
         employer_id: true,
         scheduled_at: true,
+        employment_type: true,
         employer: { select: { first_name: true, email: true } },
       },
     });
 
     for (const offer of offers) {
       const endsAt = offer.scheduled_at as Date;
+      // Not a mission: the date is an application deadline, not an end.
+      const deadline = offer.employment_type !== EmploymentType.MISSION;
       const claimed = await this.redis.set(
         `reminder:sent:offer-ending:${offer.id}:${endsAt.toISOString()}`,
         '1',
@@ -380,17 +383,21 @@ export class ReminderProcessor {
           jobOfferId: offer.id,
           jobTitle: offer.title,
           endsAt: endsAt.toISOString(),
+          deadline,
         },
       });
       await this.emailBusiness(
         offer.employer_id,
-        `Votre offre se termine bientôt : ${offer.title}`,
+        deadline
+          ? `Les candidatures se ferment bientôt : ${offer.title}`
+          : `Votre offre se termine bientôt : ${offer.title}`,
         (name) =>
           jobOfferExpiringEmail(
             name,
             offer.title,
             formatDate(endsAt),
             this.offerUrl(offer.id),
+            deadline,
           ),
       );
     }
@@ -485,6 +492,9 @@ export class ReminderProcessor {
         },
         employment_type: { not: EmploymentType.MISSION },
         scheduled_at: { lt: now },
+        // A business's CDI/CDD/stage deadline only stops new applications:
+        // the business keeps its candidates and closes the offer itself.
+        employer: { is_business: false },
         applications: {
           some: {
             status: {
@@ -831,7 +841,16 @@ export class ReminderProcessor {
       where: {
         deleted_at: null,
         OR: [
-          { scheduled_at: { lt: now } },
+          // A mission's date, or any type for an individual employer. A
+          // business's CDI/CDD/stage deadline only stops new applications
+          // (hidden from feeds, applying refused): its candidates stay.
+          {
+            scheduled_at: { lt: now },
+            OR: [
+              { employment_type: EmploymentType.MISSION },
+              { employer: { is_business: false } },
+            ],
+          },
           // A business closes its own open-ended offers.
           {
             scheduled_at: null,

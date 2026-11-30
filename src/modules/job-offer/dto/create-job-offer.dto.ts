@@ -103,8 +103,9 @@ export class CreateJobOfferDto extends LocationDto {
   @ApiPropertyOptional({
     example: '2026-02-15T09:00:00.000Z',
     description:
-      'When the offer CLOSES to applications. Required for a MISSION; may be ' +
-      'omitted for CDI/CDD/STAGE, which have no single date. Enforced in the ' +
+      'When the offer CLOSES to applications. Required for a MISSION; an ' +
+      'optional application deadline for any other type (for a business, it ' +
+      'stops new applications and keeps the candidates). Enforced in the ' +
       'service, which is the only place that knows both fields.',
   })
   @IsOptional()

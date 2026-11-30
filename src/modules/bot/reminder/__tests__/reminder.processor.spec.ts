@@ -866,6 +866,64 @@ describe('ReminderProcessor', () => {
 
         expect(whatsApp.sendTemplateMessage).not.toHaveBeenCalled();
       });
+
+      it("says a CDI's applications close, not that the offer ends", async () => {
+        prisma.jobOffer.findMany.mockImplementation(async ({ where }: any) =>
+          where.employer?.is_business
+            ? [{ ...ending, employment_type: 'CDI' }]
+            : [],
+        );
+
+        await processor.process({ data: { type: 'scan' } });
+
+        const [n] = inAppNotifications(events.emit, 'JOB_OFFER_EXPIRING');
+        expect(n.input).toEqual(expect.objectContaining({ deadline: true }));
+        const sent = mail.sendMail.mock.calls[0][0];
+        expect(sent.subject).toContain('Les candidatures se ferment');
+        expect(sent.html).toContain('Vous gardez celles déjà reçues');
+      });
+
+      it('keeps the mission wording for a mission', async () => {
+        prisma.jobOffer.findMany.mockImplementation(async ({ where }: any) =>
+          where.employer?.is_business
+            ? [{ ...ending, employment_type: 'MISSION' }]
+            : [],
+        );
+
+        await processor.process({ data: { type: 'scan' } });
+
+        expect(mail.sendMail.mock.calls[0][0].subject).toContain(
+          'Votre offre se termine bientôt',
+        );
+      });
+    });
+
+    describe("a business's CDI/CDD/stage deadline", () => {
+      const wheres = () =>
+        prisma.jobOffer.findMany.mock.calls.map(([q]: any) => q?.where ?? {});
+
+      it('never expires it nor rejects its candidates: it only stops new applications', async () => {
+        prisma.jobOffer.findMany.mockResolvedValue([]);
+        await processor.process({ data: { type: 'scan' } });
+
+        // « Stop recruiting at the deadline »: individual employers only.
+        const stopRecruiting = wheres().find(
+          (w: any) =>
+            w.employment_type?.not === 'MISSION' && w.scheduled_at?.lt,
+        );
+        expect(stopRecruiting?.employer).toEqual({ is_business: false });
+
+        // « Expire the empty overdue »: a date passed counts for a mission, or
+        // for any type of an individual employer — not a business's deadline.
+        const expire = wheres().find((w: any) =>
+          w.OR?.some((b: any) => b.scheduled_at?.lt),
+        );
+        const dated = expire.OR.find((b: any) => b.scheduled_at?.lt);
+        expect(dated.OR).toEqual([
+          { employment_type: 'MISSION' },
+          { employer: { is_business: false } },
+        ]);
+      });
     });
 
     describe('outside candidates of ended offers', () => {
