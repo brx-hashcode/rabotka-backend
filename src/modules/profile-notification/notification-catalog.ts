@@ -260,6 +260,8 @@ export type NotificationInput =
   | {
       type: 'INTERVIEW_INVITED';
       applicationId: string;
+      /** Opens the interview screen in the app (/entretiens/:id). */
+      interviewId: string;
       businessName: string;
       jobTitle: string;
       when: string;
@@ -268,6 +270,7 @@ export type NotificationInput =
   | {
       type: 'INTERVIEW_CANCELLED';
       applicationId: string;
+      interviewId: string;
       businessName: string;
       jobTitle: string;
       when: string;
@@ -755,15 +758,16 @@ export function renderNotification(
     case 'INTERVIEW_INVITED':
       return {
         title: input.changed ? 'Entretien modifié' : 'Entretien proposé',
-        body: `${input.businessName} ${input.changed ? 'a déplacé votre entretien pour' : 'vous propose un entretien pour'}${quoted(input.jobTitle)} : ${input.when}. Répondez depuis l’e-mail reçu.`,
-        link: `/applications/${input.applicationId}`,
+        body: `${input.businessName} ${input.changed ? 'a déplacé votre entretien pour' : 'vous propose un entretien pour'}${quoted(input.jobTitle)} : ${input.when}. Touchez pour voir les détails et répondre.`,
+        // The interview screen: details, answer, and the call to join.
+        link: `/entretiens/${input.interviewId}`,
       };
 
     case 'INTERVIEW_CANCELLED':
       return {
         title: 'Entretien annulé',
         body: `${input.businessName} a annulé l’entretien du ${input.when} pour${quoted(input.jobTitle)}.`,
-        link: `/applications/${input.applicationId}`,
+        link: `/entretiens/${input.interviewId}`,
       };
 
     case 'INTERVIEW_ANSWERED':
