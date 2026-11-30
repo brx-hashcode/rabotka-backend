@@ -202,6 +202,59 @@ describe('WhatsappMessageLogService', () => {
       expect(data.template_category).toBe('AUTHENTICATION');
     });
 
+    it('masks a sign-in code: the log must not hold a usable password', async () => {
+      const prisma = makePrisma();
+      const service = makeService(prisma);
+
+      await service.begin('+242069917686', {
+        kind: 'template',
+        templateKey: 'otp',
+        bodyPreview: '[TPL:otp]',
+        variables: { '1': '482913' },
+      });
+
+      const data = prisma.whatsappMessage.create.mock.calls[0][0].data as {
+        variables: Record<string, string>;
+      };
+      expect(data.variables).toEqual({ '1': '••••••' });
+      expect(JSON.stringify(data)).not.toContain('482913');
+    });
+
+    it('masks the code when it is logged as a bare string (the sign-in path)', async () => {
+      const prisma = makePrisma();
+      const service = makeService(prisma);
+
+      await service.begin('+242069917686', {
+        kind: 'template',
+        templateKey: 'otp',
+        bodyPreview: '[TPL:otp]',
+        variables: '126878' as never,
+      });
+
+      const data = prisma.whatsappMessage.create.mock.calls[0][0].data as {
+        variables: unknown;
+      };
+      expect(data.variables).toBe('••••••');
+      expect(JSON.stringify(data)).not.toContain('126878');
+    });
+
+    it('keeps the values of every other template', async () => {
+      const prisma = makePrisma();
+      const service = makeService(prisma);
+
+      await service.begin('+242069917686', {
+        kind: 'template',
+        templateKey: 'kyc',
+        bodyPreview: '[TPL:kyc]',
+        variables: { '1': 'Fariol' },
+      });
+
+      const data = prisma.whatsappMessage.create.mock.calls[0][0].data as {
+        variables: Record<string, string>;
+      };
+      expect(data.variables).toEqual({ '1': 'Fariol' });
+    });
+
     it('returns null instead of throwing when the insert fails', async () => {
       // This is the property that matters most in the whole file. A throw here
       // propagates out of `attempt()`, fails the BullMQ job, and the retry

@@ -528,6 +528,10 @@ jobs:
           QDRANT_URL=$(echo "$VAULT_SECRET" | jq -r '.QDRANT_URL')
           QDRANT_API_KEY=$(echo "$VAULT_SECRET" | jq -r '.QDRANT_API_KEY')
           IS_PROD=false
+          # WhatsApp simulator: on develop no WhatsApp is sent, every message is
+          # captured and shown in the admin under Settings, WhatsApp simulator.
+          # The backend refuses it whenever IS_PROD is true.
+          WHATSAPP_SIMULATOR=true
           CLOUDFLARE_PUBLIC_BASE_URL=$(echo "$VAULT_SECRET" | jq -r '.CLOUDFLARE_PUBLIC_BASE_URL // ""')
           PAYMENT_GATEWAY_DRIVER=$(echo "$VAULT_SECRET" | jq -r '.PAYMENT_GATEWAY_DRIVER')
           PAWAPAY_BASE_URL=$(echo "$VAULT_SECRET" | jq -r '.PAWAPAY_BASE_URL // ""')

@@ -165,3 +165,60 @@ describe('statsForAdmin', () => {
     }
   });
 });
+
+describe('listForAdmin — sign-in codes', () => {
+  it('masks a code logged before codes were masked at write time', async () => {
+    const prisma = {
+      whatsappMessage: {
+        findMany: jest.fn().mockResolvedValue([
+          row({
+            kind: 'template',
+            template_key: 'otp',
+            template_category: 'AUTHENTICATION',
+            variables: { '1': '482913' },
+          }),
+          row({
+            id: 'kyc',
+            kind: 'template',
+            template_key: 'kyc',
+            template_category: 'UTILITY',
+            variables: { '1': 'Fariol' },
+          }),
+        ]),
+        count: jest.fn().mockResolvedValue(2),
+      },
+      whatsappContact: { findMany: jest.fn().mockResolvedValue([]) },
+    };
+
+    const result = await makeService(prisma).listForAdmin({
+      page: 1,
+      limit: 10,
+    });
+
+    expect(result.data[0].variables).toEqual({ '1': '••••••' });
+    expect(JSON.stringify(result)).not.toContain('482913');
+    expect(result.data[1].variables).toEqual({ '1': 'Fariol' });
+  });
+
+  it('masks an old code stored as a bare string too', async () => {
+    const prisma = {
+      whatsappMessage: {
+        findMany: jest.fn().mockResolvedValue([
+          row({
+            kind: 'template',
+            template_key: 'otp',
+            template_category: 'AUTHENTICATION',
+            variables: '126878',
+          }),
+        ]),
+        count: jest.fn().mockResolvedValue(1),
+      },
+      whatsappContact: { findMany: jest.fn().mockResolvedValue([]) },
+    };
+    const result = await makeService(prisma).listForAdmin({
+      page: 1,
+      limit: 10,
+    });
+    expect(result.data[0].variables).toBe('••••••');
+  });
+});

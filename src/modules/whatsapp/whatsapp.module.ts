@@ -10,6 +10,7 @@ import { WalletModule } from '../wallet/wallet.module';
 import { WhatsAppLoginLinkModule } from '../auth/whatsapp-login-link.module';
 import { TwilioProvider } from './providers/twilio/twilio.provider';
 import { whatsappProviderFactory } from './whatsapp-provider.factory';
+import { WhatsappSimulatorStore } from './simulator/simulator.store';
 import { CloudWebhookController } from './webhooks/cloud-webhook.controller';
 import { InboundIngestService } from './webhooks/inbound-ingest.service';
 import { WhatsAppFeedbackService } from './feedback/whatsapp-feedback.service';
@@ -32,6 +33,7 @@ import { WhatsappMessageLogService } from './logging/whatsapp-message-log.servic
     // Every provider is registered; the factory picks which one answers the
     // WHATSAPP_PROVIDER token, from validated config, once at boot.
     TwilioProvider,
+    WhatsappSimulatorStore,
     whatsappProviderFactory,
     InboundIngestService,
     WhatsAppFeedbackService,
@@ -44,6 +46,9 @@ import { WhatsappMessageLogService } from './logging/whatsapp-message-log.servic
     WhatsAppService,
     WhatsAppFeedbackService,
     WhatsappMessageLogService,
+    // For the admin's WhatsApp simulator (develop only).
+    InboundIngestService,
+    WhatsappSimulatorStore,
   ],
 })
 export class WhatsAppModule {}

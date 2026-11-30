@@ -5,6 +5,8 @@ import { PrismaModule } from '../../common/services/prisma/prisma.module';
 import { AuthModule } from '../auth/auth.module';
 import { LogModule } from '../log/log.module';
 import { WhatsappLogRetentionService } from './whatsapp-log-retention.service';
+import { WhatsappSimulatorController } from './whatsapp-simulator.controller';
+import { WhatsAppModule } from '../whatsapp/whatsapp.module';
 
 /**
  * The WhatsApp back office: delivery log, statistics, Meta consumption, queue.
@@ -18,8 +20,14 @@ import { WhatsappLogRetentionService } from './whatsapp-log-retention.service';
  * (`AdminCacheModule` and `QueueModule.forRoot()`), so they need no import here.
  */
 @Module({
-  imports: [PrismaModule, forwardRef(() => AuthModule), LogModule],
-  controllers: [WhatsappAdminController],
+  // WhatsAppModule only for the simulator (develop): its ingest and store.
+  imports: [
+    PrismaModule,
+    forwardRef(() => AuthModule),
+    LogModule,
+    forwardRef(() => WhatsAppModule),
+  ],
+  controllers: [WhatsappAdminController, WhatsappSimulatorController],
   providers: [WhatsappAdminService, WhatsappLogRetentionService],
   exports: [WhatsappAdminService],
 })

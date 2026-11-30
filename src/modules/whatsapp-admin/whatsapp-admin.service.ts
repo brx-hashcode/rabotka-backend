@@ -1,3 +1,4 @@
+import { maskCodes } from '../whatsapp/logging/mask-codes';
 import {
   Injectable,
   InternalServerErrorException,
@@ -257,7 +258,8 @@ export class WhatsappAdminService {
         templateKey: row.template_key,
         templateCategory: row.template_category,
         bodyPreview: row.body_preview,
-        variables: row.variables,
+        // Rows logged before codes were masked at write time still hold them.
+        variables: maskCodes(row.template_category, row.variables),
         status: row.status,
         sentAt: row.sent_at,
         deliveredAt: row.delivered_at,

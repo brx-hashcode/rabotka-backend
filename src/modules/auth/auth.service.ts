@@ -1,3 +1,4 @@
+import { whatsappSimulatorEnabled } from '../whatsapp/simulator/simulator-flag';
 import {
   issueSignupToken,
   readSignupToken,
@@ -1495,7 +1496,9 @@ export class AuthService {
     // code is already in the terminal (logOtp), so the message is skipped.
     // The develop server runs NODE_ENV=production, so its testers still get
     // real codes; production never reaches this branch either way.
-    if (this.isLocalDevelopment()) {
+    // With the WhatsApp simulator on, the send costs nothing and the code
+    // shows in Settings › WhatsApp simulator: let it through.
+    if (this.isLocalDevelopment() && !whatsappSimulatorEnabled()) {
       this.logger.warn(
         `[OTP] WhatsApp not sent in local development — use the code logged above for ${phone}`,
       );
