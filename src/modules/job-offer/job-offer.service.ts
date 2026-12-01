@@ -1556,6 +1556,15 @@ export class JobOfferService {
       throw new NotFoundException("Offre d'emploi introuvable");
     }
 
+    // Setting COMPLETED here only flips the offer: the hired workers would stay
+    // ACCEPTED with their missions open and nobody could rate. The complete
+    // route settles them.
+    if (status === JobOfferStatus.COMPLETED && offer.status !== status) {
+      throw new BadRequestException(
+        'Pour clôturer une offre, utilisez « Mark as completed » : il solde aussi les travailleurs retenus.',
+      );
+    }
+
     // Admin status changes are otherwise unconstrained on purpose — this is the
     // escape hatch when something has gone wrong. But reopening a COMPLETED
     // offer is not an escape hatch, it is a corruption: closing it moved every

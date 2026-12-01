@@ -1897,4 +1897,166 @@ describe('ApplicationService', () => {
       expect(tx.jobOffer.update).not.toHaveBeenCalled();
     });
   });
+
+  describe('completeOfferByAdmin()', () => {
+    /**
+     * The team's way out when nobody confirms: an offer set to COMPLETED by
+     * the plain status route left its hires ACCEPTED, their missions open and
+     * the rating closed.
+     */
+    const OFFER_ID = 'offer-1';
+
+    const setupOffer = (
+      overrides: { status?: JobOfferStatus; deleted_at?: Date | null } = {},
+    ) => {
+      (prisma.jobOffer.findUnique as jest.Mock).mockResolvedValue({
+        id: OFFER_ID,
+        title: 'Nettoyage des vêtements',
+        employer_id: EMPLOYER_ID,
+        status: overrides.status ?? JobOfferStatus.IN_PROGRESS,
+        deleted_at: overrides.deleted_at ?? null,
+      });
+    };
+
+    const setupTx = ({ hired = 1, paying = 0 } = {}) => {
+      (prisma.application.count as jest.Mock).mockResolvedValue(hired);
+      const tx: any = {
+        jobOffer: {
+          findUnique: jest
+            .fn()
+            .mockResolvedValue({ status: JobOfferStatus.IN_PROGRESS }),
+          update: jest.fn().mockResolvedValue({}),
+        },
+        application: {
+          count: jest.fn().mockResolvedValue(paying),
+          findMany: jest
+            .fn()
+            // hired, then still waiting
+            .mockResolvedValueOnce([{ id: APPLICATION_ID }])
+            .mockResolvedValueOnce([{ id: 'waiting-1' }]),
+          updateMany: jest.fn().mockResolvedValue({}),
+        },
+        assignment: { updateMany: jest.fn().mockResolvedValue({}) },
+        profile: { update: jest.fn() },
+        $executeRaw: jest.fn().mockResolvedValue(0),
+      };
+      (prisma.$transaction as jest.Mock).mockImplementation((fn: any) =>
+        typeof fn === 'function' ? fn(tx) : Promise.resolve([]),
+      );
+      (prisma.application.findMany as jest.Mock).mockResolvedValue([
+        { id: APPLICATION_ID, worker_id: WORKER_ID },
+      ]);
+      return tx;
+    };
+
+    it('ends the hires, completes their assignments and closes the offer', async () => {
+      setupOffer();
+      const tx = setupTx();
+
+      await service.completeOfferByAdmin(OFFER_ID);
+
+      expect(tx.application.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({ data: { status: ApplicationStatus.END } }),
+      );
+      expect(tx.assignment.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ status: AssignmentStatus.COMPLETED }),
+        }),
+      );
+      expect(tx.jobOffer.update).toHaveBeenCalledWith(
+        expect.objectContaining({ data: { status: JobOfferStatus.COMPLETED } }),
+      );
+      expect(tx.profile.update).not.toHaveBeenCalled();
+    });
+
+    it('turns down whoever is still waiting, not as an employer rejection', async () => {
+      setupOffer();
+      const tx = setupTx();
+
+      await service.completeOfferByAdmin(OFFER_ID);
+
+      expect(tx.application.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: { in: ['waiting-1'] } },
+          data: expect.objectContaining({
+            status: ApplicationStatus.REJECTED,
+            rejection_source: 'AUTO_FILL',
+          }),
+        }),
+      );
+    });
+
+    it('tells both sides, which opens the rating on their screens', async () => {
+      setupOffer();
+      setupTx();
+      const gateway = testingModule.get(JobEventsGateway);
+
+      await service.completeOfferByAdmin(OFFER_ID);
+
+      expect(gateway.emitJobChanged).toHaveBeenCalledWith(
+        expect.arrayContaining([WORKER_ID, EMPLOYER_ID]),
+        expect.objectContaining({ kind: 'completed' }),
+      );
+    });
+
+    it('closes a mission too, whatever its recruiting state', async () => {
+      setupOffer({ status: JobOfferStatus.ACTIVE });
+      const tx = setupTx();
+
+      await service.completeOfferByAdmin(OFFER_ID);
+
+      expect(tx.jobOffer.update).toHaveBeenCalled();
+    });
+
+    it('refuses an offer nobody was hired on', async () => {
+      setupOffer();
+      const tx = setupTx({ hired: 0 });
+
+      await expect(service.completeOfferByAdmin(OFFER_ID)).rejects.toThrow(
+        BadRequestException,
+      );
+      expect(tx.jobOffer.update).not.toHaveBeenCalled();
+    });
+
+    it('refuses while an applicant is paying, so no paid unlock is stranded', async () => {
+      setupOffer();
+      const tx = setupTx({ paying: 1 });
+
+      await expect(service.completeOfferByAdmin(OFFER_ID)).rejects.toThrow(
+        BadRequestException,
+      );
+      expect(tx.jobOffer.update).not.toHaveBeenCalled();
+    });
+
+    it.each([JobOfferStatus.CANCELLED, JobOfferStatus.EXPIRED])(
+      'refuses a %s offer',
+      async (status) => {
+        setupOffer({ status });
+        setupTx();
+
+        await expect(service.completeOfferByAdmin(OFFER_ID)).rejects.toThrow(
+          BadRequestException,
+        );
+      },
+    );
+
+    it('treats an archived offer as gone', async () => {
+      setupOffer({ deleted_at: new Date() });
+      setupTx();
+
+      await expect(service.completeOfferByAdmin(OFFER_ID)).rejects.toThrow(
+        NotFoundException,
+      );
+    });
+
+    it('does nothing on an offer already completed', async () => {
+      setupOffer({ status: JobOfferStatus.COMPLETED });
+      const tx = setupTx();
+
+      await expect(
+        service.completeOfferByAdmin(OFFER_ID),
+      ).resolves.toBeUndefined();
+      expect(tx.jobOffer.update).not.toHaveBeenCalled();
+    });
+  });
 });
