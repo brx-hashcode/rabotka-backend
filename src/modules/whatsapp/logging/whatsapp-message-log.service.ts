@@ -1,3 +1,4 @@
+import { maskCodes } from './mask-codes';
 import { Injectable, Logger } from '@nestjs/common';
 import {
   MessageDirection,
@@ -13,6 +14,7 @@ import {
 } from '../contracts';
 import { WHATSAPP_TEMPLATES } from '../../../common/constants/whatsapp-templates';
 import { toDigits, toE164 } from '../contracts/address';
+import { profileIdForPhone as profileIdForPhoneOfPerson } from '../../person/person';
 
 /**
  * The durable record of every WhatsApp message, sent or received.
@@ -110,6 +112,9 @@ export class WhatsappMessageLogService {
    * this one" and carry on; they must not skip the send.
    */
   async begin(phone: string, ctx: SendLogContext): Promise<string | null> {
+    const category = ctx.templateKey
+      ? (WHATSAPP_TEMPLATES[ctx.templateKey]?.category ?? null)
+      : null;
     try {
       const row = await this.prisma.whatsappMessage.create({
         data: {
@@ -119,14 +124,15 @@ export class WhatsappMessageLogService {
           profile_id: ctx.profileId ?? (await this.profileIdForPhone(phone)),
           kind: ctx.kind,
           template_key: ctx.templateKey ?? null,
-          template_category: ctx.templateKey
-            ? (WHATSAPP_TEMPLATES[ctx.templateKey]?.category ?? null)
-            : null,
+          template_category: category,
           body_preview: truncate(ctx.bodyPreview),
           // Prisma's `InputJsonValue` does not accept an open
           // `Record<string, unknown>`; the values here are template arguments,
-          // which are always JSON-serializable by construction.
-          variables: (ctx.variables as Prisma.InputJsonValue) ?? undefined,
+          // which are always JSON-serializable by construction. A sign-in
+          // code is masked: the log must not hold a usable password.
+          variables:
+            (maskCodes(category, ctx.variables) as Prisma.InputJsonValue) ??
+            undefined,
           status: WhatsappDeliveryStatus.QUEUED,
           sent_by_id: ctx.sentById ?? null,
         },
@@ -172,12 +178,9 @@ export class WhatsappMessageLogService {
    */
   private async profileIdForPhone(phone: string): Promise<string | null> {
     try {
-      const e164 = toE164(phone);
-      const profile = await this.prisma.profile.findFirst({
-        where: { phone: { in: [e164, toDigits(phone)] } },
-        select: { id: true },
-      });
-      return profile?.id ?? null;
+      // The number's person, then the profile the bot acts as (person.ts):
+      // a message on that number belongs to that conversation.
+      return await profileIdForPhoneOfPerson(this.prisma, phone, 'active');
     } catch {
       return null;
     }

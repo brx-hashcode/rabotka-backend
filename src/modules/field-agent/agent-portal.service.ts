@@ -344,6 +344,7 @@ export class AgentPortalService {
         matching: this.matching,
         engine: this.engine,
         rollout: this.rollout,
+        prisma: this.prisma,
         logger: this.logger,
       },
       offer,

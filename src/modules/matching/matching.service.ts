@@ -1,4 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { isCfa } from '../../common/services/fx/local-price';
+import { formatOfferMoney } from '../../common/services/fx/offer-currency';
 import { jobLocationLabel } from '../../common/utils/job-location.util';
 import { PrismaService } from '../../common/services/prisma/prisma.service';
 import { QdrantService } from '../qdrant/qdrant.service';
@@ -18,6 +20,7 @@ import {
   pairKey,
 } from '../recommendation-engine/pair-cancellation';
 import { ApplicationStatus, AssignmentStatus } from '@prisma/client';
+import { siblingProfileIds } from '../person/person';
 
 const COLLECTION_WORKERS = COLLECTIONS.WORKERS;
 const COLLECTION_JOBS = COLLECTIONS.JOBS;
@@ -150,8 +153,12 @@ function computeReliabilityBucket(score: number | null | undefined): string {
 
 function computeAmountBucket(
   amount: { toNumber?: () => number } | number | null | undefined,
+  currency?: string | null,
 ): string {
   if (amount == null) return 'inconnu';
+  // The bands are in FCFA: a pay in another currency (« 50 $ ») is not
+  // banded rather than misread as a small FCFA budget.
+  if (currency && !isCfa(currency)) return 'inconnu';
   const n = typeof amount === 'number' ? amount : (amount.toNumber?.() ?? 0);
   if (n <= 0) return 'inconnu';
   if (n < 5000) return 'petit budget';
@@ -348,6 +355,7 @@ export class MatchingService {
     description: string;
     address: string | null;
     amount?: { toNumber?: () => number } | number | null;
+    currency?: string | null;
     payment_flow?: string | null;
     quantity?: number | null;
     note?: string | null;
@@ -375,8 +383,11 @@ export class MatchingService {
           ? job.amount
           : (job.amount.toNumber?.() ?? 0);
       if (n > 0) {
-        parts.push(`Rémunération: ${n.toLocaleString('fr-FR')} FCFA`);
-        parts.push(computeAmountBucket(n));
+        // Same text as before for FCFA; « 50 $ » for a pay in dollars.
+        parts.push(
+          `Rémunération: ${formatOfferMoney(n, job.currency ?? 'XAF')}`,
+        );
+        parts.push(computeAmountBucket(n, job.currency));
       }
     }
 
@@ -385,6 +396,7 @@ export class MatchingService {
       HOURLY: "paiement à l'heure",
       DAILY: 'paiement journalier',
       MONTHLY: 'paiement mensuel',
+      YEARLY: 'salaire annuel',
       TASK: 'paiement à la tâche, forfait',
     };
     if (job.payment_flow && flowLabels[job.payment_flow]) {
@@ -702,7 +714,11 @@ export class MatchingService {
       };
     });
 
-    return ranked.sort((a, b) => b.score - a.score);
+    // A person's own other account (people): never suggested to itself.
+    const own = new Set(await siblingProfileIds(this.prisma, workerId));
+    return ranked
+      .filter((r) => !own.has(jobMap.get(r.id)?.employer_id ?? ''))
+      .sort((a, b) => b.score - a.score);
   }
 
   // ── Compute negative category IDs for a worker ─────────────────────────────
@@ -930,6 +946,7 @@ export class MatchingService {
         country_code: true,
         city: true,
         amount: true,
+        currency: true,
         payment_flow: true,
         quantity: true,
         note: true,
@@ -972,7 +989,7 @@ export class MatchingService {
         description: job.description,
         address: job.address,
         amount: job.amount != null ? job.amount.toString() : '',
-        amountBucket: computeAmountBucket(job.amount),
+        amountBucket: computeAmountBucket(job.amount, job.currency),
         payment_flow: job.payment_flow ?? '',
         quantity: job.quantity,
         note: job.note ?? '',
@@ -1123,7 +1140,10 @@ export class MatchingService {
       // threshold below could never drop them.
       const categories = await jobCategories(this.prisma, job);
       if (categories.length === 0) return [];
+      // A person's own other account (people): never suggested to itself.
+      const own = await siblingProfileIds(this.prisma, job.employer_id);
       const filter = {
+        ...(own.length > 0 ? { must_not: [{ has_id: own }] } : {}),
         must: [
           { key: 'categoryIds', match: { any: categories } },
           {
@@ -1324,7 +1344,13 @@ export class MatchingService {
         text,
         topN * 2,
       );
-      const hits = mapSearchHitsToScoredIds(results, 'profileId');
+      // A person's own other account (people): never suggested to itself.
+      const own = new Set(
+        await siblingProfileIds(this.prisma, employerProfileId),
+      );
+      const hits = mapSearchHitsToScoredIds(results, 'profileId').filter(
+        (h) => !own.has(h.id),
+      );
       // The domains this employer recruits in. Previously hardcoded to null,
       // which zeroed the category term for every candidate and capped the whole
       // feed at 0.8/0.9 — nobody could score above 89 %, however well suited.

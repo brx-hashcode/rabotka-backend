@@ -40,6 +40,8 @@ export type AdminPenaltyDetailResponse = AdminPenaltyListItem & {
   jobOfferId: string | null;
   jobScheduledAt: string | null;
   jobAmount: number | null;
+  /** The currency `jobAmount` is in (USD in the DRC, XAF/XOF in the CFA zone). */
+  jobCurrency: string | null;
   jobAddress: string | null;
   jobPaymentFlow: string | null;
   jobStatus: string | null;
@@ -278,6 +280,7 @@ export class PenaltyService {
                 title: true,
                 scheduled_at: true,
                 amount: true,
+                currency: true,
                 address: true,
                 payment_flow: true,
                 status: true,
@@ -308,6 +311,7 @@ export class PenaltyService {
         penalty.application?.job_offer?.amount != null
           ? Number(penalty.application.job_offer.amount)
           : null,
+      jobCurrency: penalty.application?.job_offer?.currency ?? null,
       jobAddress: penalty.application?.job_offer?.address ?? null,
       jobPaymentFlow: penalty.application?.job_offer?.payment_flow ?? null,
       jobStatus: penalty.application?.job_offer?.status ?? null,

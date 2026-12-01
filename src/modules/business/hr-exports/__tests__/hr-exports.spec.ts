@@ -10,6 +10,8 @@ describe('HR export tables', () => {
     expect(pay(150000, 'MONTHLY')).toBe('150 000 FCFA / mois');
     expect(pay(null, 'DAILY')).toBeNull();
     expect(pay(0, null)).toBeNull();
+    // In the offer's own currency: dollars in the DRC.
+    expect(pay(800, 'MONTHLY', 'USD')).toBe('800 $ / mois');
   });
 
   it('lists candidates with their status in words and the date as a date', () => {

@@ -42,6 +42,7 @@ const offer = (
   description: `${title} : mission ponctuelle.`,
   scheduled_at: scheduled,
   amount: 15000,
+  currency: 'XAF',
   payment_flow: null,
   address: 'La Poudrière',
   is_remote: false,
@@ -244,6 +245,8 @@ const profile = (
   walletBalance: 750,
   categoryIds: [],
   categoryNames: ['Comptabilité'],
+  linkedAccounts: [],
+  canAddAccountType: null,
   ...more,
 });
 

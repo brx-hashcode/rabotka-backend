@@ -16,7 +16,8 @@ const row = (id: string, over: Record<string, unknown> = {}) => ({
   id,
   category_id: 'cat-a',
   employer_id: 'emp-1',
-  scheduled_at: new Date('2026-08-01T09:00:00Z'),
+  // Still to come: an offer past its date is no longer a candidate.
+  scheduled_at: new Date(Date.now() + 7 * 86_400_000),
   created_at: new Date('2026-07-30T09:00:00Z'),
   amount: null,
   payment_flow: null,
@@ -315,6 +316,47 @@ describe('CandidateSourceService', () => {
       expect(
         prisma.jobOffer.findMany.mock.calls[0][0].where.applications,
       ).toEqual({ none: { worker_id: 'w1' } });
+    });
+  });
+
+  describe("the worker's own employer account (people)", () => {
+    const own = ['own-emp'];
+    const warm = features({ categoryAffinity: { 'cat-a': 1 } });
+    const ownFilter = { employer_id: { notIn: own } };
+
+    it('is never offered by any job source', async () => {
+      await service.fromAffinities('w1', warm, 10, null, own);
+      await service.fromDeclaredCategories('w1', ['cat-a'], 10, null, own);
+      await service.fromAllOpen('w1', 10, null, own);
+      await service.hydrateOpen(['o1'], 'w1', null, own);
+
+      for (const [args] of prisma.jobOffer.findMany.mock.calls) {
+        expect(args.where).toMatchObject(ownFilter);
+      }
+      expect(prisma.jobOffer.findMany).toHaveBeenCalledTimes(4);
+    });
+
+    it('is left out of collaborative filtering too', async () => {
+      prisma.application.findMany.mockResolvedValue([{ worker_id: 'w2' }]);
+      prisma.application.groupBy.mockResolvedValue([
+        { job_offer_id: 'o1', _count: { _all: 3 } },
+      ]);
+
+      await service.fromCollaborativeFiltering('w1', warm, 10, null, own);
+
+      expect(
+        prisma.application.groupBy.mock.calls[0][0].where.job_offer,
+      ).toMatchObject(ownFilter);
+      expect(prisma.jobOffer.findMany.mock.calls[0][0].where).toMatchObject(
+        ownFilter,
+      );
+    });
+
+    it('adds no filter for a person with a single account', async () => {
+      await service.fromAllOpen('w1', 10);
+      expect(
+        prisma.jobOffer.findMany.mock.calls[0][0].where,
+      ).not.toHaveProperty('employer_id');
     });
   });
 
@@ -994,6 +1036,18 @@ describe('CandidateSourceService', () => {
         (await service.hardBlockedWorkerIds(['w1'], DEFAULT_HARD_BLOCK_DAYS))
           .size,
       ).toBe(0);
+    });
+  });
+
+  describe('an offer past its date', () => {
+    it('is no longer a candidate, a contract past its deadline included', async () => {
+      prisma.jobOffer.findMany.mockResolvedValue([
+        row('open'),
+        row('undated', { scheduled_at: null }),
+        row('closed', { scheduled_at: new Date(Date.now() - 60_000) }),
+      ]);
+      const out = await service.fromAllOpen('worker-1', 10);
+      expect(out.map((c) => c.id)).toEqual(['open', 'undated']);
     });
   });
 });

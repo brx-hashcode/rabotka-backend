@@ -2,6 +2,17 @@ import { MatchingService } from '../matching.service';
 import { fitFactor } from '../../recommendation-engine/scoring';
 import { INDEX_SCHEMA_VERSION } from '../../qdrant/qdrant.config';
 import { jobCategories } from '../job-categories';
+import { siblingProfileIds } from '../../person/person';
+
+// The person's own other account (people): none unless a test says so. Mocked
+// at the module, since `profile.findMany` here already answers the re-rank.
+jest.mock('../../person/person', () => ({
+  ...jest.requireActual('../../person/person'),
+  siblingProfileIds: jest.fn(),
+}));
+const siblingsMock = siblingProfileIds as jest.MockedFunction<
+  typeof siblingProfileIds
+>;
 
 // The offer's trades: its own category, else whatever the test says its title
 // names (`guessed`).
@@ -80,6 +91,7 @@ describe('MatchingService', () => {
     jobCategoriesMock.mockImplementation((_prisma, offer) =>
       Promise.resolve(offer.category_id ? [offer.category_id] : guessed),
     );
+    siblingsMock.mockResolvedValue([]);
     prisma = makePrisma();
     qdrant = makeQdrant();
     systemConfig = makeSystemConfig(true);
@@ -390,6 +402,28 @@ describe('MatchingService', () => {
       expect(await service.findMatchingWorkersForJob('jo-1')).toEqual([]);
       expect(qdrant.searchHybrid).not.toHaveBeenCalled();
       expect(qdrant.searchHybridWithFilter).not.toHaveBeenCalled();
+    });
+
+    it("never retrieves the employer's own worker account", async () => {
+      siblingsMock.mockResolvedValue(['own-worker']);
+      prisma.jobOffer.findUnique.mockResolvedValue(
+        job({ employer_id: 'emp-1' }),
+      );
+
+      await service.findMatchingWorkersForJob('jo-1');
+
+      expect(siblingsMock).toHaveBeenCalledWith(prisma, 'emp-1');
+      expect(filterOf().must_not).toEqual([{ has_id: ['own-worker'] }]);
+      // The trade's own exclusions stay where they were.
+      expect(filterOf().must).toContainEqual({
+        must_not: [{ key: 'rejectedCategoryIds', match: { any: ['cat-1'] } }],
+      });
+    });
+
+    it('adds no exclusion for a person with a single account', async () => {
+      prisma.jobOffer.findUnique.mockResolvedValue(job());
+      await service.findMatchingWorkersForJob('jo-1');
+      expect(filterOf()).not.toHaveProperty('must_not');
     });
   });
 
@@ -810,6 +844,45 @@ describe('MatchingService', () => {
       expect(Array.isArray(result)).toBe(true);
     });
 
+    it("drops the offers of the worker's own employer account", async () => {
+      siblingsMock.mockResolvedValue(['own-emp']);
+      prisma.profile.findUnique.mockResolvedValue({
+        id: 'w-1',
+        first_name: 'Alice',
+        last_name: 'Dupont',
+        description: null,
+        address: null,
+        profile_type: 'WORKER',
+        categories: [
+          { category_id: 'cat-1', category: { name: 'P', description: null } },
+        ],
+      });
+      qdrant.searchHybridWithFilter.mockResolvedValue([
+        { id: 'jo-own', score: 0.95, payload: { jobOfferId: 'jo-own' } },
+        { id: 'jo-1', score: 0.85, payload: { jobOfferId: 'jo-1' } },
+      ]);
+      prisma.jobOffer.findMany.mockResolvedValue([
+        {
+          id: 'jo-own',
+          employer_id: 'own-emp',
+          category_id: 'cat-1',
+          created_at: new Date(),
+        },
+        {
+          id: 'jo-1',
+          employer_id: 'emp-1',
+          category_id: 'cat-1',
+          created_at: new Date(),
+        },
+      ]);
+      systemConfig.getRecommendationMinScore.mockResolvedValue(0);
+
+      const result = await service.findMatchingJobsForWorker('w-1');
+
+      expect(siblingsMock).toHaveBeenCalledWith(prisma, 'w-1');
+      expect(result.map((r) => r.id)).toEqual(['jo-1']);
+    });
+
     it('returns empty array on qdrant error', async () => {
       prisma.profile.findUnique.mockResolvedValue({
         id: 'w-1',
@@ -864,6 +937,32 @@ describe('MatchingService', () => {
         10,
       );
       expect(Array.isArray(result)).toBe(true);
+    });
+
+    it("never suggests the employer's own worker account", async () => {
+      siblingsMock.mockResolvedValue(['own-worker']);
+      prisma.profile.findUnique.mockResolvedValue({
+        id: 'emp-1',
+        profile_type: 'EMPLOYER',
+        categories: [],
+      });
+      qdrant.searchHybrid.mockResolvedValue([
+        { id: 'own-worker', score: 0.95, payload: { profileId: 'own-worker' } },
+        { id: 'w-1', score: 0.9, payload: { profileId: 'w-1' } },
+      ]);
+      prisma.profile.findMany.mockResolvedValue([
+        { id: 'own-worker', reliability_score: 90, categories: [] },
+        { id: 'w-1', reliability_score: 90, categories: [] },
+      ]);
+      systemConfig.getRecommendationMinScore.mockResolvedValue(0);
+
+      const result = await service.findMatchingWorkersForEmployerProfile(
+        'emp-1',
+        10,
+      );
+
+      expect(siblingsMock).toHaveBeenCalledWith(prisma, 'emp-1');
+      expect(result.map((r) => r.id)).toEqual(['w-1']);
     });
   });
 

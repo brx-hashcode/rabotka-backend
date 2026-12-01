@@ -39,6 +39,81 @@ export class ProfileFilesService {
   ) {}
 
   /**
+   * KYC keys and urls, and photo urls, of these profiles that a profile
+   * outside them (a sibling on the same number) still uses.
+   */
+  private async stillUsed(
+    db: Prisma.TransactionClient,
+    profileIds: string[],
+    profiles: {
+      avatar_url: string | null;
+      kyc_documents: { storage_key: string | null; document_url: string }[];
+      kyc_verification_images: {
+        storage_key: string | null;
+        image_url: string;
+      }[];
+    }[],
+  ): Promise<Set<string>> {
+    const keys = new Set<string>();
+    const urls = new Set<string>();
+    const avatars = new Set<string>();
+    for (const p of profiles) {
+      if (p.avatar_url) avatars.add(p.avatar_url);
+      for (const d of p.kyc_documents) {
+        if (d.storage_key) keys.add(d.storage_key);
+        urls.add(d.document_url);
+      }
+      for (const i of p.kyc_verification_images) {
+        if (i.storage_key) keys.add(i.storage_key);
+        urls.add(i.image_url);
+      }
+    }
+    const others = { profile_id: { notIn: profileIds } };
+    const [docs, images, photos] = await Promise.all([
+      db.kycDocument.findMany({
+        where: {
+          ...others,
+          OR: [
+            { storage_key: { in: [...keys] } },
+            { document_url: { in: [...urls] } },
+          ],
+        },
+        select: { storage_key: true, document_url: true },
+      }),
+      db.kycVerificationImage.findMany({
+        where: {
+          ...others,
+          OR: [
+            { storage_key: { in: [...keys] } },
+            { image_url: { in: [...urls] } },
+          ],
+        },
+        select: { storage_key: true, image_url: true },
+      }),
+      avatars.size > 0
+        ? db.profile.findMany({
+            where: {
+              id: { notIn: profileIds },
+              avatar_url: { in: [...avatars] },
+            },
+            select: { avatar_url: true },
+          })
+        : Promise.resolve([]),
+    ]);
+    const kept = new Set<string>();
+    for (const d of docs) {
+      if (d.storage_key) kept.add(d.storage_key);
+      kept.add(d.document_url);
+    }
+    for (const i of images) {
+      if (i.storage_key) kept.add(i.storage_key);
+      kept.add(i.image_url);
+    }
+    for (const p of photos) if (p.avatar_url) kept.add(p.avatar_url);
+    return kept;
+  }
+
+  /**
    * Every stored object belonging to these archived profiles.
    *
    * Takes the purge transaction's client, so it reads the exact rows the
@@ -91,6 +166,12 @@ export class ProfileFilesService {
     const kycBucketName = async () =>
       (kyc ??= await kycBucket(this.systemConfig, this.config));
 
+    // The same files can belong to the person's other profile: a second
+    // account reuses the identity documents and the photo of the first
+    // (same storage keys). Those stay while a profile not purged here
+    // still points at them.
+    const keptByOthers = await this.stillUsed(db, profileIds, profiles);
+
     const out: StoredObject[] = [];
     // A url we can map back to one of OUR objects. Anything else — a stock
     // photo, a Vercel-era upload — is not ours to delete and is skipped.
@@ -106,7 +187,7 @@ export class ProfileFilesService {
     };
 
     for (const p of profiles) {
-      fromUrl(p.avatar_url);
+      if (!keptByOthers.has(p.avatar_url ?? '')) fromUrl(p.avatar_url);
 
       for (const d of [
         ...p.kyc_documents.map((x) => ({
@@ -118,6 +199,7 @@ export class ProfileFilesService {
           url: x.image_url,
         })),
       ]) {
+        if (keptByOthers.has(d.key ?? '') || keptByOthers.has(d.url)) continue;
         if (d.key) out.push({ key: d.key, bucket: await kycBucketName() });
         else fromUrl(legacyKycUrl(d.url));
       }

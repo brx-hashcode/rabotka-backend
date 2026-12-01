@@ -55,6 +55,8 @@ export type Candidate = {
   scheduledAt: Date | null;
   createdAt: Date;
   amount: number | null;
+  /** The currency `amount` is in; the pay bands are in FCFA. */
+  currency?: string;
   paymentFlow: string | null;
   latitude: number | null;
   longitude: number | null;
@@ -121,6 +123,14 @@ const OPEN_OFFER_WHERE: Prisma.JobOfferWhereInput = {
   status: { in: [JobOfferStatus.ACTIVE, JobOfferStatus.PARTIALLY_FILLED] },
   deleted_at: null,
 };
+
+/** A person's own other account (people): never suggested to itself. */
+const notOwnOffers = (
+  ownEmployerIds: readonly string[],
+): Prisma.JobOfferWhereInput =>
+  ownEmployerIds.length > 0
+    ? { employer_id: { notIn: [...ownEmployerIds] } }
+    : {};
 
 export type RetrievalPlace = {
   countryCode: string | null;
@@ -195,6 +205,7 @@ const CANDIDATE_SELECT = {
   scheduled_at: true,
   created_at: true,
   amount: true,
+  currency: true,
   payment_flow: true,
   latitude: true,
   longitude: true,
@@ -208,6 +219,14 @@ type CandidateRow = Prisma.JobOfferGetPayload<{
   select: typeof CANDIDATE_SELECT;
 }>;
 
+/**
+ * Still taking applications: no date, or one to come. A contract past its
+ * application deadline stays ACTIVE (its employer closes it; no sweep does),
+ * so it is dropped here, as the feed drops it.
+ */
+const stillOpen = (r: CandidateRow): boolean =>
+  r.scheduled_at === null || r.scheduled_at.getTime() > Date.now();
+
 const toCandidate = (r: CandidateRow): Candidate => ({
   id: r.id,
   categoryId: r.category_id,
@@ -215,6 +234,7 @@ const toCandidate = (r: CandidateRow): Candidate => ({
   scheduledAt: r.scheduled_at,
   createdAt: r.created_at,
   amount: r.amount == null ? null : Number(r.amount),
+  currency: r.currency,
   paymentFlow: r.payment_flow,
   latitude: r.latitude,
   longitude: r.longitude,
@@ -290,6 +310,7 @@ export class CandidateSourceService {
     features: UserFeatures,
     limit: number,
     place: RetrievalPlace | null = null,
+    ownEmployerIds: readonly string[] = [],
   ): Promise<Candidate[]> {
     const categoryIds = topKeys(features.categoryAffinity, MAX_AFFINITY_KEYS);
     const employerIds = topKeys(
@@ -305,6 +326,7 @@ export class CandidateSourceService {
     const rows = await this.newestOpenNearFirst(
       {
         ...OPEN_OFFER_WHERE,
+        ...notOwnOffers(ownEmployerIds),
         OR: or,
         // Never resurface something they already acted on.
         applications: { none: { worker_id: workerId } },
@@ -315,7 +337,7 @@ export class CandidateSourceService {
       place,
       limit * POOL_FACTOR,
     );
-    return rows.map(toCandidate);
+    return rows.filter(stillOpen).map(toCandidate);
   }
 
   async fromCollaborativeFiltering(
@@ -323,6 +345,7 @@ export class CandidateSourceService {
     features: UserFeatures,
     limit: number,
     place: RetrievalPlace | null = null,
+    ownEmployerIds: readonly string[] = [],
   ): Promise<Candidate[]> {
     const seedCategories = topKeys(features.categoryAffinity, 5);
     const geo = offerGeo(place);
@@ -347,6 +370,7 @@ export class CandidateSourceService {
           worker_id: { in: peerIds },
           job_offer: {
             ...OPEN_OFFER_WHERE,
+            ...notOwnOffers(ownEmployerIds),
             category_id: {
               notIn: [...seedCategories, ...features.negativeCategoryIds],
             },
@@ -367,6 +391,7 @@ export class CandidateSourceService {
         where: {
           id: { in: ids },
           ...OPEN_OFFER_WHERE,
+          ...notOwnOffers(ownEmployerIds),
           applications: { none: { worker_id: workerId } },
           ...(geo ? { AND: [geo.country] } : {}),
         },
@@ -377,6 +402,7 @@ export class CandidateSourceService {
       return ids
         .map((id) => byId.get(id))
         .filter((r): r is CandidateRow => r !== undefined)
+        .filter(stillOpen)
         .map(toCandidate);
     } catch (err) {
       this.logger.warn(`CF candidates failed for ${workerId}`, err);
@@ -389,40 +415,45 @@ export class CandidateSourceService {
     categoryIds: string[],
     limit: number,
     place: RetrievalPlace | null = null,
+    ownEmployerIds: readonly string[] = [],
   ): Promise<Candidate[]> {
     if (categoryIds.length === 0) return [];
     const rows = await this.newestOpenNearFirst(
       {
         ...OPEN_OFFER_WHERE,
+        ...notOwnOffers(ownEmployerIds),
         category_id: { in: categoryIds },
         applications: { none: { worker_id: workerId } },
       },
       place,
       limit * POOL_FACTOR,
     );
-    return rows.map(toCandidate);
+    return rows.filter(stillOpen).map(toCandidate);
   }
 
   async fromAllOpen(
     workerId: string,
     limit: number,
     place: RetrievalPlace | null = null,
+    ownEmployerIds: readonly string[] = [],
   ): Promise<Candidate[]> {
     const rows = await this.newestOpenNearFirst(
       {
         ...OPEN_OFFER_WHERE,
+        ...notOwnOffers(ownEmployerIds),
         applications: { none: { worker_id: workerId } },
       },
       place,
       limit * POOL_FACTOR,
     );
-    return rows.map(toCandidate);
+    return rows.filter(stillOpen).map(toCandidate);
   }
 
   async hydrateOpen(
     ids: string[],
     workerId: string,
     place: RetrievalPlace | null = null,
+    ownEmployerIds: readonly string[] = [],
   ): Promise<Candidate[]> {
     if (ids.length === 0) return [];
     const geo = offerGeo(place);
@@ -430,6 +461,7 @@ export class CandidateSourceService {
       where: {
         id: { in: ids },
         ...OPEN_OFFER_WHERE,
+        ...notOwnOffers(ownEmployerIds),
         applications: { none: { worker_id: workerId } },
         ...(geo ? { AND: [geo.country] } : {}),
       },
@@ -439,6 +471,7 @@ export class CandidateSourceService {
     return ids
       .map((id) => byId.get(id))
       .filter((r): r is CandidateRow => r !== undefined)
+      .filter(stillOpen)
       .map(toCandidate);
   }
 

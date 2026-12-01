@@ -1,4 +1,5 @@
 import { EmploymentType, type PaymentFlow } from '@prisma/client';
+import { formatOfferMoney } from '../../../common/services/fx/offer-currency';
 
 /**
  * The open offers as one XML feed, in the layout Indeed made common and most
@@ -20,6 +21,8 @@ export type FeedJob = {
   countryName: string | null;
   isRemote: boolean;
   amount: number | null;
+  /** The currency `amount` is in (USD in the DRC); XAF when missing. */
+  currency?: string;
   paymentFlow: PaymentFlow | null;
 };
 
@@ -43,6 +46,7 @@ const PER: Partial<Record<PaymentFlow, string>> = {
   HOURLY: 'heure',
   DAILY: 'jour',
   MONTHLY: 'mois',
+  YEARLY: 'an',
 };
 
 /** A site's key in links and stats: lower-case letters, digits and dashes. */
@@ -59,7 +63,7 @@ const xmlText = (s: string) =>
 
 function salary(job: FeedJob): string | null {
   if (job.amount === null) return null;
-  const amount = `${job.amount.toLocaleString('fr-FR')} FCFA`;
+  const amount = formatOfferMoney(job.amount, job.currency ?? 'XAF');
   const per = job.paymentFlow ? PER[job.paymentFlow] : undefined;
   return per ? `${amount} / ${per}` : amount;
 }

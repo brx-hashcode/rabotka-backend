@@ -19,6 +19,7 @@ import {
   InteractionKind,
   JobOfferStatus,
   PaymentFlow,
+  Prisma,
 } from '@prisma/client';
 import { MatchingService } from '../../matching/matching.service';
 import { REDIS_CONNECTION } from '../../../common/services/redis/redis.constants';
@@ -85,8 +86,12 @@ describe('JobOfferService', () => {
 
   beforeEach(async () => {
     const mockPrisma = {
+      // The organisation's country sets an offer's currency: none by default.
+      business: { findUnique: jest.fn().mockResolvedValue(null) },
       profile: {
         findUnique: jest.fn(),
+        // The person's own other account (people): none by default.
+        findMany: jest.fn().mockResolvedValue([]),
       },
       jobOffer: {
         create: jest.fn(),
@@ -359,6 +364,148 @@ describe('JobOfferService', () => {
         service.create(EMPLOYER_ID, { ...baseDto, amount: 2_000_000 }),
       ).rejects.toThrow(BadRequestException);
     });
+
+    describe('the pay rhythm follows the type', () => {
+      it('pays a contract per month or per year', () => {
+        const cdi = (payment_flow: PaymentFlow) => () =>
+          service.validateCreateDto(
+            { ...baseDto, employment_type: EmploymentType.CDI, payment_flow },
+            true,
+          );
+        expect(cdi(PaymentFlow.YEARLY)).not.toThrow();
+        // A yearly pay goes past the monthly ceiling, up to twelve months of it.
+        const yearly = (amount: number) => () =>
+          service.validateCreateDto(
+            {
+              ...baseDto,
+              employment_type: EmploymentType.CDI,
+              payment_flow: PaymentFlow.YEARLY,
+              amount,
+            },
+            true,
+          );
+        expect(yearly(1_800_000)).not.toThrow();
+        expect(yearly(12_000_001)).toThrow(/entre/);
+        expect(cdi(PaymentFlow.MONTHLY)).not.toThrow();
+        expect(cdi(PaymentFlow.DAILY)).toThrow(
+          'Un contrat se paie au mois ou à l’année',
+        );
+      });
+
+      it('never pays a mission per year', async () => {
+        await expect(
+          service.create(EMPLOYER_ID, {
+            ...baseDto,
+            payment_flow: PaymentFlow.YEARLY,
+          }),
+        ).rejects.toThrow('Une mission se paie');
+      });
+    });
+
+    describe("in the job's country's currency, or dollars", () => {
+      // A Kenyan organisation by default.
+      beforeEach(() => {
+        (prisma.business.findUnique as jest.Mock).mockResolvedValue({
+          country_code: 'KE',
+        });
+        (service as any).fx = {
+          rate: jest.fn().mockResolvedValue({
+            perXaf: 0.001701,
+            asOf: new Date(),
+          }),
+        };
+      });
+      afterEach(() => {
+        (prisma.business.findUnique as jest.Mock).mockResolvedValue(null);
+        (service as any).fx = undefined;
+      });
+      const inKinshasa = {
+        ...baseDto,
+        countryCode: 'CD',
+        city: 'Kinshasa',
+      };
+
+      it("pays a job in the DRC in dollars, whoever's organisation", async () => {
+        await service.create(EMPLOYER_ID, { ...inKinshasa, amount: 50 });
+        expect(prisma.jobOffer.create).toHaveBeenCalledWith(
+          expect.objectContaining({
+            data: expect.objectContaining({ amount: 50, currency: 'USD' }),
+          }),
+        );
+      });
+
+      it('pays a job in Brazzaville in FCFA by default, or in dollars if picked', async () => {
+        const inBrazzaville = {
+          ...baseDto,
+          countryCode: 'CG',
+          city: 'Brazzaville',
+        };
+        await service.create(EMPLOYER_ID, { ...inBrazzaville, amount: 15000 });
+        expect(prisma.jobOffer.create).toHaveBeenLastCalledWith(
+          expect.objectContaining({
+            data: expect.objectContaining({ currency: 'XAF' }),
+          }),
+        );
+        await service.create(EMPLOYER_ID, {
+          ...inBrazzaville,
+          amount: 50,
+          currency: 'usd',
+        });
+        expect(prisma.jobOffer.create).toHaveBeenLastCalledWith(
+          expect.objectContaining({
+            data: expect.objectContaining({ currency: 'USD' }),
+          }),
+        );
+      });
+
+      it('refuses a currency Rabotka does not support', async () => {
+        await expect(
+          service.create(EMPLOYER_ID, {
+            ...inKinshasa,
+            amount: 50,
+            currency: 'EUR',
+          }),
+        ).rejects.toThrow('Devise non prise en charge');
+      });
+
+      it("takes the organisation's currency for a remote job", async () => {
+        await service.create(EMPLOYER_ID, {
+          ...baseDto,
+          isRemote: true,
+          // Inside the test rate's bounds (the fake rate is the same for all).
+          amount: 500,
+        });
+        expect(prisma.jobOffer.create).toHaveBeenCalledWith(
+          expect.objectContaining({
+            data: expect.objectContaining({ currency: 'KES' }),
+          }),
+        );
+      });
+
+      it('gives the choices and converts the FCFA bounds: $2 to $1 701', async () => {
+        await expect(
+          service.amountRulesFor(EMPLOYER_ID, { country: 'CD' }),
+        ).resolves.toMatchObject({ currency: 'USD', min: 2, max: 1701 });
+        // Every supported currency, the country's first (the default), then
+        // dollars: a Kenyan organisation can still pay in shillings in Brazzaville.
+        const cg = await service.amountRulesFor(EMPLOYER_ID, { country: 'CG' });
+        expect(cg.currency).toBe('XAF');
+        expect(cg.choices.slice(0, 2)).toEqual(['XAF', 'USD']);
+        expect(cg.choices).toEqual(
+          expect.arrayContaining(['XOF', 'KES', 'NGN']),
+        );
+        expect(new Set(cg.choices).size).toBe(cg.choices.length);
+        await expect(
+          service.amountRulesFor(EMPLOYER_ID, {
+            country: 'CG',
+            currency: 'kes',
+          }),
+        ).resolves.toMatchObject({ currency: 'KES' });
+        await expect(
+          service.create(EMPLOYER_ID, { ...inKinshasa, amount: 1 }),
+        ).rejects.toThrow(/entre 2\s\$ et 1\s701\s\$/);
+      });
+    });
   });
 
   describe('findActive()', () => {
@@ -461,6 +608,61 @@ describe('JobOfferService', () => {
       expect(result.data[0]?.id).toBe('offer-open');
       expect(result.nextCursor).toBeNull();
     });
+
+    describe("the worker's own employer account (people)", () => {
+      /** The last raw query, reassembled from its tagged-template call. */
+      const lastQuery = () => {
+        const [strings, ...values] = (
+          prisma.$queryRaw as jest.Mock
+        ).mock.calls.at(-1) as [TemplateStringsArray, ...unknown[]];
+        return Prisma.sql(strings, ...values);
+      };
+
+      beforeEach(() => {
+        (prisma.$queryRaw as jest.Mock).mockResolvedValue([]);
+      });
+
+      it('never lists its offers', async () => {
+        (prisma.profile.findMany as jest.Mock).mockResolvedValue([
+          { id: 'own-emp' },
+        ]);
+
+        await service.findActive(5, undefined, WORKER_ID);
+
+        expect(
+          (prisma.profile.findMany as jest.Mock).mock.calls[0][0].where,
+        ).toMatchObject({ id: { not: WORKER_ID } });
+        // Parameterised, never interpolated.
+        expect(lastQuery().text).toMatch(
+          /jo\.employer_id NOT IN \(\$\d+::uuid\)/,
+        );
+        expect(lastQuery().values).toContain('own-emp');
+      });
+
+      it('never counts its offers', async () => {
+        (prisma.$queryRaw as jest.Mock).mockResolvedValue([
+          { count: BigInt(0) },
+        ]);
+        (prisma.profile.findMany as jest.Mock).mockResolvedValue([
+          { id: 'own-emp' },
+        ]);
+
+        await service.countOpenOffers({ excludeWorkerId: WORKER_ID });
+
+        expect(lastQuery().sql).toContain('jo.employer_id NOT IN');
+        expect(lastQuery().values).toContain('own-emp');
+      });
+
+      it('adds nothing for a single account or an anonymous listing', async () => {
+        await service.findActive(5, undefined, WORKER_ID);
+        expect(lastQuery().sql).not.toContain('employer_id NOT IN');
+
+        await service.findActive(5);
+        expect(lastQuery().sql).not.toContain('employer_id NOT IN');
+        // No worker, no lookup.
+        expect(prisma.profile.findMany).toHaveBeenCalledTimes(1);
+      });
+    });
   });
 
   describe('every type needs a date', () => {
@@ -520,7 +722,12 @@ describe('JobOfferService', () => {
 
         expect(() =>
           service.validateCreateDto(
-            { ...noDate, employment_type } as typeof baseDto,
+            // A contract is paid per month (or year), never per day.
+            {
+              ...noDate,
+              employment_type,
+              payment_flow: PaymentFlow.MONTHLY,
+            } as typeof baseDto,
             true,
           ),
         ).not.toThrow();

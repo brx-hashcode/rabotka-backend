@@ -711,6 +711,21 @@ describe('ProfileChatService', () => {
       );
     });
 
+    it("refuses writing to one's own other account", async () => {
+      prisma.profile.findFirst = jest
+        .fn()
+        .mockImplementation(({ where }: { where: { id: string } }) =>
+          Promise.resolve(
+            where.id === WORKER
+              ? { ...worker, person_id: 'person-1' }
+              : { ...employer, person_id: 'person-1' },
+          ),
+        );
+      await expect(service.openWithProfile(WORKER, EMPLOYER)).rejects.toThrow(
+        /vous-même/i,
+      );
+    });
+
     it('answers NotFound for a suspended profile, same as for a missing one', async () => {
       // Otherwise this endpoint tells anybody who asks whether a given account
       // is suspended.

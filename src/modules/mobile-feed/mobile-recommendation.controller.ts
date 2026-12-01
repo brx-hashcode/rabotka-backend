@@ -50,6 +50,7 @@ import { KycVerifiedGuard } from '../auth/guards/kyc-verified.guard';
 import { ActiveProfileGuard } from '../auth/guards/active-profile.guard';
 import type { ProfileAuthenticatedRequest } from '../auth/guards/jwt-auth.guard';
 import { MatchingService } from '../matching/matching.service';
+import { siblingProfileIds } from '../person/person';
 import { SystemConfigService } from '../system-config/system-config.service';
 import { WalletService } from '../wallet/wallet.service';
 import { RecommendationContactService } from '../recommendation/recommendation-contact.service';
@@ -184,11 +185,17 @@ export class MobileRecommendationController {
     // paid for once took the best-matched workers out of the feed permanently
     // and made a recurring hire harder than a first one. The ledger
     // (`contact_records`) is what records the repeats; the feed just ranks.
+    //
+    // A person's own other account (people): never suggested to itself.
     const {
       workers: served,
       engine,
       tier,
-    } = await this.resolveWorkerFeed(profileId, topN, new Set<string>());
+    } = await this.resolveWorkerFeed(
+      profileId,
+      topN,
+      new Set(await siblingProfileIds(this.prisma, profileId)),
+    );
 
     // The feed degrades silently by design — every tier returns a plausible list
     // — so without this line a production feed serving `score: 0` from the SQL
@@ -452,6 +459,7 @@ export class MobileRecommendationController {
     @Query('pageSize') pageSize?: string,
   ): Promise<{ items: RecommendedWorker[]; total: number }> {
     await this.assertEmployer(req.user.profileId);
+    const own = await siblingProfileIds(this.prisma, req.user.profileId);
 
     const take = this.parseLimit(pageSize, 20, 100);
     const pageNum = Math.max(0, Number.parseInt(page ?? '0', 10) || 0);
@@ -462,6 +470,8 @@ export class MobileRecommendationController {
       status: 'ACTIVE',
       verification_status: 'VERIFIED',
       deleted_at: null,
+      // A person's own other account (people): never suggested to itself.
+      ...(own.length > 0 ? { NOT: { id: { in: own } } } : {}),
     };
     if (categoryId) {
       where.categories = { some: { category_id: categoryId } };

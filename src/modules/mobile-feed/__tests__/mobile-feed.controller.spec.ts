@@ -45,7 +45,7 @@ function raw(
 describe('MobileFeedController', () => {
   let controller: MobileFeedController;
   let prisma: {
-    profile: { findUnique: jest.Mock };
+    profile: { findUnique: jest.Mock; findMany: jest.Mock };
     jobOffer: { findMany: jest.Mock; count: jest.Mock };
     jobCategory: { findMany: jest.Mock };
     profileCategory: { findMany: jest.Mock };
@@ -79,7 +79,11 @@ describe('MobileFeedController', () => {
 
   beforeEach(() => {
     prisma = {
-      profile: { findUnique: jest.fn() },
+      profile: {
+        findUnique: jest.fn(),
+        // The worker's own other account (people): none by default.
+        findMany: jest.fn().mockResolvedValue([]),
+      },
       jobOffer: {
         findMany: jest.fn().mockResolvedValue([]),
         count: jest.fn().mockResolvedValue(0),
@@ -297,6 +301,40 @@ describe('MobileFeedController', () => {
         ForbiddenException,
       );
       expect(prisma.jobOffer.findMany).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("the worker's own employer account (people)", () => {
+    const ownFilter = { employer_id: { notIn: ['own-emp'] } };
+
+    beforeEach(() => {
+      mockType(ProfileType.WORKER);
+      prisma.profile.findMany.mockResolvedValue([{ id: 'own-emp' }]);
+    });
+
+    it('never puts its offers in "Pour vous"', async () => {
+      matchingService.findMatchingJobsForWorker.mockResolvedValue([
+        { id: 'job-own', score: 0.9 },
+      ]);
+
+      await controller.jobFeed(reqFor('w1') as never);
+
+      expect(prisma.profile.findMany.mock.calls[0][0].where).toMatchObject({
+        id: { not: 'w1' },
+      });
+      // The ranked hits' open check and both top-ups.
+      expect(allWheres()).toHaveLength(3);
+      for (const where of allWheres()) expect(where).toMatchObject(ownFilter);
+    });
+
+    it('never puts its offers under a domain chip', async () => {
+      await controller.jobFeed(reqFor('w1') as never, undefined, 'cat-9');
+      expect(lastWhere()).toMatchObject(ownFilter);
+    });
+
+    it('never lists its offers in search', async () => {
+      await controller.jobSearch(reqFor('w1') as never, {});
+      expect(lastWhere()).toMatchObject(ownFilter);
     });
   });
 

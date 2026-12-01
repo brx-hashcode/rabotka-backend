@@ -26,6 +26,7 @@ import {
   reminderStartFreeForm,
   statusCheckFreeForm,
 } from '../messages/notifications.messages';
+import { formatAmount } from '../messages/offers.messages';
 import {
   NotificationDispatcher,
   type FreeFormMessage,
@@ -43,7 +44,6 @@ import {
   RejectionSource,
 } from '@prisma/client';
 import { cancellationPatch } from '../../application/application.constants';
-import { closeRecruitedOfferTx } from '../../job-offer/utils/close-recruited-offer';
 import { SystemConfigService } from '../../system-config/system-config.service';
 import { ContactUnlockService } from '../../contact-unlock/contact-unlock.service';
 import { BotNotificationService } from '../services/bot-notification.service';
@@ -85,30 +85,6 @@ const NO_HIRE: Prisma.ApplicationListRelationFilter = {
     },
   },
 };
-
-/**
- * How long an offer with no closing date stays open.
- *
- * CDI/CDD/STAGE offers carry no date, so the expiry scan has nothing to compare
- * against and they would never retire. Thirty days is long enough that a
- * genuine permanent search is not cut short, and short enough that a forgotten
- * offer does not haunt the feed indefinitely.
- */
-const UNDATED_OFFER_TTL_DAYS = 30;
-
-/**
- * How long a staffed CDD/CDI/STAGE waits for its employer to confirm the hire
- * before the system closes it on their behalf.
- *
- * Without a backstop the dead end this whole flow exists to fix simply moves one
- * state later: the offer parks in FILLED, and since rating hangs off the
- * assignment being COMPLETED, neither side can ever rate the other.
- *
- * A week is long enough that a busy employer is not overruled for being slow,
- * and closing is the low-stakes direction — it opens the rating and stops the
- * offer lingering, and nothing about it is destructive.
- */
-const FILLED_CONFIRMATION_GRACE_DAYS = 7;
 
 export type ReminderJobData =
   | { type: 'scan' }
@@ -321,8 +297,9 @@ export class ReminderProcessor {
     // scans for MISSION reminders and expiry share no rows with these — and
     // running them at the end keeps the earlier queries at the call positions
     // `reminder.processor.spec.ts` asserts on.
-    await this.stopRecruitingOnDeadline(now);
-    await this.closeRecruitedOffersAfterGrace(now);
+    // Contracts (CDI, CDD, stage…) are left out of every sweep: no day of
+    // work, and their deadline only stops applications — the API refuses them
+    // and the feeds hide the offer. Their employer closes them.
     await this.warnBusinessesOfEndingOffers(now).catch((err) =>
       this.logger.warn(`Offer expiry reminders failed: ${String(err)}`),
     );
@@ -347,6 +324,8 @@ export class ReminderProcessor {
           in: [JobOfferStatus.ACTIVE, JobOfferStatus.PARTIALLY_FILLED],
         },
         employer: { is_business: true },
+        // A mission's day; a contract's deadline is no end to warn about.
+        employment_type: EmploymentType.MISSION,
         external_applications: {
           none: { status: ExternalApplicationStatus.RETAINED },
         },
@@ -358,12 +337,15 @@ export class ReminderProcessor {
         title: true,
         employer_id: true,
         scheduled_at: true,
+        employment_type: true,
         employer: { select: { first_name: true, email: true } },
       },
     });
 
     for (const offer of offers) {
       const endsAt = offer.scheduled_at as Date;
+      // Not a mission: the date is an application deadline, not an end.
+      const deadline = offer.employment_type !== EmploymentType.MISSION;
       const claimed = await this.redis.set(
         `reminder:sent:offer-ending:${offer.id}:${endsAt.toISOString()}`,
         '1',
@@ -380,17 +362,21 @@ export class ReminderProcessor {
           jobOfferId: offer.id,
           jobTitle: offer.title,
           endsAt: endsAt.toISOString(),
+          deadline,
         },
       });
       await this.emailBusiness(
         offer.employer_id,
-        `Votre offre se termine bientôt : ${offer.title}`,
+        deadline
+          ? `Les candidatures se ferment bientôt : ${offer.title}`
+          : `Votre offre se termine bientôt : ${offer.title}`,
         (name) =>
           jobOfferExpiringEmail(
             name,
             offer.title,
             formatDate(endsAt),
             this.offerUrl(offer.id),
+            deadline,
           ),
       );
     }
@@ -462,170 +448,6 @@ export class ReminderProcessor {
     const now = new Date();
     await this.autoStartOffersWithWorkers(now);
     await this.expireEmptyOverdueOffers(now);
-  }
-
-  /**
-   * An ongoing engagement whose application deadline has passed, with at least
-   * one person hired, stops recruiting.
-   *
-   * `expireEmptyOverdueOffers` deliberately will not touch these — it requires
-   * zero accepted applications, because expiring an offer somebody was hired on
-   * would be wrong. But that left a `quantity: 3` offer with one hire in
-   * PARTIALLY_FILLED forever: never full, so never closed by the fill path, and
-   * never empty, so never expired. This is the missing exit.
-   *
-   * FILLED rather than COMPLETED: the employer still gets to say whether the
-   * hire actually stuck, exactly as they would had the offer filled normally.
-   */
-  private async stopRecruitingOnDeadline(now: Date): Promise<void> {
-    const overdue = await this.prisma.jobOffer.findMany({
-      where: {
-        status: {
-          in: [JobOfferStatus.ACTIVE, JobOfferStatus.PARTIALLY_FILLED],
-        },
-        employment_type: { not: EmploymentType.MISSION },
-        scheduled_at: { lt: now },
-        applications: {
-          some: {
-            status: {
-              in: [ApplicationStatus.ACCEPTED, ApplicationStatus.STARTED],
-            },
-          },
-        },
-      },
-      select: {
-        id: true,
-        title: true,
-        applications: {
-          where: {
-            status: {
-              in: [
-                ApplicationStatus.PENDING,
-                ApplicationStatus.VIEWED,
-                ApplicationStatus.WAITING_PAYMENT,
-              ],
-            },
-          },
-          select: { id: true, status: true, worker_id: true },
-        },
-      },
-    });
-
-    if (overdue.length === 0) return;
-
-    const ids = overdue.map((o) => o.id);
-    const unconfirmedIds = overdue.flatMap((o) =>
-      (o.applications ?? [])
-        .filter((a) => a.status === ApplicationStatus.WAITING_PAYMENT)
-        .map((a) => a.id),
-    );
-    await this.prisma.$transaction([
-      this.prisma.jobOffer.updateMany({
-        where: { id: { in: ids } },
-        data: { status: JobOfferStatus.FILLED },
-      }),
-      ...(unconfirmedIds.length > 0
-        ? [
-            this.prisma.assignment.updateMany({
-              where: { application_id: { in: unconfirmedIds } },
-              data: {
-                status: AssignmentStatus.CANCELLED_BY_EMPLOYER,
-                cancelled_at: now,
-              },
-            }),
-          ]
-        : []),
-      // Whoever had not committed yet is out — recruiting is over. Mirrors what
-      // `rejectLeftoversIfOfferFilled` does when an offer fills normally.
-      this.prisma.application.updateMany({
-        where: {
-          job_offer_id: { in: ids },
-          status: {
-            in: [
-              ApplicationStatus.PENDING,
-              ApplicationStatus.VIEWED,
-              ApplicationStatus.WAITING_PAYMENT,
-            ],
-          },
-        },
-        data: {
-          status: ApplicationStatus.REJECTED,
-          rejected_at: now,
-          rejection_source: RejectionSource.AUTO_FILL,
-        },
-      }),
-    ]);
-
-    this.logger.log(
-      `Stopped recruiting on ${overdue.length} ongoing engagement(s) past their application deadline`,
-    );
-
-    for (const offer of overdue) {
-      for (const application of offer.applications ?? []) {
-        notifyProfile(this.events, {
-          recipientId: application.worker_id,
-          dedupeKey: notificationDedupeKey(
-            'offer-expired',
-            offer.id,
-            application.worker_id,
-          ),
-          dedupeTtlSeconds: IN_APP_DEDUPE_SECONDS,
-          input: {
-            type: 'JOB_OFFER_EXPIRED',
-            recipientRole: 'WORKER',
-            jobOfferId: offer.id,
-            jobTitle: offer.title,
-          },
-        });
-      }
-    }
-  }
-
-  /**
-   * Closes a staffed ongoing engagement the employer never got round to
-   * confirming.
-   *
-   * Without this the dead end simply moves one state later: the offer sits in
-   * FILLED, and because rating hangs off the assignment being COMPLETED,
-   * neither side can ever rate the other — which is the whole problem this was
-   * meant to solve.
-   *
-   * Anchored on `updated_at` for want of a `filled_at` column. It is imprecise
-   * — any write to the row restarts the clock — but it is imprecise in the safe
-   * direction: an unrelated update delays the sweep, giving the employer longer
-   * to answer, and never closes an offer early.
-   */
-  private async closeRecruitedOffersAfterGrace(now: Date): Promise<void> {
-    const graceCutoff = new Date(
-      now.getTime() - FILLED_CONFIRMATION_GRACE_DAYS * 24 * 60 * 60 * 1000,
-    );
-    const stale = await this.prisma.jobOffer.findMany({
-      where: {
-        status: JobOfferStatus.FILLED,
-        employment_type: { not: EmploymentType.MISSION },
-        updated_at: { lt: graceCutoff },
-        // A business closes these itself, from its dashboard.
-        employer: { is_business: false },
-      },
-      select: { id: true },
-    });
-
-    if (stale.length === 0) return;
-
-    for (const offer of stale) {
-      await this.prisma
-        .$transaction((tx) => closeRecruitedOfferTx(tx, offer.id))
-        .catch((err) =>
-          this.logger.warn(
-            `Grace-period close failed for offer ${offer.id}:`,
-            err,
-          ),
-        );
-    }
-
-    this.logger.log(
-      `Closed ${stale.length} staffed engagement(s) unconfirmed after ${FILLED_CONFIRMATION_GRACE_DAYS} days`,
-    );
   }
 
   private async autoStartOffersWithWorkers(now: Date): Promise<void> {
@@ -820,25 +642,13 @@ export class ReminderProcessor {
   }
 
   private async expireEmptyOverdueOffers(now: Date): Promise<void> {
-    // An offer with no closing date — CDI, CDD, stage — would otherwise never
-    // expire, because this scan is the ONLY thing that ever retires an offer
-    // and it filters on a date those rows do not have. They would sit ACTIVE in
-    // the feed forever. Age since posting is the honest substitute.
-    const undatedCutoff = new Date(
-      now.getTime() - UNDATED_OFFER_TTL_DAYS * 24 * 60 * 60 * 1000,
-    );
+    // A mission past its day. A contract (CDI, CDD, stage…) never expires on
+    // a date: its deadline only stops applications, and its employer closes it.
     const overdue = await this.prisma.jobOffer.findMany({
       where: {
         deleted_at: null,
-        OR: [
-          { scheduled_at: { lt: now } },
-          // A business closes its own open-ended offers.
-          {
-            scheduled_at: null,
-            created_at: { lt: undatedCutoff },
-            employer: { is_business: false },
-          },
-        ],
+        employment_type: EmploymentType.MISSION,
+        scheduled_at: { lt: now },
         AND: [
           {
             OR: [
@@ -1189,7 +999,12 @@ export class ReminderProcessor {
       offerTitle: app.job_offer.title,
       date: formatDate(app.job_offer.scheduled_at),
       address: jobLocationLabel(app.job_offer),
-      amount: Number(app.job_offer.amount).toLocaleString('fr-FR'),
+      // Carries its own currency: the approved template text has no « FCFA ».
+      amount: formatAmount(
+        app.job_offer.amount != null ? Number(app.job_offer.amount) : null,
+        null,
+        app.job_offer.currency,
+      ),
       employerName: publicEmployerFullName(app.job_offer.employer),
       employerPhone: publicEmployerContact(app.job_offer.employer).phone,
       cancellationThresholdHours: String(fees.cancellationThresholdHours),

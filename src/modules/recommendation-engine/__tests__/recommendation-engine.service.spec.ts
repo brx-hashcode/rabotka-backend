@@ -56,7 +56,11 @@ const worker = (id: string, over: Record<string, unknown> = {}) => ({
 
 function makeDeps() {
   const prisma = {
-    profile: { findUnique: jest.fn().mockResolvedValue(null) },
+    profile: {
+      findUnique: jest.fn().mockResolvedValue(null),
+      // The person's own other account (people): none by default.
+      findMany: jest.fn().mockResolvedValue([]),
+    },
     profileCategory: { findMany: jest.fn().mockResolvedValue([]) },
     jobOffer: { findMany: jest.fn().mockResolvedValue([]) },
   };
@@ -162,8 +166,29 @@ describe('RecommendationEngineService', () => {
         deps.sources.fromAllOpen,
       ]) {
         expect(source).toHaveBeenCalled();
-        expect(source.mock.calls[0].at(-1)).toEqual(place);
+        expect(source.mock.calls[0]).toContainEqual(place);
       }
+    });
+
+    it("never suggests the worker's own employer account's offers", async () => {
+      // The same person's employer profile (people).
+      deps.prisma.profile.findMany.mockResolvedValue([{ id: 'own-emp' }]);
+      deps.featureService.get.mockResolvedValue(
+        features({ categoryAffinity: { 'cat-a': 1 } }),
+      );
+      deps.systemConfig.get.mockResolvedValue('true');
+
+      await recommend(5);
+
+      for (const source of [
+        deps.sources.fromAffinities,
+        deps.sources.fromCollaborativeFiltering,
+        deps.sources.fromDeclaredCategories,
+        deps.sources.fromAllOpen,
+      ]) {
+        expect(source.mock.calls[0].at(-1)).toEqual(['own-emp']);
+      }
+      expect(deps.prisma.profile.findMany).toHaveBeenCalledTimes(1);
     });
 
     it('falls all the way through to open offers so a cold user still gets a feed', async () => {
@@ -819,6 +844,23 @@ describe('RecommendationEngineService.recommendWorkersForEmployer', () => {
         expect.objectContaining({ reliabilityMin: 50, exclude }),
         5,
       );
+    });
+
+    it("never suggests the employer's own worker account", async () => {
+      // The same person's worker profile (people).
+      deps.prisma.profile.findMany.mockResolvedValue([{ id: 'own-worker' }]);
+      deps.sources.workersFromAll.mockResolvedValue([worker('w1')]);
+
+      await service.recommendWorkersForEmployer('emp-1', 5, {
+        exclude: new Set(['already-contacted']),
+        rng: exploit,
+      });
+
+      const [opts] = deps.sources.workersFromAll.mock.calls[0];
+      expect([...opts.exclude].sort()).toEqual([
+        'already-contacted',
+        'own-worker',
+      ]);
     });
 
     it("keeps candidates to the employer's country, city first", async () => {

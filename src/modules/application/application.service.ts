@@ -145,6 +145,8 @@ export type AdminApplicationDetailResponse = AdminApplicationListItem & {
   /** Null for an offer with no closing date — CDI/CDD/STAGE. */
   jobScheduledAt: string | null;
   jobAmount: number;
+  /** The currency `jobAmount` is in (USD in the DRC, XAF/XOF in the CFA zone). */
+  jobCurrency: string;
   jobAddress: string;
   jobPaymentFlow: string | null;
   jobStatus: string;
@@ -194,6 +196,7 @@ export type ApplicationListItem = {
     title: string;
     scheduled_at: Date | null;
     amount: number;
+    currency?: string;
     address: string | null;
     status: string;
     employer_id: string;
@@ -221,6 +224,7 @@ export type ApplicationWithOffer = ApplicationListItem & {
         and whether END means "work finished" or "we were hired". */
     employment_type: EmploymentType | null;
     amount: number | null;
+    currency?: string;
     payment_flow: string | null;
     address: string | null;
     /** Address alone cannot say "remote", and a blank line is what the
@@ -269,6 +273,7 @@ const WORKER_MISSION_SELECT = {
       // API then rejected it.
       employment_type: true,
       amount: true,
+      currency: true,
       address: true,
       // The rest of the location. Without these the worker's mission screen had
       // nothing to fall back on when `address` was null, so every remote job —
@@ -417,6 +422,7 @@ export class ApplicationService {
           verification_status: true,
           first_name: true,
           last_name: true,
+          person_id: true,
         },
       }),
     ]);
@@ -449,7 +455,24 @@ export class ApplicationService {
     ) {
       throw new BadRequestException("Cette offre n'est plus disponible");
     }
-    if (jobOffer.employer_id === workerId) {
+    // A CDI/CDD/stage's application deadline has passed: no new applications,
+    // though the offer stays with its candidates until the business closes it.
+    // (A mission's date is its start: the expiry job retires it.)
+    if (
+      jobOffer.employment_type !== EmploymentType.MISSION &&
+      jobOffer.scheduled_at &&
+      jobOffer.scheduled_at.getTime() < Date.now()
+    ) {
+      throw new BadRequestException(
+        'La date limite de candidature de cette offre est passée',
+      );
+    }
+    // Their own offer, from either of their accounts: one person may hold a
+    // worker and an employer account on the same number (people).
+    if (
+      jobOffer.employer_id === workerId ||
+      (!!worker.person_id && jobOffer.employer?.person_id === worker.person_id)
+    ) {
       throw new BadRequestException(
         'Vous ne pouvez pas postuler à votre propre offre',
       );
@@ -1276,7 +1299,10 @@ export class ApplicationService {
   }> {
     const application = await this.prisma.application.findUnique({
       where: { id: applicationId },
-      include: { job_offer: true, worker: true },
+      include: {
+        job_offer: { include: { employer: { select: { is_business: true } } } },
+        worker: true,
+      },
     });
 
     if (!application) {
@@ -1313,7 +1339,9 @@ export class ApplicationService {
     }
 
     const now = new Date();
-    const scheduledAt = application.job_offer.scheduled_at;
+    // A start time only: a business's CDI/CDD/stage date is an application
+    // deadline, which is neither « started » nor anything to be late for.
+    const scheduledAt = startTime(application.job_offer);
 
     // Block cancellation after the job has already started. An offer with no
     // closing date has not "already started" — there is no instant to be past.
@@ -1696,7 +1724,9 @@ export class ApplicationService {
   ): Promise<boolean> {
     const app = await this.prisma.application.findUnique({
       where: { id: applicationId },
-      include: { job_offer: true },
+      include: {
+        job_offer: { include: { employer: { select: { is_business: true } } } },
+      },
     });
     if (app?.worker_id !== workerId) return false;
     // The same statuses `cancel()` penalises. PENDING used to be here too, so
@@ -1707,11 +1737,12 @@ export class ApplicationService {
       app.status !== ('WAITING_PAYMENT' as ApplicationStatus)
     )
       return false;
-    // Undated engagements carry no penalty — there is no deadline to miss.
-    if (app.job_offer.scheduled_at === null) return false;
+    // Undated engagements carry no penalty — there is no deadline to miss —
+    // nor does a business's CDI/CDD/stage deadline (not a start).
+    const starts = startTime(app.job_offer);
+    if (starts === null) return false;
     const now = new Date();
-    const hoursUntil =
-      (app.job_offer.scheduled_at.getTime() - now.getTime()) / (60 * 60 * 1000);
+    const hoursUntil = (starts.getTime() - now.getTime()) / (60 * 60 * 1000);
     const fees = await this.systemConfigService.getFees();
     return hoursUntil >= 0 && hoursUntil < fees.cancellationThresholdHours;
   }
@@ -2675,6 +2706,7 @@ export class ApplicationService {
         scheduledAt: a.job_offer.scheduled_at?.toISOString() ?? null,
         employmentType: a.job_offer.employment_type,
         amount: a.job_offer.amount == null ? null : Number(a.job_offer.amount),
+        currency: a.job_offer.currency,
         address: a.job_offer.address,
         isRemote: a.job_offer.is_remote,
         city: a.job_offer.city,
@@ -3089,6 +3121,7 @@ export class ApplicationService {
             title: true,
             scheduled_at: true,
             amount: true,
+            currency: true,
             address: true,
             is_remote: true,
             city: true,
@@ -3157,6 +3190,7 @@ export class ApplicationService {
       jobOfferId: app.job_offer_id,
       jobScheduledAt: app.job_offer.scheduled_at?.toISOString() ?? null,
       jobAmount: Number(app.job_offer.amount),
+      jobCurrency: app.job_offer.currency,
       jobAddress: jobLocationLabel(app.job_offer),
       jobPaymentFlow: app.job_offer.payment_flow,
       jobStatus: app.job_offer.status,
@@ -3443,6 +3477,7 @@ export class ApplicationService {
       title: string;
       scheduled_at: Date | null;
       amount: unknown;
+      currency?: string;
       address: string | null;
       status: string;
       employer_id: string;
@@ -3466,6 +3501,7 @@ export class ApplicationService {
         title: app.job_offer.title,
         scheduled_at: app.job_offer.scheduled_at,
         amount: Number(app.job_offer.amount),
+        currency: app.job_offer.currency,
         address: app.job_offer.address,
         status: app.job_offer.status,
         employer_id: app.job_offer.employer_id,
@@ -3490,6 +3526,7 @@ export class ApplicationService {
       description: string;
       scheduled_at: Date | null;
       amount: unknown;
+      currency?: string;
       payment_flow: string | null;
       address: string | null;
       is_remote: boolean;
@@ -3526,6 +3563,7 @@ export class ApplicationService {
         scheduled_at: app.job_offer.scheduled_at,
         amount:
           app.job_offer.amount == null ? null : Number(app.job_offer.amount),
+        currency: app.job_offer.currency,
         payment_flow: app.job_offer.payment_flow,
         address: app.job_offer.address,
         is_remote: app.job_offer.is_remote,
@@ -3559,4 +3597,24 @@ export function refusalMessage(reason?: string | null): string | null {
     );
   }
   return text;
+}
+
+/**
+ * The offer's date as a start time: always a mission's, and any type's for an
+ * individual employer (as before). A business's CDI/CDD/stage date is an
+ * application deadline, not a start: null here.
+ */
+function startTime(offer: {
+  scheduled_at: Date | null;
+  employment_type: EmploymentType;
+  employer?: { is_business: boolean } | null;
+}): Date | null {
+  if (!offer.scheduled_at) return null;
+  if (
+    offer.employment_type !== EmploymentType.MISSION &&
+    offer.employer?.is_business
+  ) {
+    return null;
+  }
+  return offer.scheduled_at;
 }

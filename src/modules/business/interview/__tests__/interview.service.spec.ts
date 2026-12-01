@@ -238,7 +238,11 @@ describe('InterviewService', () => {
         'profile.notification.create',
         expect.objectContaining({
           recipientId: 'w1',
-          input: expect.objectContaining({ type: 'INTERVIEW_INVITED' }),
+          // It opens the interview screen: it needs the interview.
+          input: expect.objectContaining({
+            type: 'INTERVIEW_INVITED',
+            interviewId: expect.any(String),
+          }),
         }),
       );
       expect(view.candidateEmail).toBeNull();
@@ -292,6 +296,39 @@ describe('InterviewService', () => {
       await expect(service.respond('tok', 'CONFIRMED')).rejects.toThrow(
         'passé',
       );
+    });
+  });
+
+  describe('the candidate, from the app', () => {
+    it('shows the interview only to the worker whose application it is', async () => {
+      const { service, prisma } = make();
+      const view = await service.forWorker('i1', 'w1');
+      expect(prisma.interview.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: 'i1', application: { worker_id: 'w1' } },
+        }),
+      );
+      expect(view).toEqual(
+        expect.objectContaining({ jobTitle: expect.any(String) }),
+      );
+      prisma.interview.findFirst.mockResolvedValue(null);
+      await expect(service.forWorker('i1', 'someone-else')).rejects.toThrow(
+        'Entretien introuvable',
+      );
+    });
+
+    it('answers with the same rules as the link', async () => {
+      const { service, prisma } = make();
+      await service.respondAsWorker('i1', 'w1', 'CONFIRMED');
+      expect(prisma.interview.update.mock.calls[0][0].data).toMatchObject({
+        status: 'CONFIRMED',
+      });
+      prisma.interview.findFirst.mockResolvedValue(
+        loaded({ status: 'CANCELLED' }),
+      );
+      await expect(
+        service.respondAsWorker('i1', 'w1', 'CONFIRMED'),
+      ).rejects.toThrow('annulé');
     });
   });
 

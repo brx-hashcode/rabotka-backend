@@ -43,6 +43,7 @@ import {
   WhatsappMessageLogService,
   type SendLogContext,
 } from './logging/whatsapp-message-log.service';
+import { profileIdForPhone, samePerson } from '../person/person';
 
 const VERIFICATION_TOKEN_KEY_PREFIX = `${REDIS_KEY_PREFIX}wa:verify:`;
 
@@ -114,6 +115,15 @@ export type AdminMessageDelivery = {
   sent: boolean;
   error?: string;
 };
+
+/**
+ * Who the duplicate guard counts a send for: the number, and the account when
+ * known. One person may hold a worker and an employer account on one number,
+ * and an identical template sent to each is two messages, not a duplicate.
+ */
+function outboundRecipient(phone: string, profileId?: string): string {
+  return profileId ? `${phone}#${profileId}` : phone;
+}
 
 @Injectable()
 export class WhatsAppService {
@@ -322,13 +332,14 @@ export class WhatsAppService {
     profileId?: string,
   ): Promise<boolean> {
     try {
-      const digits = phone.replace(/[^\d]/g, '');
-      const profile = await this.prisma.profile.findFirst({
-        where: profileId
-          ? { id: profileId }
-          : { phone: { in: [phone, digits, `+${digits}`] } },
-        select: { is_business: true },
-      });
+      // By number: its person's profile (a business person holds only one).
+      const id = profileId ?? (await profileIdForPhone(this.prisma, phone));
+      const profile = id
+        ? await this.prisma.profile.findUnique({
+            where: { id },
+            select: { is_business: true },
+          })
+        : null;
       if (profile?.is_business) {
         this.logger.log(
           `WhatsApp skipped for business profile (${profileId ?? 'by phone'})`,
@@ -394,7 +405,14 @@ export class WhatsAppService {
     // view the message WAS delivered, seconds ago. The outbound processor turns
     // a false into a throw so BullMQ retries, so returning false here
     // dead-lettered jobs for the crime of correctly preventing a duplicate.
-    if (!(await this.claimOutbound(phone, template, params))) return true;
+    if (
+      !(await this.claimOutbound(
+        outboundRecipient(phone, profileId),
+        template,
+        params,
+      ))
+    )
+      return true;
 
     const sid = await this.attempt(
       `template ${template}`,
@@ -424,7 +442,12 @@ export class WhatsAppService {
     // three BullMQ attempts (immediate, +2s, +4s) all land inside the 60s
     // window, attempts two and three never reach the provider at all, and one
     // transient failure becomes a permanent one.
-    if (!sent) await this.releaseOutbound(phone, template, params);
+    if (!sent)
+      await this.releaseOutbound(
+        outboundRecipient(phone, profileId),
+        template,
+        params,
+      );
 
     // `body` is OPTIONAL, and requiring it here is what emptied the admin's
     // conversation view: 27 of the 29 template call sites pass no rendering,
@@ -466,7 +489,14 @@ export class WhatsAppService {
   ): Promise<boolean> {
     if (await this.isBusinessRecipient(phone, profileId)) return true;
     // See sendTemplateMessage: blocked means already delivered, not failed.
-    if (!(await this.claimOutbound(phone, template, variables))) return true;
+    if (
+      !(await this.claimOutbound(
+        outboundRecipient(phone, profileId),
+        template,
+        variables,
+      ))
+    )
+      return true;
 
     const sid = await this.attempt(
       `template ${template}`,
@@ -488,7 +518,12 @@ export class WhatsAppService {
     );
     const sent = sid != null;
 
-    if (!sent) await this.releaseOutbound(phone, template, variables);
+    if (!sent)
+      await this.releaseOutbound(
+        outboundRecipient(phone, profileId),
+        template,
+        variables,
+      );
 
     // `body` is OPTIONAL, and requiring it here is what emptied the admin's
     // conversation view: 27 of the 29 template call sites pass no rendering,
@@ -912,9 +947,10 @@ export class WhatsAppService {
     // Best-effort: the message is already written, and losing the stamp costs
     // one billed template. Failing the whole save over it would cost the reply.
     if (direction === MessageDirection.INBOUND) {
+      // The window is the number's: both of a person's accounts may reply.
       await this.prisma.profile
-        .update({
-          where: { id: profileId },
+        .updateMany({
+          where: samePerson(profileId),
           data: { last_inbound_at: now },
         })
         .catch((err) =>

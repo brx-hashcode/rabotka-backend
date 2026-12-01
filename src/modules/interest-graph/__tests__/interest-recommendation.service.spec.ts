@@ -12,6 +12,8 @@ const mockQdrant = {
 const mockPrisma = {
   profile: {
     findUnique: jest.fn(),
+    // The worker's own other account (people): none by default.
+    findMany: jest.fn().mockResolvedValue([]),
   },
   jobOffer: {
     findMany: jest.fn().mockResolvedValue([]),
@@ -150,5 +152,56 @@ describe('InterestRecommendationService', () => {
 
     const results = await service.recommend('worker-1');
     expect(results).toHaveLength(0);
+  });
+
+  describe("the worker's own employer account (people)", () => {
+    beforeEach(() => {
+      mockPrisma.profile.findMany.mockResolvedValueOnce([{ id: 'own-emp' }]);
+    });
+
+    it('drops its offers from a cold-start feed', async () => {
+      mockClusters.getProfile.mockResolvedValueOnce(null);
+      mockPrisma.profile.findUnique.mockResolvedValueOnce({
+        description: 'Expert plumber',
+        category: { name: 'Plomberie' },
+        categories: [],
+      });
+      mockQdrant.searchHybridWithFilter.mockResolvedValueOnce([
+        { id: 'job-own', score: 0.9 },
+        { id: 'job-1', score: 0.8 },
+      ]);
+      mockPrisma.jobOffer.findMany.mockResolvedValueOnce([{ id: 'job-own' }]);
+
+      const results = await service.recommend('worker-1');
+
+      expect(mockPrisma.jobOffer.findMany.mock.calls[0][0].where).toEqual({
+        id: { in: ['job-own', 'job-1'] },
+        employer_id: { in: ['own-emp'] },
+      });
+      expect(results.map((r) => r.jobId)).toEqual(['job-1']);
+    });
+
+    it('drops its offers from a warm feed, before re-ranking', async () => {
+      mockClusters.getProfile.mockResolvedValueOnce(makeProfile(10));
+      // Explore finds nothing (earlier tests leave it rejecting, which would
+      // send it to the database instead).
+      mockQdrant.recommendDense.mockResolvedValue([]);
+      mockQdrant.recommendDense.mockResolvedValueOnce([
+        { id: 'job-own', score: 0.95 },
+        { id: 'job-hot', score: 0.9 },
+      ]);
+      mockPrisma.profile.findUnique.mockResolvedValueOnce({
+        description: 'plumber',
+        category: { name: 'Plomberie' },
+        categories: [],
+      });
+      mockQdrant.searchHybridWithFilter.mockResolvedValueOnce([]);
+      mockPrisma.jobOffer.findMany.mockResolvedValueOnce([{ id: 'job-own' }]);
+
+      const results = await service.recommend('worker-1', 5);
+
+      expect(results.map((r) => r.jobId)).not.toContain('job-own');
+      expect(results.map((r) => r.jobId)).toContain('job-hot');
+    });
   });
 });

@@ -1,3 +1,4 @@
+import { formatOfferMoney } from '../../../common/services/fx/offer-currency';
 import { APP_TIMEZONE } from '../utils/parse-date-time';
 
 export type OfferListItem = {
@@ -7,6 +8,8 @@ export type OfferListItem = {
   description: string;
   scheduled_at: Date;
   amount: number | null;
+  /** ISO currency of `amount` (the offer's own); XAF when absent. */
+  currency?: string;
   payment_flow: string | null;
   address: string;
   note: string | null;
@@ -22,6 +25,7 @@ export function formatPaymentFlow(flow: string | null): string {
     HOURLY: 'par heure',
     DAILY: 'par jour',
     MONTHLY: 'par mois',
+    YEARLY: 'par an',
     // Reads as "15 000 FCFA la tâche".
     TASK: 'la tâche',
   };
@@ -31,11 +35,12 @@ export function formatPaymentFlow(flow: string | null): string {
 export function formatAmount(
   amount: number | null,
   flow: string | null,
+  currency = 'XAF',
 ): string {
   if (amount == null || amount === 0) return 'A négocier';
   const flowLabel = formatPaymentFlow(flow);
   const flowSuffix = flowLabel ? ` ${flowLabel}` : '';
-  return `${amount.toLocaleString('fr-FR')} FCFA${flowSuffix}`;
+  return `${formatOfferMoney(amount, currency)}${flowSuffix}`;
 }
 
 function formatDate(d: Date | string): string {
@@ -68,6 +73,7 @@ export function jobOfferToOfferListItem(offer: {
   description: string;
   scheduled_at: Date;
   amount: number | null;
+  currency?: string;
   payment_flow: string | null;
   address: string;
   note: string | null;
@@ -83,6 +89,7 @@ export function jobOfferToOfferListItem(offer: {
     description: offer.description,
     scheduled_at: offer.scheduled_at,
     amount: offer.amount,
+    currency: offer.currency,
     payment_flow: offer.payment_flow,
     address: offer.address,
     note: offer.note,

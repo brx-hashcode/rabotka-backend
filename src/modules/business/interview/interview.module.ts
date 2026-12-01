@@ -1,3 +1,4 @@
+import { ProfileInterviewController } from './profile-interview.controller';
 import { Module } from '@nestjs/common';
 import { AuthModule } from '../../auth/auth.module';
 import { MailModule } from '../../mail/mail.module';
@@ -25,6 +26,7 @@ import { InterviewReportScheduler } from './interview-report.scheduler';
     InterviewController,
     PublicInterviewController,
     PublicCalendarController,
+    ProfileInterviewController,
   ],
   providers: [
     InterviewService,

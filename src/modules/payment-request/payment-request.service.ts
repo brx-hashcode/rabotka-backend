@@ -75,7 +75,7 @@ import { SubmitPaymentDto } from './dto/submit-payment.dto';
 import { CONTACTABLE_WORKER } from '../recommendation/contactable-worker';
 import { paymentFailureMessage } from '../../common/services/payment/payment-failure';
 import { ExchangeRateService } from '../../common/services/fx/exchange-rate.service';
-import { isCfa } from '../../common/services/fx/local-price';
+import { isCfa, toLocalAmount } from '../../common/services/fx/local-price';
 
 const PAYMENT_REQUEST_SELECT = {
   id: true,
@@ -229,22 +229,8 @@ export class PaymentRequestService {
     marginPercent: number;
     asOf: string | null;
   }> {
-    const country = (countryAlpha2 ?? '').trim().toUpperCase().slice(0, 2);
-    const alpha3 = toAlpha3(country);
-    const [operators, rules] = await Promise.all([
-      alpha3 ? this.payableOperators() : Promise.resolve([]),
-      this.systemConfig.getFxRules(),
-    ]);
-    const own = operators.filter((o) => o.country === alpha3);
-    const rank = (c: string) => {
-      const i = rules.preferredCurrencies.indexOf(c);
-      return i >= 0 ? i : rules.preferredCurrencies.length;
-    };
-    const network = [...own].sort(
-      (a, b) => rank(a.currency ?? 'XAF') - rank(b.currency ?? 'XAF'),
-    )[0];
-    const currency = network?.currency ?? 'XAF';
-    const rate = await this.fx.rate(currency);
+    const { country, network, currency, rate, rules } =
+      await this.payingNetwork(countryAlpha2);
     const base = {
       country,
       significantDigits: rules.significantDigits,
@@ -269,6 +255,69 @@ export class PaymentRequestService {
   }
 
   /** What `xaf` costs in each currency on offer, as the payment page shows it. */
+  /**
+   * The network a country's payers are charged on (the preferred currency's
+   * when it has several), with its currency's rate and the rounding rules.
+   */
+  private async payingNetwork(countryAlpha2: string) {
+    const country = (countryAlpha2 ?? '').trim().toUpperCase().slice(0, 2);
+    const alpha3 = toAlpha3(country);
+    const [operators, rules] = await Promise.all([
+      alpha3 ? this.payableOperators() : Promise.resolve([]),
+      this.systemConfig.getFxRules(),
+    ]);
+    const own = operators.filter((o) => o.country === alpha3);
+    const rank = (c: string) => {
+      const i = rules.preferredCurrencies.indexOf(c);
+      return i >= 0 ? i : rules.preferredCurrencies.length;
+    };
+    const network = [...own].sort(
+      (a, b) => rank(a.currency ?? 'XAF') - rank(b.currency ?? 'XAF'),
+    )[0];
+    const currency = network?.currency ?? 'XAF';
+    const rate = await this.fx.rate(currency);
+    return { country, network, currency, rate, rules };
+  }
+
+  /**
+   * XAF prices as a country's payers see them, converted and rounded by the
+   * very function checkout charges with. The apps show these and compute
+   * nothing themselves: what is shown is what the phone asks for.
+   */
+  async localPricesFor(
+    countryAlpha2: string,
+    xafs: number[],
+  ): Promise<{
+    country: string;
+    currency: string;
+    asOf: string | null;
+    prices: { xaf: number; amount: number }[];
+  }> {
+    const { country, network, currency, rate, rules } =
+      await this.payingNetwork(countryAlpha2);
+    if (!rate || isCfa(currency)) {
+      return {
+        country,
+        currency: rate ? currency : 'XAF',
+        asOf: null,
+        prices: xafs.map((xaf) => ({ xaf, amount: Math.round(xaf) })),
+      };
+    }
+    return {
+      country,
+      currency,
+      asOf: rate.asOf.toISOString(),
+      prices: xafs.map((xaf) => ({
+        xaf,
+        amount: toLocalAmount(xaf, currency, rate.perXaf, {
+          decimals: network?.decimals ?? 0,
+          significantDigits: rules.significantDigits,
+          marginPercent: rules.marginPercent,
+        }),
+      })),
+    };
+  }
+
   private async localPrices(
     xaf: number,
   ): Promise<{ currency: string; amount: number }[]> {

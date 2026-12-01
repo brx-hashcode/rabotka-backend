@@ -51,7 +51,11 @@ function makeDeps() {
   const prisma = {
     jobOffer: { findUnique: jest.fn().mockResolvedValue(offerRow()) },
     application: { findMany: jest.fn().mockResolvedValue([]) },
-    profile: { findUnique: jest.fn().mockResolvedValue(null) },
+    profile: {
+      findUnique: jest.fn().mockResolvedValue(null),
+      // The person's own other account (people): none by default.
+      findMany: jest.fn().mockResolvedValue([]),
+    },
     profileCategory: { findMany: jest.fn().mockResolvedValue([]) },
   };
   const sources = {
@@ -293,6 +297,20 @@ describe('recommendWorkersForJobOffer', () => {
 
       const [, opts] = deps.sources.workersFromCategories.mock.calls[0];
       expect([...opts.exclude]).toContain('already-applied');
+    });
+
+    it("excludes the employer's own worker account", async () => {
+      // The same person's worker profile (people).
+      deps.prisma.profile.findMany.mockResolvedValue([{ id: 'own-worker' }]);
+      withWorkers('w1');
+
+      await notify();
+
+      expect(deps.prisma.profile.findMany.mock.calls[0][0].where).toMatchObject(
+        { id: { not: EMPLOYER_ID } },
+      );
+      const [, opts] = deps.sources.workersFromCategories.mock.calls[0];
+      expect([...opts.exclude]).toContain('own-worker');
     });
 
     it('passes the KYC requirement down to the candidate query', async () => {

@@ -577,11 +577,13 @@ describe('WalletService', () => {
   });
 
   describe('grantWelcomeCredit()', () => {
+    let txMock: any;
     beforeEach(() => {
       (prisma.wallet as any).upsert = jest
         .fn()
         .mockResolvedValue({ id: 'w1', balance: 0 });
-      const txMock = {
+      txMock = {
+        person: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
         walletTransaction: { create: jest.fn().mockResolvedValue({}) },
         wallet: { update: jest.fn().mockResolvedValue({}) },
         profile: {
@@ -610,6 +612,38 @@ describe('WalletService', () => {
         'WORKER' as any,
       );
       expect(amount).toBe(500);
+    });
+
+    it('claims the welcome credit once per person', async () => {
+      (prisma.profile.findUnique as jest.Mock).mockResolvedValue({
+        whatsapp_activation_bonus_granted: false,
+      });
+      (service as any).systemConfig.getWelcomeCredits = jest
+        .fn()
+        .mockResolvedValue({ workerCreditFcfa: 500, employerCreditFcfa: 1000 });
+      await service.grantWelcomeCredit('profile-1', 'WORKER');
+      expect(txMock.person.updateMany).toHaveBeenCalledWith({
+        where: {
+          profiles: { some: { id: 'profile-1' } },
+          welcome_credit_granted_at: null,
+        },
+        data: { welcome_credit_granted_at: expect.any(Date) },
+      });
+    });
+
+    it('gives nothing when the person already had the credit on another account', async () => {
+      (prisma.profile.findUnique as jest.Mock).mockResolvedValue({
+        whatsapp_activation_bonus_granted: false,
+        is_business: false,
+      });
+      (service as any).systemConfig.getWelcomeCredits = jest
+        .fn()
+        .mockResolvedValue({ workerCreditFcfa: 500, employerCreditFcfa: 1000 });
+      txMock.person.updateMany.mockResolvedValue({ count: 0 });
+      const amount = await service.grantWelcomeCredit('employer-2', 'EMPLOYER');
+      expect(amount).toBe(0);
+      expect(txMock.walletTransaction.create).not.toHaveBeenCalled();
+      expect(txMock.wallet.update).not.toHaveBeenCalled();
     });
 
     it('returns 0 if bonus already granted', async () => {

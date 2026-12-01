@@ -1,6 +1,7 @@
 import type { WHATSAPP_TEMPLATES } from '../../../common/constants/whatsapp-templates';
 
-export type ProviderName = 'twilio' | 'cloud';
+// 'sim': the develop-only simulator (see whatsappSimulatorEnabled).
+export type ProviderName = 'twilio' | 'cloud' | 'sim';
 
 /**
  * Canonical internal phone format: E.164 with the leading `+`, e.g.

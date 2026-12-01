@@ -50,9 +50,10 @@ export class AdminUpdateJobOfferDto extends LocationDto {
 
   @ApiPropertyOptional()
   @IsOptional()
-  @IsNumber()
-  @Min(1000)
-  @Max(1000000)
+  // In the offer's own currency; its bounds are checked in the service.
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0.01)
+  @Max(99_999_999)
   amount?: number | null;
 
   @ApiPropertyOptional({ enum: PaymentFlow })

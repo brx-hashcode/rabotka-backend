@@ -858,6 +858,31 @@ describe('BotNotificationService', () => {
       );
     });
 
+    it('shows a USD offer in dollars', async () => {
+      deps.prisma.profile.findUnique.mockResolvedValue({
+        phone: '+243001',
+        first_name: 'Alice',
+        status: 'ACTIVE',
+        profile_type: 'WORKER',
+      });
+      (deps.prisma as any).jobOffer = {
+        findUnique: jest.fn().mockResolvedValue({
+          title: 'Plombier',
+          amount: 50,
+          currency: 'USD',
+          payment_flow: 'DAILY',
+          address: 'Gombe',
+          scheduled_at: new Date('2026-06-01T10:00:00Z'),
+        }),
+      };
+      await service.sendRecommendedJobNotification('worker-1', 'jo-1');
+      const sent = JSON.stringify(
+        deps.whatsApp.sendTemplateMessage.mock.calls[0],
+      ).replace(/[\u00a0\u202f]/g, ' ');
+      expect(sent).toContain('50 $ par jour');
+      expect(sent).not.toContain('FCFA');
+    });
+
     it('still sends when the worker is mid-flow', async () => {
       // Regression: this used to `return` when the flow state could not be
       // written, so a worker who happened to be mid-conversation silently

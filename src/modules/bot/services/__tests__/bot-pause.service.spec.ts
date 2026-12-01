@@ -1,3 +1,4 @@
+import { samePerson } from '../../../person/person';
 import { BotPauseService, BOT_PAUSE_WINDOW_MS } from '../bot-pause.service';
 
 const PROFILE = 'p-1';
@@ -73,16 +74,16 @@ describe('BotPauseService', () => {
       expect(until.getTime()).toBeGreaterThanOrEqual(
         before + BOT_PAUSE_WINDOW_MS,
       );
-      expect(prisma.profile.update).toHaveBeenCalledWith({
-        where: { id: PROFILE },
+      expect(prisma.profile.updateMany).toHaveBeenCalledWith({
+        where: samePerson(PROFILE),
         data: { bot_paused_until: until },
       });
     });
 
     it('clears the deadline outright', async () => {
       await service.resume(PROFILE);
-      expect(prisma.profile.update).toHaveBeenCalledWith({
-        where: { id: PROFILE },
+      expect(prisma.profile.updateMany).toHaveBeenCalledWith({
+        where: samePerson(PROFILE),
         data: { bot_paused_until: null },
       });
     });
@@ -97,7 +98,7 @@ describe('BotPauseService', () => {
     it('only extends a pause that is already running', async () => {
       await service.refresh(PROFILE);
       const [[call]] = prisma.profile.updateMany.mock.calls;
-      expect(call.where.id).toBe(PROFILE);
+      expect(call.where.person).toEqual(samePerson(PROFILE).person);
       expect(call.where.bot_paused_until.gt).toBeInstanceOf(Date);
     });
 

@@ -1,5 +1,6 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { BotOrchestratorService } from '../bot-orchestrator.service';
+import { samePerson } from '../../../person/person';
 import { PrismaService } from '../../../../common/services/prisma/prisma.service';
 import { BotStateService } from '../bot-state.service';
 import { BotRouterService } from '../../router/bot-router.service';
@@ -1604,6 +1605,28 @@ describe('BotOrchestratorService', () => {
       ]);
     });
 
+    it.each([
+      ['marketing_opt_out', true],
+      ['marketing_opt_in', false],
+    ])(
+      "« %s » is the number's: it writes every account of the person",
+      async (commandId, optOut) => {
+        deps.router.route.mockReturnValue({ type: 'command', commandId });
+        (deps.prisma.profile as any).updateMany = jest
+          .fn()
+          .mockResolvedValue({ count: 2 });
+
+        await service.handle(PROFILE_ID, PHONE, 'stop');
+
+        expect((deps.prisma.profile as any).updateMany).toHaveBeenCalledWith({
+          where: samePerson(PROFILE_ID),
+          data: {
+            marketing_opt_out_at: optOut ? expect.any(Date) : null,
+          },
+        });
+      },
+    );
+
     it('returns the welcome card when state exists but no route matches', async () => {
       const flowState = {
         flowId: 'some_old_flow',
@@ -1616,6 +1639,136 @@ describe('BotOrchestratorService', () => {
       const result = await service.handle(PROFILE_ID, PHONE, 'unknown input');
       // No route matched: the welcome card is the only answer left.
       expect(result).toEqual([welcomePlatformMessage()]);
+    });
+  });
+
+  describe('handle() — « Changer de compte » (worker ⇄ employer on one number)', () => {
+    const employer = {
+      id: 'employer-1',
+      profile_type: 'EMPLOYER',
+      status: 'ACTIVE',
+      is_business: false,
+    };
+    const self = {
+      id: PROFILE_ID,
+      profile_type: mockActiveProfile.profile_type,
+      status: 'ACTIVE',
+      is_business: false,
+    };
+
+    beforeEach(() => {
+      (deps.prisma as Record<string, unknown>).person = {
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      };
+    });
+    const person = () =>
+      (deps.prisma as unknown as { person: { updateMany: jest.Mock } }).person;
+
+    it.each([
+      'Changer de compte',
+      'changer compte !',
+      'AUTRE COMPTE',
+      '*changer de profil*',
+    ])(
+      'switches the bot to the other account on « %s », without the assistant',
+      async (input) => {
+        deps.prisma.profile.findUnique.mockResolvedValue(mockActiveProfile);
+        deps.prisma.profile.findMany.mockResolvedValue([self, employer]);
+        deps.vova.handle.mockClear();
+
+        const result = await service.handle(PROFILE_ID, PHONE, input);
+
+        expect(deps.vova.handle).not.toHaveBeenCalled();
+        expect(person().updateMany).toHaveBeenCalledWith(
+          expect.objectContaining({
+            data: { active_profile_id: 'employer-1' },
+          }),
+        );
+        expect(result[0]).toContain('compte *Employeur*');
+        // Then that account's card, saying how to come back.
+        expect(result[1]).toContain('Changer de compte');
+      },
+    );
+
+    it('works from a suspended account too: the other one may be fine', async () => {
+      deps.prisma.profile.findUnique.mockResolvedValue({
+        ...mockActiveProfile,
+        status: 'SUSPENDED',
+      });
+      deps.prisma.profile.findMany.mockResolvedValue([self, employer]);
+
+      const result = await service.handle(
+        PROFILE_ID,
+        PHONE,
+        'changer de compte',
+      );
+
+      expect(person().updateMany).toHaveBeenCalled();
+      expect(result[0]).toContain('compte *Employeur*');
+    });
+
+    it('with a single account, says so and opens the profile to add one', async () => {
+      deps.prisma.profile.findUnique.mockResolvedValue(mockActiveProfile);
+      deps.prisma.profile.findMany.mockResolvedValue([self]);
+
+      const result = await service.handle(
+        PROFILE_ID,
+        PHONE,
+        'changer de compte',
+      );
+
+      expect(person().updateMany).not.toHaveBeenCalled();
+      expect(result[0]).toContain('qu’un compte');
+      expect(result[1]).toContain('Mon profil');
+    });
+
+    it('a business account is told it stays alone', async () => {
+      deps.prisma.profile.findUnique.mockResolvedValue(mockActiveProfile);
+      deps.prisma.profile.findMany.mockResolvedValue([
+        { ...self, is_business: true },
+      ]);
+
+      const result = await service.handle(
+        PROFILE_ID,
+        PHONE,
+        'changer de compte',
+      );
+
+      expect(result).toEqual([expect.stringContaining('entreprise')]);
+      expect(person().updateMany).not.toHaveBeenCalled();
+    });
+
+    it('does not switch to an account the team closed', async () => {
+      deps.prisma.profile.findUnique.mockResolvedValue(mockActiveProfile);
+      deps.prisma.profile.findMany.mockResolvedValue([
+        self,
+        { ...employer, status: 'BANNED' },
+      ]);
+
+      const result = await service.handle(
+        PROFILE_ID,
+        PHONE,
+        'changer de compte',
+      );
+
+      expect(person().updateMany).not.toHaveBeenCalled();
+      expect(result[0]).toContain('n’est pas disponible');
+    });
+
+    it('the menu card names the account in use only for a person with two', async () => {
+      deps.prisma.profile.findUnique.mockResolvedValue(mockActiveProfile);
+      deps.router.route.mockResolvedValue({
+        type: 'command',
+        commandId: 'menu',
+      });
+
+      deps.prisma.profile.findMany.mockResolvedValue([{ id: 'employer-1' }]);
+      const two = await service.handle(PROFILE_ID, PHONE, 'menu');
+      expect(two[0]).toContain('répondez *Changer de compte*');
+
+      deps.prisma.profile.findMany.mockResolvedValue([]);
+      const one = await service.handle(PROFILE_ID, PHONE, 'menu');
+      expect(one[0]).not.toContain('Changer de compte');
     });
   });
 });

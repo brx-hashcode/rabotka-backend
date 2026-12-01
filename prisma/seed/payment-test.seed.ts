@@ -7,6 +7,7 @@ import {
   MessageDirection,
   BotPlatform,
 } from '@prisma/client';
+import { createSeedProfile } from './seed-person';
 
 const SEED_EMAIL_PENDING = 'test+payment-pending@rabotka.test';
 const SEED_EMAIL_SUBMITTED = 'test+payment-submitted@rabotka.test';
@@ -25,7 +26,7 @@ export async function seedPaymentTestProfiles(
   }
 
   // ── 1. Profile with PENDING_PAYMENT status + pending payment request ────────
-  const profilePending = await prisma.profile.create({
+  const profilePending = await createSeedProfile(prisma, {
     data: {
       first_name: 'Alice',
       last_name: 'EnAttente',
@@ -73,7 +74,7 @@ export async function seedPaymentTestProfiles(
     `[Payment test seed] Created PENDING_PAYMENT profile: ${profilePending.first_name} ${profilePending.last_name} (payment request: ${paymentRequestPending.id})`,
   );
 
-  const profileSubmitted = await prisma.profile.create({
+  const profileSubmitted = await createSeedProfile(prisma, {
     data: {
       first_name: 'Bruno',
       last_name: 'Soumis',
@@ -135,7 +136,7 @@ export async function seedPaymentTestProfiles(
   );
 
   // ── 3. Profile with ACTIVE status + APPROVED payment history ─────────────────
-  const profileApproved = await prisma.profile.create({
+  const profileApproved = await createSeedProfile(prisma, {
     data: {
       first_name: 'Carole',
       last_name: 'Approuvée',
@@ -219,7 +220,7 @@ export async function seedPaymentTestProfiles(
   );
 
   // ── 4. Profile SUSPENDED + messages ─────────────────────────────────────────
-  const profileSuspended = await prisma.profile.create({
+  const profileSuspended = await createSeedProfile(prisma, {
     data: {
       first_name: 'David',
       last_name: 'Suspendu',

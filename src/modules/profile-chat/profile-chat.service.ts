@@ -309,14 +309,23 @@ export class ProfileChatService {
     const [actor, counterpart] = await Promise.all([
       this.prisma.profile.findFirst({
         where: { id: actorId, deleted_at: null },
-        select: { id: true, profile_type: true },
+        select: { id: true, profile_type: true, person_id: true },
       }),
       this.prisma.profile.findFirst({
         where: { id: counterpartId, deleted_at: null },
-        select: { id: true, profile_type: true, status: true },
+        select: { id: true, profile_type: true, status: true, person_id: true },
       }),
     ]);
     if (!actor) throw new NotFoundException('Profil introuvable');
+    // Their own other account (one number, a worker and an employer).
+    if (
+      counterpart?.person_id &&
+      counterpart.person_id === actor.person_id
+    ) {
+      throw new BadRequestException(
+        'Vous ne pouvez pas vous écrire à vous-même',
+      );
+    }
     if (!counterpart || counterpart.status !== AccountStatus.ACTIVE) {
       // Same answer for "does not exist" and "not active": otherwise this
       // endpoint tells anybody who asks whether a given profile is suspended.

@@ -1,5 +1,6 @@
 import type { PrismaClient } from '@prisma/client';
 import { AccountStatus, ProfileType } from '@prisma/client';
+import { seedPerson } from './seed-person';
 
 // Seeds worker portfolios (realizations with image galleries) using real,
 // contextual Unsplash photos of informal/manual trades, so the admin portfolio
@@ -134,6 +135,7 @@ export async function seedPortfolio(prisma: PrismaClient): Promise<void> {
       where: { email: worker.email },
       update: {},
       create: {
+        person_id: await seedPerson(prisma, worker.phone),
         first_name: worker.firstName,
         last_name: worker.lastName,
         phone: worker.phone,

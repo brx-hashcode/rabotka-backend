@@ -470,6 +470,28 @@ describe('ApplicationService', () => {
       });
     });
 
+    it("refuses a new application once a CDI's deadline has passed", async () => {
+      (prisma.jobOffer.findUnique as jest.Mock).mockResolvedValue({
+        ...mockJobOffer,
+        employment_type: 'CDI',
+        scheduled_at: new Date(Date.now() - 60_000),
+      });
+      await expect(service.create(JOB_OFFER_ID, WORKER_ID)).rejects.toThrow(
+        'date limite de candidature',
+      );
+    });
+
+    it('accepts one before the deadline', async () => {
+      (prisma.jobOffer.findUnique as jest.Mock).mockResolvedValue({
+        ...mockJobOffer,
+        employment_type: 'CDI',
+        scheduled_at: new Date(Date.now() + 86_400_000),
+      });
+      await expect(
+        service.create(JOB_OFFER_ID, WORKER_ID),
+      ).resolves.toBeDefined();
+    });
+
     it('notifies the employer exactly once, whatever the channel', async () => {
       // This used to fire only from the WhatsApp apply flow, so a worker
       // applying on the web produced no notification at all. It lives here now,
@@ -580,6 +602,21 @@ describe('ApplicationService', () => {
       );
       await expect(service.create(JOB_OFFER_ID, WORKER_ID)).rejects.toThrow(
         BadRequestException,
+      );
+    });
+
+    it("refuses an offer from the worker's own employer account", async () => {
+      // One number, a worker and an employer account: the same person.
+      (prisma.jobOffer.findUnique as jest.Mock).mockResolvedValue({
+        ...mockJobOffer,
+        employer: { ...mockJobOffer.employer, person_id: 'person-1' },
+      });
+      (prisma.profile.findUnique as jest.Mock).mockResolvedValue({
+        ...mockWorker,
+        person_id: 'person-1',
+      });
+      await expect(service.create(JOB_OFFER_ID, WORKER_ID)).rejects.toThrow(
+        'propre offre',
       );
     });
 
@@ -727,6 +764,48 @@ describe('ApplicationService', () => {
         } as any,
         worker: mockApplication.worker as any,
       } as any);
+    });
+
+    describe("a business's CDI deadline is not a start", () => {
+      const withOffer = (over: Record<string, unknown>) =>
+        (prisma.application.findUnique as jest.Mock).mockResolvedValue({
+          ...acceptedApplication,
+          job_offer: {
+            ...(acceptedApplication as any).job_offer,
+            employment_type: 'CDI',
+            ...over,
+          },
+        });
+
+      it('lets the hire cancel after the deadline, with no penalty', async () => {
+        withOffer({
+          scheduled_at: new Date(Date.now() - 3_600_000),
+          employer: { is_business: true },
+        });
+        await expect(
+          service.cancel(APPLICATION_ID, WORKER_ID),
+        ).resolves.toBeDefined();
+        expect(prisma.penalty.create).not.toHaveBeenCalled();
+      });
+
+      it('charges no late-cancellation penalty before it either', async () => {
+        withOffer({
+          scheduled_at: new Date(Date.now() + 3_600_000),
+          employer: { is_business: true },
+        });
+        await service.cancel(APPLICATION_ID, WORKER_ID);
+        expect(prisma.penalty.create).not.toHaveBeenCalled();
+      });
+
+      it("keeps today's rule for an individual employer's dated offer", async () => {
+        withOffer({
+          scheduled_at: new Date(Date.now() - 3_600_000),
+          employer: { is_business: false },
+        });
+        await expect(service.cancel(APPLICATION_ID, WORKER_ID)).rejects.toThrow(
+          'déjà débuté',
+        );
+      });
     });
 
     it('records that the WORKER cancelled — the only value that bars re-applying', async () => {

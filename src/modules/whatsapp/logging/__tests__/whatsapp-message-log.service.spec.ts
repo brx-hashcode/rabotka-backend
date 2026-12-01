@@ -24,8 +24,27 @@ function makePrisma(
       update: jest.fn().mockResolvedValue({}),
       findUnique: jest.fn().mockResolvedValue(row),
     },
+    // The number's person (people.phone) and its profile; the profile
+    // fallback (a number stored in another spelling) finds nothing.
+    person: {
+      findUnique: jest.fn().mockResolvedValue(
+        profile
+          ? {
+              active_profile_id: profile.id,
+              profiles: [
+                {
+                  id: profile.id,
+                  deleted_at: null,
+                  last_login_at: null,
+                  created_at: new Date(0),
+                },
+              ],
+            }
+          : null,
+      ),
+    },
     profile: {
-      findFirst: jest.fn().mockResolvedValue(profile),
+      findMany: jest.fn().mockResolvedValue([]),
     },
     whatsappContact: {
       upsert: jest.fn().mockResolvedValue({}),
@@ -113,8 +132,8 @@ describe('WhatsappMessageLogService', () => {
       expect(data.profile_id).toBe('profile-9');
     });
 
-    it('matches both shapes the phone column is stored in', async () => {
-      const prisma = makePrisma(null, { id: 'profile-9' });
+    it('looks the number up by its canonical form, then in its stored spellings', async () => {
+      const prisma = makePrisma();
       const service = makeService(prisma);
 
       await service.begin('whatsapp:+242 06 99 17 686', {
@@ -122,9 +141,13 @@ describe('WhatsappMessageLogService', () => {
         bodyPreview: 'bonjour',
       });
 
-      expect(prisma.profile.findFirst).toHaveBeenCalledWith(
+      expect(prisma.person.findUnique).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { phone: '+242069917686' } }),
+      );
+      // No person under it: the profiles still holding the number.
+      expect(prisma.profile.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
-          where: { phone: { in: ['+242069917686', '242069917686'] } },
+          where: { phone: { in: [expect.any(String), '+242069917686'] } },
         }),
       );
     });
@@ -143,12 +166,12 @@ describe('WhatsappMessageLogService', () => {
         profile_id: string | null;
       };
       expect(data.profile_id).toBe('profile-1');
-      expect(prisma.profile.findFirst).not.toHaveBeenCalled();
+      expect(prisma.person.findUnique).not.toHaveBeenCalled();
     });
 
     it('still opens the row when the phone lookup fails', async () => {
       const prisma = makePrisma();
-      prisma.profile.findFirst.mockRejectedValue(new Error('db down'));
+      prisma.person.findUnique.mockRejectedValue(new Error('db down'));
       const service = makeService(prisma);
 
       const id = await service.begin('+242069917686', {
@@ -177,6 +200,59 @@ describe('WhatsappMessageLogService', () => {
         template_category: string;
       };
       expect(data.template_category).toBe('AUTHENTICATION');
+    });
+
+    it('masks a sign-in code: the log must not hold a usable password', async () => {
+      const prisma = makePrisma();
+      const service = makeService(prisma);
+
+      await service.begin('+242069917686', {
+        kind: 'template',
+        templateKey: 'otp',
+        bodyPreview: '[TPL:otp]',
+        variables: { '1': '482913' },
+      });
+
+      const data = prisma.whatsappMessage.create.mock.calls[0][0].data as {
+        variables: Record<string, string>;
+      };
+      expect(data.variables).toEqual({ '1': '••••••' });
+      expect(JSON.stringify(data)).not.toContain('482913');
+    });
+
+    it('masks the code when it is logged as a bare string (the sign-in path)', async () => {
+      const prisma = makePrisma();
+      const service = makeService(prisma);
+
+      await service.begin('+242069917686', {
+        kind: 'template',
+        templateKey: 'otp',
+        bodyPreview: '[TPL:otp]',
+        variables: '126878' as never,
+      });
+
+      const data = prisma.whatsappMessage.create.mock.calls[0][0].data as {
+        variables: unknown;
+      };
+      expect(data.variables).toBe('••••••');
+      expect(JSON.stringify(data)).not.toContain('126878');
+    });
+
+    it('keeps the values of every other template', async () => {
+      const prisma = makePrisma();
+      const service = makeService(prisma);
+
+      await service.begin('+242069917686', {
+        kind: 'template',
+        templateKey: 'kyc',
+        bodyPreview: '[TPL:kyc]',
+        variables: { '1': 'Fariol' },
+      });
+
+      const data = prisma.whatsappMessage.create.mock.calls[0][0].data as {
+        variables: Record<string, string>;
+      };
+      expect(data.variables).toEqual({ '1': 'Fariol' });
     });
 
     it('returns null instead of throwing when the insert fails', async () => {

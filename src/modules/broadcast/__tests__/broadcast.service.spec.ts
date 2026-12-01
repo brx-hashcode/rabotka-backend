@@ -147,12 +147,14 @@ describe('BroadcastService', () => {
               ? [
                   {
                     id: 'p1',
+                    person_id: 'person-1',
                     email: 'a@b.com',
                     whatsapp_connected: true,
                     is_business: false,
                   },
                   {
                     id: 'p2',
+                    person_id: 'person-2',
                     email: 'a@b.com',
                     whatsapp_connected: true,
                     is_business: false,
@@ -172,6 +174,53 @@ describe('BroadcastService', () => {
       expect(data).toHaveLength(4);
       expect(result.recipientCount).toBe(4);
       expect(deps.queue.addJob).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps one WhatsApp row per person but an in-app row per account', async () => {
+      deps.prisma.broadcast.findUnique.mockResolvedValue(draft());
+      deps.prisma.profile.count.mockResolvedValue(2);
+      let snapshotPage = 0;
+      deps.prisma.profile.findMany.mockImplementation(
+        ({ take }: { take: number }) => {
+          if (take === 5) return Promise.resolve([]);
+          snapshotPage += 1;
+          // A worker and an employer account on one number.
+          return Promise.resolve(
+            snapshotPage === 1
+              ? [
+                  {
+                    id: 'p1',
+                    person_id: 'person-1',
+                    email: null,
+                    whatsapp_connected: true,
+                    is_business: false,
+                  },
+                  {
+                    id: 'p2',
+                    person_id: 'person-1',
+                    email: null,
+                    whatsapp_connected: true,
+                    is_business: false,
+                  },
+                ]
+              : [],
+          );
+        },
+      );
+      deps.prisma.broadcastRecipient.createMany.mockResolvedValue({ count: 3 });
+
+      await service.send(BROADCAST_ID);
+
+      const [{ data }] = deps.prisma.broadcastRecipient.createMany.mock
+        .calls[0] as [{ data: { profile_id: string; channel: string }[] }];
+      expect(
+        data.filter((r) => r.channel === DeliveryChannel.WHATSAPP),
+      ).toEqual([expect.objectContaining({ profile_id: 'p1' })]);
+      expect(
+        data
+          .filter((r) => r.channel === DeliveryChannel.IN_APP)
+          .map((r) => r.profile_id),
+      ).toEqual(['p1', 'p2']);
     });
 
     it('writes no row on a channel the profile cannot be reached on', async () => {

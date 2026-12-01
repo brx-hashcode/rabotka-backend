@@ -6,6 +6,7 @@ import { PrismaService } from '../../../common/services/prisma/prisma.service';
 import {
   AccountStatus,
   BillingStatus,
+  ProfileType,
   VerificationStatus,
 } from '@prisma/client';
 import { translateJobOfferStatus } from '../utils/status.utils';
@@ -18,6 +19,7 @@ import { isAcknowledgement } from '../../rag/agent/offer';
 import { BotInboxService } from './bot-inbox.service';
 import { BotDraftService } from './bot-draft.service';
 import {
+  screenCardMessage,
   welcomePlatformMessage,
   welcomeUnregisteredMessage,
 } from '../messages/welcome.messages';
@@ -40,7 +42,15 @@ import {
   CMD_NAVIGATION,
   CMD_PAY,
   CMD_SUPPORT,
+  isSwitchAccountCommand,
 } from '../bot.constants';
+import {
+  accountSwitchLine,
+  businessHasOneAccountMessage,
+  noOtherAccountMessage,
+  otherAccountUnavailableMessage,
+  switchedAccountMessage,
+} from '../messages/account-switch.messages';
 import { stripChatFormattingChars } from '../utils/chat-input';
 import {
   runAcceptRefuseCandidateFlow,
@@ -63,6 +73,12 @@ import { RecommendationEngineService } from '../../recommendation-engine/recomme
 import { InvoiceService } from '../../invoice/invoice.service';
 import { PortfolioService } from '../../portfolio/portfolio.service';
 import { ConfigService } from '@nestjs/config';
+import {
+  profileIdForPhone,
+  samePerson,
+  setActiveProfile,
+  siblingProfileIds,
+} from '../../person/person';
 
 const INACTIVE_MESSAGE = `Votre compte est créé mais pas encore activé. Cliquez sur le lien de confirmation que nous vous avons envoyé par WhatsApp pour l'activer.`;
 
@@ -223,6 +239,13 @@ export class BotOrchestratorService {
       return [await this.supportCardMessage()];
     }
 
+    // « Changer de compte »: the person's other account on this number. Ahead
+    // of every wall below, like `/support`: the account the bot speaks for may
+    // be the one that is held up, and the other one fine.
+    if (isSwitchAccountCommand(stripChatFormattingChars(text))) {
+      return this.switchToOtherAccount(profile);
+    }
+
     // A suspended account is not a closed one: the suspension copy itself says
     // « vous pouvez toujours consulter votre compte », and `MINTABLE_STATUSES`
     // mints a login code for SUSPENDED — so these people have somewhere to go
@@ -364,7 +387,7 @@ export class BotOrchestratorService {
             err,
           ),
         );
-      return [welcomePlatformMessage()];
+      return [await this.menuCard(profile)];
     }
 
     // PENDING_ACTIVATION + any other input → point at the app
@@ -657,7 +680,7 @@ export class BotOrchestratorService {
           : vovaReply.messages;
       }
 
-      return [welcomePlatformMessage()];
+      return [await this.menuCard(profile)];
     } catch (err) {
       this.logger.warn('Bot handling error', err);
       return [ERROR_MESSAGE];
@@ -823,7 +846,7 @@ export class BotOrchestratorService {
    */
   private async handleCommandRoute(
     route: { type: 'command'; commandId: string },
-    _profile: NonNullable<Awaited<ReturnType<typeof this.loadProfile>>>,
+    profile: NonNullable<Awaited<ReturnType<typeof this.loadProfile>>>,
     profileId: string,
     botProfile: BotProfile,
   ): Promise<string[]> {
@@ -839,7 +862,62 @@ export class BotOrchestratorService {
       return this.setMarketingOptOut(profileId, false);
     }
 
-    return [welcomePlatformMessage()];
+    return [await this.menuCard(profile)];
+  }
+
+  /**
+   * The brand card — and, for a person with a worker and an employer account
+   * on this number, the line saying which one the bot speaks for and how to
+   * change it.
+   */
+  private async menuCard(profile: {
+    id: string;
+    profile_type: ProfileType;
+  }): Promise<string> {
+    const linked = await siblingProfileIds(this.prisma, profile.id);
+    return welcomePlatformMessage(
+      undefined,
+      linked.length > 0 ? accountSwitchLine(profile.profile_type) : undefined,
+    );
+  }
+
+  /**
+   * « Changer de compte »: the bot speaks for the person's other account from
+   * now on (the one it acts as is `people.active_profile_id`, also set when
+   * the app switches). Each account keeps its own conversation state, so a
+   * flow left open on one is still there on the way back.
+   */
+  private async switchToOtherAccount(profile: {
+    id: string;
+    profile_type: ProfileType;
+  }): Promise<string[]> {
+    const accounts = await this.prisma.profile.findMany({
+      where: { ...samePerson(profile.id), deleted_at: null },
+      select: { id: true, profile_type: true, status: true, is_business: true },
+    });
+    const other = accounts.find((a) => a.id !== profile.id);
+    if (!other) {
+      const self = accounts.find((a) => a.id === profile.id);
+      if (self?.is_business) return [businessHasOneAccountMessage()];
+      // Where to add it: the app's profile.
+      return [
+        noOtherAccountMessage(profile.profile_type),
+        screenCardMessage('profile'),
+      ];
+    }
+    const usable: AccountStatus[] = [
+      AccountStatus.ACTIVE,
+      AccountStatus.SUSPENDED,
+      AccountStatus.PENDING_ACTIVATION,
+    ];
+    if (!usable.includes(other.status)) {
+      return [otherAccountUnavailableMessage(other.profile_type)];
+    }
+    await setActiveProfile(this.prisma, other.id);
+    return [
+      switchedAccountMessage(other.profile_type),
+      welcomePlatformMessage(undefined, accountSwitchLine(other.profile_type)),
+    ];
   }
 
   /**
@@ -854,8 +932,10 @@ export class BotOrchestratorService {
     profileId: string,
     optOut: boolean,
   ): Promise<string[]> {
-    await this.prisma.profile.update({
-      where: { id: profileId },
+    // The number's, not one account's: a person with a worker and an
+    // employer account stops announcements on WhatsApp for both.
+    await this.prisma.profile.updateMany({
+      where: samePerson(profileId),
       data: { marketing_opt_out_at: optOut ? new Date() : null },
     });
 
@@ -912,7 +992,7 @@ export class BotOrchestratorService {
     return legacy.map((r) => r.jobId);
   }
 
-  private loadProfileWhere(where: { id: string } | { phone: string }) {
+  private loadProfileWhere(where: { id: string }) {
     return this.prisma.profile.findUnique({
       where,
       select: {
@@ -1009,8 +1089,11 @@ export class BotOrchestratorService {
   // Public so the inbound path can fetch the profile by phone once (for its
   // unregistered-number check) and hand it straight to handle(), instead of
   // this service re-fetching the same row by id on every message.
-  loadProfileByPhone(phone: string) {
-    return this.loadProfileWhere({ phone });
+  async loadProfileByPhone(phone: string) {
+    // The number's person, then the profile the bot acts as: the one last
+    // switched to, else the primary one.
+    const id = await profileIdForPhone(this.prisma, phone, 'active');
+    return id ? this.loadProfileWhere({ id }) : null;
   }
 }
 

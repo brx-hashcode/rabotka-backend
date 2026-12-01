@@ -11,12 +11,17 @@ function makeDelegate() {
 }
 
 function makePrisma() {
-  const delegates: Record<string, ReturnType<typeof makeDelegate>> = {};
+  const delegates: Record<string, any> = {};
   for (const cfg of Object.values(ARCHIVE_REGISTRY)) {
     delegates[cfg.model] ??= makeDelegate();
   }
+  // The people owning the purged profiles' numbers (profiles.person_id).
+  delegates.profile.findMany = jest.fn().mockResolvedValue([]);
+  const person = { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) };
+  delegates.person = person;
   return {
     ...delegates,
+    person,
     // Interactive transaction: hand the same delegates back as `tx`, so the
     // test observes exactly what the transactional path does.
     $transaction: jest.fn((fn: (tx: unknown) => unknown) => fn(delegates)),
@@ -79,6 +84,28 @@ describe('ArchiveService', () => {
       });
       expect(res.count).toBe(1);
       expect(cache.invalidate).toHaveBeenCalledWith('profiles');
+    });
+
+    it('deletes the people left without a profile, and only those', async () => {
+      profile().findMany.mockResolvedValue([
+        { person_id: 'person-1' },
+        { person_id: 'person-1' },
+        { person_id: 'person-2' },
+      ]);
+      profile().deleteMany.mockResolvedValue({ count: 3 });
+
+      await service.purge('profiles', ['p1', 'p2', 'p3']);
+
+      expect(profile().findMany).toHaveBeenCalledWith({
+        where: { id: { in: ['p1', 'p2', 'p3'] }, deleted_at: { not: null } },
+        select: { person_id: true },
+      });
+      expect(prisma.person.deleteMany).toHaveBeenCalledWith({
+        where: {
+          id: { in: ['person-1', 'person-2'] },
+          profiles: { none: {} },
+        },
+      });
     });
 
     it('does not bust the cache when nothing was purged', async () => {

@@ -219,7 +219,7 @@ export class ReferralService {
         deleted_at: null,
         status: { notIn: [AccountStatus.BANNED] },
       },
-      select: { id: true },
+      select: { id: true, person_id: true },
     });
     if (!referrer) {
       this.logger.log(`Referral code ${code} did not resolve — ignoring`);
@@ -228,6 +228,17 @@ export class ReferralService {
 
     if (referrer.id === input.refereeId) {
       this.logger.warn(`Self-referral attempt by profile=${input.refereeId}`);
+      return null;
+    }
+    // The person's own other account (one number, a worker and an employer
+    // profile) is not a filleul.
+    const ownAccount = await this.prisma.profile.count({
+      where: { id: input.refereeId, person_id: referrer.person_id },
+    });
+    if (ownAccount > 0) {
+      this.logger.warn(
+        `Referral between one person's own accounts: ${referrer.id} -> ${input.refereeId}`,
+      );
       return null;
     }
 

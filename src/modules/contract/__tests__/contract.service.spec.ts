@@ -154,6 +154,29 @@ describe('ContractService', () => {
       expect(result.filename).toMatch(/\.pdf$/);
     });
 
+    it("says the pay's currency by its code: FCFA, or USD for a dollar offer", async () => {
+      await service.download('contract-1', 'worker-1');
+      const fcfa = (documentService.fillDocumentTemplateAsPdf as jest.Mock).mock
+        .calls[0][1];
+      expect(fcfa.CURRENCY).toBe('FCFA');
+      expect(fcfa.AMOUNT_WITH_CURRENCY.replace(/\s/g, ' ')).toBe('50 000 FCFA');
+
+      prisma.contract.findUnique.mockResolvedValue({
+        ...baseContractWithRelations,
+        id: 'contract-usd',
+        application: {
+          ...baseApplication,
+          job_offer: { ...baseJobOffer, amount: 50, currency: 'USD' },
+        },
+      });
+      await service.download('contract-usd', 'worker-1');
+      const usd = (
+        documentService.fillDocumentTemplateAsPdf as jest.Mock
+      ).mock.calls.at(-1)[1];
+      expect(usd.CURRENCY).toBe('USD');
+      expect(usd.AMOUNT_WITH_CURRENCY).toBe('50 USD');
+    });
+
     it('returns PDF buffer for employer', async () => {
       const result = await service.download('contract-1', 'employer-1');
       expect(result.buffer).toBeInstanceOf(Buffer);

@@ -23,7 +23,10 @@ const workers = (n: number, score = 0.9) =>
 
 describe('JobNotificationService', () => {
   let service: JobNotificationService;
-  let prisma: { jobOffer: { findUnique: jest.Mock } };
+  let prisma: {
+    jobOffer: { findUnique: jest.Mock };
+    profile: { findMany: jest.Mock };
+  };
   let systemConfig: {
     isRecommendationEnabled: jest.Mock;
     getMinNotificationScore: jest.Mock;
@@ -54,6 +57,8 @@ describe('JobNotificationService', () => {
           deleted_at: null,
         }),
       },
+      // The employer's own other account (people): none by default.
+      profile: { findMany: jest.fn().mockResolvedValue([]) },
     };
     systemConfig = {
       isRecommendationEnabled: jest.fn().mockResolvedValue(true),
