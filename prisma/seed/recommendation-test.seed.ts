@@ -61,7 +61,7 @@ function pastDate(daysAgo: number): Date {
 export async function seedRecommendationTest(
   prisma: PrismaClient,
 ): Promise<void> {
-  const already = await prisma.profile.findUnique({
+  const already = await prisma.profile.findFirst({
     where: { email: SEED_MARKER_EMAIL },
   });
   if (already) {

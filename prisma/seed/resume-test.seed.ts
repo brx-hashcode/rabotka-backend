@@ -99,7 +99,7 @@ function pastDate(daysAgo: number): Date {
  * Idempotent: skips if the resume-test worker already exists.
  */
 export async function seedResumeTest(prisma: PrismaClient): Promise<void> {
-  const existing = await prisma.profile.findUnique({
+  const existing = await prisma.profile.findFirst({
     where: { email: RESUME_WORKER_EMAIL },
   });
   if (existing) {

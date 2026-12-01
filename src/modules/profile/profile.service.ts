@@ -149,6 +149,7 @@ import {
   canonicalPhone,
   profileIdForPhone,
   samePerson,
+  setPersonEmail,
   siblingProfileIds,
 } from '../person/person';
 import type { AddAccountDto } from './dto/add-account.dto';
@@ -415,6 +416,16 @@ export type AdminProfileDetailResponse = AdminProfileListItem & {
     threshold: number;
     windowDays: number;
   } | null;
+  /**
+   * The person's other live account on the same number (none, or the one of
+   * the other type), so an admin can go from one to the other.
+   */
+  otherAccounts: {
+    id: string;
+    profileType: ProfileType;
+    status: AccountStatus;
+    createdAt: Date;
+  }[];
 };
 
 /** The « Entreprise » tab of the admin profile page (getBusinessForAdmin). */
@@ -847,6 +858,7 @@ export class ProfileService {
         suspension_source: true,
         first_name: true,
         last_name: true,
+        email: true,
         phone: true,
         phone_verified_at: true,
         direct_phone: true,
@@ -922,8 +934,8 @@ export class ProfileService {
             person_id: source.person_id,
             first_name: source.first_name,
             last_name: source.last_name,
-            // E-mail stays the first account's (it is unique).
-            email: null,
+            // The person's address, shared (people.email).
+            email: source.email,
             phone: source.phone,
             phone_verified_at: source.phone_verified_at,
             direct_phone: source.direct_phone,
@@ -1062,21 +1074,40 @@ export class ProfileService {
 
     const dataToUpdate = this.buildProfileUpdateData(updateProfileDto);
 
-    await this.prisma.$transaction(async (tx) => {
-      await tx.profile.update({ where: { id }, data: dataToUpdate });
-      if (updateProfileDto.categoryIds !== undefined) {
-        await tx.profileCategory.deleteMany({ where: { profile_id: id } });
-        if (updateProfileDto.categoryIds.length > 0) {
-          await tx.profileCategory.createMany({
-            data: updateProfileDto.categoryIds.map((categoryId) => ({
-              profile_id: id,
-              category_id: categoryId,
-            })),
-            skipDuplicates: true,
-          });
+    try {
+      await this.prisma.$transaction(async (tx) => {
+        const { person_id } = await tx.profile.update({
+          where: { id },
+          data: dataToUpdate,
+          select: { person_id: true },
+        });
+        // The address is the person's: their other account follows.
+        if (
+          updateProfileDto.email !== undefined &&
+          updateProfileDto.email !== existingProfile.email
+        ) {
+          await setPersonEmail(tx, person_id, updateProfileDto.email);
         }
+        if (updateProfileDto.categoryIds !== undefined) {
+          await tx.profileCategory.deleteMany({ where: { profile_id: id } });
+          if (updateProfileDto.categoryIds.length > 0) {
+            await tx.profileCategory.createMany({
+              data: updateProfileDto.categoryIds.map((categoryId) => ({
+                profile_id: id,
+                category_id: categoryId,
+              })),
+              skipDuplicates: true,
+            });
+          }
+        }
+      });
+    } catch (err) {
+      // Another person's address (people.email is UNIQUE).
+      if (this.isPrismaConflictError(err)) {
+        throw this.createConflictException(err);
       }
-    });
+      throw err;
+    }
 
     // Re-geocode when the address actually changed. Coordinates were previously
     // only ever written at profile creation, so anyone who moved kept stale
@@ -1466,6 +1497,15 @@ export class ProfileService {
       id,
       profile.profile_type,
     );
+    const otherAccounts = await this.prisma.profile.findMany({
+      where: {
+        id: { not: id },
+        deleted_at: null,
+        person: { profiles: { some: { id } } },
+      },
+      select: { id: true, profile_type: true, status: true, created_at: true },
+      orderBy: { created_at: 'asc' },
+    });
 
     const verifierIds = new Set<string>();
     if (profile.verified_by) verifierIds.add(profile.verified_by);
@@ -1586,6 +1626,12 @@ export class ProfileService {
           ? (verifierNames.get(img.uploaded_by) ?? img.uploaded_by)
           : null,
         createdAt: img.created_at,
+      })),
+      otherAccounts: otherAccounts.map((other) => ({
+        id: other.id,
+        profileType: other.profile_type,
+        status: other.status,
+        createdAt: other.created_at,
       })),
     };
   }
@@ -2105,6 +2151,10 @@ export class ProfileService {
           data: this.buildAdminProfileUpdateData(dto),
           select: { person_id: true },
         });
+        // The address too: the person's and their other profile's copy.
+        if (dto.email !== undefined) {
+          await setPersonEmail(tx, person_id, dto.email || null);
+        }
         // The number is the person's: theirs and their other profile's
         // copy follow an admin's edit too (unproven, like this one's).
         if (dto.phone !== undefined) {
@@ -3979,6 +4029,8 @@ export class ProfileService {
     const person = await tx.person.create({
       data: {
         phone: canonicalPhone(createProfileDto.phone),
+        // Also the person's: their other account shares it.
+        email: createProfileDto.email ?? null,
         is_business: isBusiness,
         active_profile_id: id,
       },
