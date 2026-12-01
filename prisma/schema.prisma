@@ -467,6 +467,9 @@ model Person {
   /// The welcome credit is the person's, once, whichever profile is verified
   /// first.
   welcome_credit_granted_at DateTime?
+  /// The person's e-mail, shared by their profiles (each keeps a copy in
+  /// `profiles.email`). Unique: an address signs in as one person only.
+  email                     String?   @unique
   profiles                  Profile[]
 
   @@map("people")
@@ -505,10 +508,12 @@ model Profile {
   /// Optional: Rabotka onboards the informal sector, where most workers have a
   /// phone but no email address. `phone` is the real identity — onboarding is
   /// WhatsApp-first and signup proves the number. Nullable rather than blank:
-  /// the unique index treats '' as a value, so two emailless profiles holding
-  /// '' would collide. Automated mail to a profile without one is skipped
-  /// silently in `MailService.sendMail`.
-  email                             String?            @unique
+  /// '' would read as an address. Automated mail to a profile without one is
+  /// skipped silently in `MailService.sendMail`. A copy of the person's
+  /// (`people.email`, which is the unique one): a worker and an employer
+  /// account on one number share it. Look a profile up by e-mail through
+  /// `profileIdForEmail`, never here.
+  email                             String?
   address                           String
   /// ISO 3166-1 alpha-2. What the ranker and the coming filters compare —
   /// stable and case-safe, unlike the display name beside it.
