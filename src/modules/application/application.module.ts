@@ -4,6 +4,7 @@ import { Module, forwardRef } from '@nestjs/common';
 import { PrismaModule } from '../../common/services/prisma/prisma.module';
 import { ApplicationService } from './application.service';
 import { AdminApplicationController } from './admin-application.controller';
+import { AdminJobOfferCompletionController } from './admin-job-offer-completion.controller';
 import { AuthModule } from '../auth/auth.module';
 import { BotModule } from '../bot/bot.module';
 import { ContactUnlockModule } from '../contact-unlock/contact-unlock.module';
@@ -30,7 +31,7 @@ import { RecommendationEngineModule } from '../recommendation-engine/recommendat
     // « Fichier » answers, uploaded before applying.
     AnswerFilesModule,
   ],
-  controllers: [AdminApplicationController],
+  controllers: [AdminApplicationController, AdminJobOfferCompletionController],
   providers: [ApplicationService],
   exports: [ApplicationService],
 })

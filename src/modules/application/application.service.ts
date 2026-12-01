@@ -2297,6 +2297,107 @@ export class ApplicationService {
   }
 
   /**
+   * The team closes an offer for good on someone's behalf: the hired workers'
+   * missions end, rating opens on both sides, and whoever is still waiting is
+   * turned down. Same transition as `confirmHireByEmployer`, for any contract
+   * type and any recruiting state, because this is the way out when the
+   * employer or the worker never confirms.
+   *
+   * No completion reward: the team closing an offer is not the worker saying
+   * the work was delivered.
+   *
+   * Refused while an applicant is mid-payment (WAITING_PAYMENT): rejecting them
+   * here would strand the unlock they may already have paid for.
+   */
+  async completeOfferByAdmin(jobOfferId: string): Promise<void> {
+    const offer = await this.prisma.jobOffer.findUnique({
+      where: { id: jobOfferId },
+      select: {
+        id: true,
+        title: true,
+        employer_id: true,
+        status: true,
+        deleted_at: true,
+      },
+    });
+    if (!offer || offer.deleted_at) {
+      throw new NotFoundException("Offre d'emploi introuvable");
+    }
+    if (offer.status === JobOfferStatus.COMPLETED) return;
+    if (
+      offer.status === JobOfferStatus.CANCELLED ||
+      offer.status === JobOfferStatus.EXPIRED
+    ) {
+      throw new BadRequestException(
+        'Cette offre est annulée ou expirée : il n’y a rien à terminer.',
+      );
+    }
+
+    const hiredCount = await this.prisma.application.count({
+      where: {
+        job_offer_id: jobOfferId,
+        status: {
+          in: [
+            ApplicationStatus.ACCEPTED,
+            ApplicationStatus.STARTED,
+            ApplicationStatus.END,
+          ],
+        },
+      },
+    });
+    if (hiredCount === 0) {
+      throw new BadRequestException(
+        'Aucun travailleur retenu : annulez l’offre plutôt.',
+      );
+    }
+
+    const rejectedOrphanIds = await this.prisma.$transaction(async (tx) => {
+      // Under the offer's row lock (closeRecruitedOfferTx takes it again in
+      // the same transaction), so no payment can start between this check
+      // and the close.
+      await tx.$executeRaw`SELECT id FROM "job_offers" WHERE id = ${jobOfferId}::uuid FOR UPDATE`;
+      const paying = await tx.application.count({
+        where: {
+          job_offer_id: jobOfferId,
+          status: ApplicationStatus.WAITING_PAYMENT,
+        },
+      });
+      if (paying > 0) {
+        throw new BadRequestException(
+          'Un candidat est en cours de paiement sur cette offre : attendez la fin du paiement avant de la terminer.',
+        );
+      }
+      return closeRecruitedOfferTx(tx, jobOfferId);
+    });
+
+    this.notifyRejectedApplicants(rejectedOrphanIds);
+
+    const hired = await this.prisma.application.findMany({
+      where: { job_offer_id: jobOfferId, status: ApplicationStatus.END },
+      select: { id: true, worker_id: true },
+    });
+    for (const application of hired) {
+      this.jobEvents.emitJobChanged(
+        [offer.employer_id, application.worker_id],
+        {
+          jobOfferId,
+          applicationId: application.id,
+          kind: 'completed',
+        },
+      );
+    }
+
+    this.eventEmitter.emit(AdminNotificationEvent.APPLICATION_COMPLETED, {
+      event: AdminNotificationEvent.APPLICATION_COMPLETED,
+      title: 'Offer completed',
+      message: `The team marked "${offer.title}" as completed`,
+      entityType: 'job_offer',
+      entityId: String(jobOfferId),
+      timestamp: new Date().toISOString(),
+    });
+  }
+
+  /**
    * The employer confirms the people they hired actually took the job, which
    * closes a CDD/CDI/STAGE offer for good and opens the mutual rating.
    *
