@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, ForbiddenException, Logger, Not
 import { AdminNotificationEvent } from '../../../common/events/admin-notification.events';
 import { ProfileService } from '../profile.service';
 import { GeoService } from '../../geo/geo.service';
+import { Prisma } from '@prisma/client';
 
 jest.spyOn(Logger.prototype, 'log').mockImplementation(() => {});
 jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => {});
@@ -340,6 +341,46 @@ describe('ProfileService', () => {
         expect(prisma.profile.update).toHaveBeenCalled();
       });
 
+      it("is the person's: the other account's copy follows", async () => {
+        prisma.profile.findUnique.mockResolvedValueOnce({
+          ...baseProfile,
+          is_business: false,
+          email: 'old@example.com',
+        });
+        prisma.profile.update.mockResolvedValueOnce({ person_id: 'person-1' });
+
+        await service.updateProfile('p-1', { email: 'new@example.com' });
+
+        expect(prisma.person.update).toHaveBeenCalledWith({
+          where: { id: 'person-1' },
+          data: { email: 'new@example.com' },
+        });
+        expect(prisma.profile.updateMany).toHaveBeenCalledWith({
+          where: { person_id: 'person-1' },
+          data: { email: 'new@example.com' },
+        });
+      });
+
+      it('says so when another person holds the address', async () => {
+        prisma.profile.findUnique.mockResolvedValueOnce({
+          ...baseProfile,
+          is_business: false,
+          email: 'old@example.com',
+        });
+        prisma.profile.update.mockResolvedValueOnce({ person_id: 'person-1' });
+        prisma.person.update.mockRejectedValueOnce(
+          new Prisma.PrismaClientKnownRequestError('Unique constraint', {
+            code: 'P2002',
+            clientVersion: 'test',
+            meta: { target: ['email'] },
+          }),
+        );
+
+        await expect(
+          service.updateProfile('p-1', { email: 'taken@example.com' }),
+        ).rejects.toThrow('Un compte avec cette adresse e-mail existe déjà');
+      });
+
       it('stays editable for a worker', async () => {
         prisma.profile.findUnique.mockResolvedValueOnce({
           ...baseProfile,
@@ -553,6 +594,34 @@ describe('ProfileService', () => {
       const result = await service.getProfileDetailForAdmin('p-1');
 
       expect(result.cancellations).toBeNull();
+    });
+
+    it("links the person's other live account on the same number", async () => {
+      const created = new Date('2026-11-30T10:00:00Z');
+      prisma.profile.findMany.mockResolvedValueOnce([
+        {
+          id: 'p-2',
+          profile_type: 'EMPLOYER',
+          status: 'ACTIVE',
+          created_at: created,
+        },
+      ]);
+
+      const result = await service.getProfileDetailForAdmin('p-1');
+
+      expect(result.otherAccounts).toEqual([
+        {
+          id: 'p-2',
+          profileType: 'EMPLOYER',
+          status: 'ACTIVE',
+          createdAt: created,
+        },
+      ]);
+      expect(prisma.profile.findMany.mock.calls[0][0].where).toEqual({
+        id: { not: 'p-1' },
+        deleted_at: null,
+        person: { profiles: { some: { id: 'p-1' } } },
+      });
     });
 
     it('throws NotFoundException when not found', async () => {
@@ -1560,6 +1629,8 @@ describe('ProfileService', () => {
       const personData = txPrisma.person.create.mock.calls[0][0].data;
       expect(personData).toEqual({
         phone: expect.stringMatching(/^\+\d+$/),
+        // The address is the person's, shared by their other account.
+        email: 'alice@example.com',
         is_business: false,
         active_profile_id: expect.any(String),
       });
@@ -2930,6 +3001,7 @@ describe('ProfileService', () => {
       suspension_source: null,
       first_name: 'Awa',
       last_name: 'Ngoma',
+      email: 'awa@example.com',
       phone: '+242061234567',
       phone_verified_at: new Date('2026-01-01'),
       direct_phone: null,
@@ -2984,7 +3056,8 @@ describe('ProfileService', () => {
         profile_type: 'EMPLOYER',
         first_name: 'Awa',
         phone: '+242061234567',
-        email: null,
+        // The person's address, shared.
+        email: 'awa@example.com',
         is_business: false,
         // Verified identity: usable at once.
         status: 'ACTIVE',

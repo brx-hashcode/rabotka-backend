@@ -125,3 +125,48 @@ export async function setActiveProfile(
 export function samePerson(profileId: string): Prisma.ProfileWhereInput {
   return { person: { profiles: { some: { id: profileId } } } };
 }
+
+/**
+ * Which profile an e-mail address signs in as: its person's primary one, as
+ * for a number. The address is the person's (people.email is UNIQUE), so
+ * `profiles.email`, a copy on each of their profiles, is never looked up.
+ */
+export async function profileIdForEmail(
+  db: Db,
+  rawEmail: string,
+): Promise<string | null> {
+  const email = rawEmail?.trim().toLowerCase();
+  if (!email) return null;
+  const person = await db.person.findUnique({
+    where: { email },
+    select: {
+      profiles: { select: { id: true, deleted_at: true, created_at: true } },
+    },
+  });
+  if (person) return pickProfile(null, person.profiles);
+
+  // An address stored in another case than its person's, or a profile whose
+  // person never got it: the profile still says it.
+  const legacy = await db.profile.findMany({
+    where: { email: { equals: email, mode: 'insensitive' } },
+    select: { id: true, deleted_at: true, created_at: true },
+  });
+  return pickProfile(null, legacy);
+}
+
+/**
+ * Sets the person's e-mail and every one of their profiles' copy. Throws
+ * Prisma's P2002 on `email` when another person holds the address.
+ */
+export async function setPersonEmail(
+  db: Prisma.TransactionClient,
+  personId: string,
+  email: string | null,
+): Promise<void> {
+  const value = email?.trim().toLowerCase() || null;
+  await db.person.update({ where: { id: personId }, data: { email: value } });
+  await db.profile.updateMany({
+    where: { person_id: personId },
+    data: { email: value },
+  });
+}

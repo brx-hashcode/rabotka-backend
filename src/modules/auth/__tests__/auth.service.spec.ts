@@ -90,7 +90,13 @@ describe('AuthService', () => {
         update: jest.fn().mockResolvedValue({}),
       },
       // Who owns a WhatsApp number (people.phone); none by default.
-      person: { findUnique: jest.fn().mockResolvedValue(null) },
+      person: {
+        // An address resolves through its person (profileIdForEmail); the
+        // profile it then loads is each test's `profile.findUnique` mock.
+        findUnique: jest.fn(({ where }: { where: { email?: string } }) =>
+          Promise.resolve(where?.email ? personOf(PROFILE_ID) : null),
+        ),
+      },
       user: { findUnique: jest.fn(), update: jest.fn() },
       businessMember: {
         findFirst: jest.fn().mockResolvedValue(null),

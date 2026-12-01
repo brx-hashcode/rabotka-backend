@@ -21,10 +21,10 @@ const SEED_WORKER_EMAIL = 'fariol+worker@akieni.tech';
 const SEED_EMPLOYER_EMAIL = 'fariol+employer@akieni.tech';
 
 export async function seedProfiles(prisma: PrismaClient): Promise<void> {
-  const existingWorker = await prisma.profile.findUnique({
+  const existingWorker = await prisma.profile.findFirst({
     where: { email: SEED_WORKER_EMAIL },
   });
-  const existingEmployer = await prisma.profile.findUnique({
+  const existingEmployer = await prisma.profile.findFirst({
     where: { email: SEED_EMPLOYER_EMAIL },
   });
   if (existingWorker || existingEmployer) {

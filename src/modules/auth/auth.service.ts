@@ -73,6 +73,7 @@ import {
   type SessionEndedEvent,
 } from '../../common/events/session-ended.events';
 import {
+  profileIdForEmail,
   profileIdForPhone,
   samePerson,
   setActiveProfile,
@@ -1399,8 +1400,12 @@ export class AuthService {
   }
 
   private async findProfileByEmail(email: string) {
+    // The address's person, then their primary profile (person.ts): a
+    // worker and an employer account on one number share it.
+    const id = await profileIdForEmail(this.prisma, email);
+    if (!id) return null;
     return this.prisma.profile.findUnique({
-      where: { email },
+      where: { id },
       select: {
         id: true,
         email: true,

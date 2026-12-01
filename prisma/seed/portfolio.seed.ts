@@ -131,24 +131,28 @@ export async function seedPortfolio(prisma: PrismaClient): Promise<void> {
   let created = 0;
 
   for (const worker of DEMO_WORKERS) {
-    const profile = await prisma.profile.upsert({
-      where: { email: worker.email },
-      update: {},
-      create: {
-        person_id: await seedPerson(prisma, worker.phone),
-        first_name: worker.firstName,
-        last_name: worker.lastName,
-        phone: worker.phone,
-        email: worker.email,
-        address: worker.address,
-        description: worker.description,
-        profile_type: ProfileType.WORKER,
-        status: AccountStatus.ACTIVE,
-        reliability_score: 100,
-        portfolio_slug: worker.slug,
-      },
-      select: { id: true, portfolio_slug: true },
-    });
+    // By e-mail, not unique on profiles any more (it is the person's).
+    const profile =
+      (await prisma.profile.findFirst({
+        where: { email: worker.email },
+        select: { id: true, portfolio_slug: true },
+      })) ??
+      (await prisma.profile.create({
+        data: {
+          person_id: await seedPerson(prisma, worker.phone),
+          first_name: worker.firstName,
+          last_name: worker.lastName,
+          phone: worker.phone,
+          email: worker.email,
+          address: worker.address,
+          description: worker.description,
+          profile_type: ProfileType.WORKER,
+          status: AccountStatus.ACTIVE,
+          reliability_score: 100,
+          portfolio_slug: worker.slug,
+        },
+        select: { id: true, portfolio_slug: true },
+      }));
 
     if (!profile.portfolio_slug) {
       await prisma.profile.update({

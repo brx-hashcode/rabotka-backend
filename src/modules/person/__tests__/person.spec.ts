@@ -1,8 +1,10 @@
 import {
   canonicalPhone,
   pickProfile,
+  profileIdForEmail,
   profileIdForPhone,
   setActiveProfile,
+  setPersonEmail,
   siblingProfileIds,
 } from '../person';
 
@@ -134,5 +136,68 @@ describe('the other helpers', () => {
       },
       data: { active_profile_id: 'e' },
     });
+  });
+});
+
+describe('profileIdForEmail', () => {
+  const db = (person: unknown, legacy: unknown[] = []) =>
+    ({
+      person: { findUnique: jest.fn().mockResolvedValue(person) },
+      profile: { findMany: jest.fn().mockResolvedValue(legacy) },
+    }) as any;
+
+  it("signs an address in as its person's primary profile", async () => {
+    const d = db({
+      profiles: [
+        profile('e', { created_at: at('2026-06-01') }),
+        profile('w', { created_at: at('2026-01-01') }),
+      ],
+    });
+    await expect(profileIdForEmail(d, ' Awa@Example.com ')).resolves.toBe('w');
+    expect(d.person.findUnique).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { email: 'awa@example.com' } }),
+    );
+  });
+
+  it('falls back to the profiles for an address its person lacks', async () => {
+    const d = db(null, [profile('p')]);
+    await expect(profileIdForEmail(d, 'awa@example.com')).resolves.toBe('p');
+  });
+
+  it('is nobody for no address', async () => {
+    await expect(profileIdForEmail(db(null), '  ')).resolves.toBeNull();
+  });
+});
+
+describe('setPersonEmail', () => {
+  it("writes the person's address and every profile's copy, normalised", async () => {
+    const d = {
+      person: { update: jest.fn().mockResolvedValue({}) },
+      profile: { updateMany: jest.fn().mockResolvedValue({ count: 2 }) },
+    } as any;
+
+    await setPersonEmail(d, 'person-1', ' Awa@Example.com ');
+
+    expect(d.person.update).toHaveBeenCalledWith({
+      where: { id: 'person-1' },
+      data: { email: 'awa@example.com' },
+    });
+    expect(d.profile.updateMany).toHaveBeenCalledWith({
+      where: { person_id: 'person-1' },
+      data: { email: 'awa@example.com' },
+    });
+  });
+
+  it('clears it for both on an empty address', async () => {
+    const d = {
+      person: { update: jest.fn().mockResolvedValue({}) },
+      profile: { updateMany: jest.fn().mockResolvedValue({ count: 2 }) },
+    } as any;
+
+    await setPersonEmail(d, 'person-1', '');
+
+    expect(d.person.update).toHaveBeenCalledWith(
+      expect.objectContaining({ data: { email: null } }),
+    );
   });
 });
