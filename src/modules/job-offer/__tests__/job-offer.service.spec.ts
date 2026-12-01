@@ -1054,4 +1054,20 @@ describe('JobOfferService', () => {
       ).rejects.toThrow(NotFoundException);
     });
   });
+
+  describe('updateStatusByAdmin()', () => {
+    it('refuses COMPLETED: only the complete route settles the hires', async () => {
+      // Flipping the status alone left hired workers ACCEPTED, their missions
+      // open and the rating closed.
+      (prisma.jobOffer.findUnique as jest.Mock).mockResolvedValue({
+        id: 'offer-1',
+        status: JobOfferStatus.FILLED,
+      });
+
+      await expect(
+        service.updateStatusByAdmin('offer-1', JobOfferStatus.COMPLETED),
+      ).rejects.toThrow(BadRequestException);
+      expect(prisma.jobOffer.update).not.toHaveBeenCalled();
+    });
+  });
 });
