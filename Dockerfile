@@ -30,7 +30,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # into this file, and this COPY was not updated. Every develop image build
 # failed from that commit on, while `pnpm install` kept working locally — the
 # file is there.
+#
+# Same for patches/: pnpm-workspace.yaml's patchedDependencies points into it,
+# and --frozen-lockfile fails when a listed patch file is missing.
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
+COPY patches ./patches/
 
 # --ignore-scripts skips postinstall (prisma generate) which crashes due to
 # a transitive ESM/CJS conflict in @prisma/dev bundled with prisma@7.x.
