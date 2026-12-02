@@ -1,0 +1,52 @@
+name: Dependency scan — Weekly
+
+# New advisories land on dependencies nobody touched, so the develop deploy's
+# scan alone misses them. Every Monday morning, develop is scanned again and
+# Slack hears about it when something CRITICAL or HIGH has a fix.
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+on:
+  schedule:
+    - cron: '0 6 * * 1' # Monday 06:00 UTC, 07:00 in Kinshasa and Brazzaville
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    name: Dependency scan
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4.2.2
+        with:
+          ref: develop
+
+      - name: Scan
+        id: scan
+        uses: ./.github/actions/dependency-scan
+
+      - name: Slack
+        if: steps.scan.outputs.failed == 'true' || steps.scan.outputs.critical != '0' || steps.scan.outputs.high != '0'
+        env:
+          MESSAGE: |
+            Dependency scan — ${{ github.event.repository.name }} (develop)
+            ${{ steps.scan.outputs.failed == 'true' && 'The scan could not run: see the run.' || format('{0} critical, {1} high, all with a fix available.', steps.scan.outputs.critical, steps.scan.outputs.high) }}
+            ${{ steps.scan.outputs.top }}
+            Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        uses: slackapi/slack-github-action@v2.0.0
+        with:
+          webhook: ${{ secrets.SLACK_WEBHOOK_URL }}
+          webhook-type: incoming-webhook
+          payload: |
+            {
+              "attachments": [
+                {
+                  "color": "${{ steps.scan.outputs.critical != '0' && '#E01E5A' || '#ECB22E' }}",
+                  "text": ${{ toJSON(env.MESSAGE) }}
+                }
+              ]
+            }

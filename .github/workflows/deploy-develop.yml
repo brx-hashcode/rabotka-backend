@@ -2,6 +2,8 @@ name: Build and Deploy — Develop
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+  # Severities that stop the deploy; '' = the dependency scan only reports.
+  TRIVY_FAIL_ON: ''
   REGISTRY: ghcr.io
   IMAGE_NAME: ${{ github.repository_owner }}/rabotka-backend
 
@@ -25,6 +27,28 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # ───────────────────────────────────────────────────────────────────────────
+  # Dependency scan (Trivy): known vulnerabilities with a fix in the lockfile,
+  # listed in the run summary (.github/actions/dependency-scan). Report only
+  # while TRIVY_FAIL_ON is empty; set it to 'CRITICAL', then 'CRITICAL,HIGH',
+  # to stop a deploy on a finding.
+  # ───────────────────────────────────────────────────────────────────────────
+  dependency-scan:
+    name: Dependency Scan
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.merged == true
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4.2.2
+
+      - name: Scan
+        uses: ./.github/actions/dependency-scan
+        with:
+          fail-on: ${{ env.TRIVY_FAIL_ON }}
+
   # ───────────────────────────────────────────────────────────────────────────
   # JOB 1: Run test suite
   # Blocks the build if any test fails — prevents a broken image from ever
@@ -73,7 +97,7 @@ jobs:
   # ───────────────────────────────────────────────────────────────────────────
   build-and-push:
     name: Build and Push Image
-    needs: test
+    needs: [test, dependency-scan]
     runs-on: ubuntu-24.04
     permissions:
       contents: read
