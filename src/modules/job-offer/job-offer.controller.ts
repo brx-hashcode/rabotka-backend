@@ -56,12 +56,12 @@ export class JobOfferController {
   @ApiBearerAuth()
   @ApiCookieAuth()
   @ApiOperation({
-    summary: "The currency and bounds of the pay of this employer's next offer",
+    summary: "The currency and floor of the pay of this employer's next offer",
     description:
       "`country`: the job's country (its organisation's when omitted, for a " +
       'remote job). `choices`: that country\'s currency and USD; `currency`: ' +
-      'the one picked (or the first), with the 1 000 – 1 000 000 FCFA bounds ' +
-      'converted into it.',
+      'the one picked (or the first), with the 1 000 FCFA floor (`min`) ' +
+      'converted into it. There is no ceiling.',
   })
   amountRules(
     @Req() req: ProfileAuthenticatedRequest,

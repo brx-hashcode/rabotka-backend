@@ -204,26 +204,21 @@ const DESCRIPTION_MIN = 20;
 // The DTO's bound, and the offer writer's: an AI-written offer (six parts)
 // runs past 1 000 characters and must still publish.
 const DESCRIPTION_MAX = 2500;
+// A floor that catches typos (« 5 » for 5 000). There is no ceiling: an
+// offer's pay is the employer's to set, and a senior contract can be worth
+// many times a mission's. Only the column's size (the DTO's @Max) bounds it.
 const AMOUNT_MIN_FCFA = 1000;
-const AMOUNT_MAX_FCFA = 1_000_000;
 
-/**
- * What an offer's pay may be, in its own currency. `yearlyMax`: the ceiling
- * of a yearly pay (twelve months of `max`), which `max` would cut short.
- */
+/** What an offer's pay may be, in its own currency: at least `min`. */
 export type AmountRules = {
   currency: string;
   min: number;
-  max: number;
-  yearlyMax: number;
 };
 /** The rules for an offer's pay, with the currencies the employer may pick. */
 export type OfferAmountRules = AmountRules & { choices: string[] };
 const FCFA_RULES: AmountRules = {
   currency: 'XAF',
   min: AMOUNT_MIN_FCFA,
-  max: AMOUNT_MAX_FCFA,
-  yearlyMax: AMOUNT_MAX_FCFA * 12,
 };
 const ADDRESS_MIN = 10;
 const NOTE_MAX = 500;
@@ -513,21 +508,19 @@ export class JobOfferService {
   }
 
   /**
-   * The FCFA bounds of an offer's pay (1 000 to 1 000 000), said in its
-   * currency at the day's rate: the minimum rounded up, the maximum down, so
-   * both are whole figures the form can show. With no rate, any positive pay.
+   * The FCFA floor of an offer's pay (1 000), said in its currency at the
+   * day's rate, rounded up to a whole figure the form can show. With no rate,
+   * any positive pay. No ceiling.
    */
   async amountRules(currency: string): Promise<AmountRules> {
     if (isCfa(currency)) return { ...FCFA_RULES, currency };
     const rate = await this.fx?.rate(currency).catch(() => null);
     if (!rate) {
-      return { currency, min: 1, max: 99_999_999, yearlyMax: 99_999_999 };
+      return { currency, min: 1 };
     }
     return {
       currency,
       min: Math.max(1, Math.ceil(AMOUNT_MIN_FCFA * rate.perXaf)),
-      max: Math.floor(AMOUNT_MAX_FCFA * rate.perXaf),
-      yearlyMax: Math.floor(AMOUNT_MAX_FCFA * 12 * rate.perXaf),
     };
   }
 
@@ -1663,12 +1656,9 @@ export class JobOfferService {
         );
       }
     }
-    // A yearly pay is twelve months of the monthly ceiling.
-    const max =
-      dto.payment_flow === PaymentFlow.YEARLY ? amount.yearlyMax : amount.max;
-    if (dto.amount != null && (dto.amount < amount.min || dto.amount > max)) {
+    if (dto.amount != null && dto.amount < amount.min) {
       throw new BadRequestException(
-        `Le montant doit être entre ${formatOfferMoney(amount.min, amount.currency)} et ${formatOfferMoney(max, amount.currency)}`,
+        `Le montant doit être d’au moins ${formatOfferMoney(amount.min, amount.currency)}`,
       );
     }
     /**
@@ -2471,12 +2461,9 @@ export class JobOfferService {
     }
     if (dto.amount != null) {
       const rules = await this.amountRules(offer.currency);
-      const flow =
-        dto.paymentFlow !== undefined ? dto.paymentFlow : offer.payment_flow;
-      const max = flow === PaymentFlow.YEARLY ? rules.yearlyMax : rules.max;
-      if (dto.amount < rules.min || dto.amount > max) {
+      if (dto.amount < rules.min) {
         throw new BadRequestException(
-          `Amount must be between ${formatOfferMoney(rules.min, rules.currency)} and ${formatOfferMoney(max, rules.currency)}`,
+          `Le montant doit être d’au moins ${formatOfferMoney(rules.min, rules.currency)}`,
         );
       }
     }
