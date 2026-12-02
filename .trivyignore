@@ -1,0 +1,30 @@
+# Advisories the dependency scan (Trivy) accepts, one ID per line.
+# Each needs a reason and a date to look at it again, e.g.:
+#
+#   # Only reachable through the dev server, not in the image. Review 2027-03-01.
+#   CVE-2026-12345
+
+# node-tar 7.5.24, fixed only in tar 8 (a new, promise-only API) that neither
+# user supports:
+# - onnxruntime-node: its postinstall calls tar.t() to unpack Microsoft's CUDA
+#   binaries. The image installs with --ignore-scripts, so it never runs there.
+# - fastembed 2.1.0 (patched, see pnpm-workspace.yaml): unpacks a model archive
+#   it has just downloaded. The image bakes the weights, so it never runs there.
+# Nothing else loads tar, and no archive from a user ever reaches it.
+# Remove when both move to tar 8. Review 2027-03-01.
+CVE-2026-140234 exp:2027-03-01
+CVE-2026-140235 exp:2027-03-01
+CVE-2026-140236 exp:2027-03-01
+CVE-2026-140238 exp:2027-03-01
+CVE-2026-140239 exp:2027-03-01
+CVE-2026-140240 exp:2027-03-01
+CVE-2026-140241 exp:2027-03-01
+CVE-2026-140244 exp:2027-03-01
+CVE-2026-140245 exp:2027-03-01
+CVE-2026-140246 exp:2027-03-01
+CVE-2026-140247 exp:2027-03-01
+CVE-2026-140248 exp:2027-03-01
+CVE-2026-140249 exp:2027-03-01
+CVE-2026-140250 exp:2027-03-01
+CVE-2026-140251 exp:2027-03-01
+CVE-2026-140252 exp:2027-03-01

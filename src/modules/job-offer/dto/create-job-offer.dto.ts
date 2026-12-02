@@ -117,8 +117,9 @@ export class CreateJobOfferDto extends LocationDto {
     example: 15000,
     description:
       "The pay, in the employer's currency (its organisation's country's: " +
-      'USD in the DRC, FCFA in the CFA zone). Its bounds depend on that ' +
-      'currency: `GET job-offers/amount-rules`. Omitted = not specified.',
+      'USD in the DRC, FCFA in the CFA zone). Its floor depends on that ' +
+      "currency: `GET job-offers/amount-rules`; no ceiling but the column's. " +
+      'Omitted = not specified.',
   })
   @IsOptional()
   @IsNumber({ maxDecimalPlaces: 2 })

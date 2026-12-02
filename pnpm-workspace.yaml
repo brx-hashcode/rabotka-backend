@@ -17,28 +17,8 @@ allowBuilds:
 # sache quand la retirer : dès que le parent monte de lui-même, l'override
 # devient inutile et doit disparaître.
 overrides:
-  # tar@6.2.1 <- fastembed. onnxruntime-node installe déjà tar@7 dans le même
-  # arbre, donc les deux majeures y cohabitaient déjà.
-  tar: ^7.5.22
-  # SAUF fastembed, qui ne survit pas à tar@7.
-  #
-  # Il appelle `tar.default.x()` ; tar@7 est passé aux exports nommés et n'a
-  # plus de default, donc `tar_1.default` vaut undefined et le build meurt sur
-  # « Cannot read properties of undefined (reading 'x') » — à l'étape qui
-  # pré-télécharge les modèles, donc AUCUNE image ne se construisait.
-  #
-  # Le pari du commentaire ci-dessus — « les deux majeures cohabitaient déjà »
-  # — était juste avant l'override : c'est l'override lui-même qui a supprimé
-  # la cohabitation en tirant fastembed sur tar@7. Aucune version de fastembed
-  # ne le supporte : la 2.1.0 est la dernière et demande ^6.2.0.
-  #
-  # La portée limite la régression à ce seul paquet, et son usage de tar est
-  # étroit : décompresser des archives de modèles téléchargées depuis
-  # HuggingFace AU BUILD. Entrée de confiance, jamais des données utilisateur.
-  # À retirer le jour où fastembed passe à tar@7.
-  fastembed>tar: ^6.2.1
   # undici@5.29.0 <- @vercel/blob. cheerio installe déjà 6.28 ici.
-  undici: ^6.28.0
+  undici: ^6.29.1
   # linkify-it@5.0.0 <- mailparser <- preview-email. Correctif de patch.
   linkify-it: ^5.0.2
   # typeorm@0.3.28 <- @nestjs/terminus. Correctif de patch.
@@ -48,7 +28,34 @@ overrides:
   # uuid@8.3.2 <- exceljs. typeorm tire déjà uuid@11 dans le même arbre.
   uuid: ^11.1.1
   # nodemailer@8.0.5 <- @nestjs-modules/mailer, alors que la dépendance directe
-  # est déjà en 9.x. Aligne les deux.
-  nodemailer: ^9.0.1
+  # est en 10.x. Aligne les deux.
+  nodemailer: ^10.0.6
   # deepmerge-ts@7.1.5 <- @prisma/config.
   deepmerge-ts: ^8.0.0
+  # effect@3.20.0 <- @prisma/config, qui l'épingle exactement. Même majeure.
+  effect: ^3.22.1
+  # basic-ftp@5.3.1 <- get-uri <- pac-proxy-agent <- puppeteer. get-uri ne
+  # s'en sert que pour lire un fichier PAC en ftp://, ce qu'on ne fait jamais.
+  get-uri>basic-ftp: ^6.2.4
+  # multer@2.2.0 <- @nestjs/platform-express@11.2.1, qui l'épingle exactement.
+  # Nest 11.2.12 passe à 2.5.0 : à retirer quand on monte Nest.
+  '@nestjs/platform-express>multer': ^2.5.0
+  # mysql2@3.15.3 <- prisma@7.9.1 (la CLI), qui l'épingle exactement. Prisma
+  # 7.10 passe à 3.24 : à retirer quand on monte Prisma.
+  prisma>mysql2: ^3.22.0
+  # tar@6.2.1 <- fastembed@2.1.0 (1 critique, 16 hautes). fastembed reste en
+  # 2.1.0, épinglé exactement dans package.json : la 2.1.1 change de format de
+  # cache (dossiers `Qdrant_*`, modèle BGE quantifié), ignore les poids cuits
+  # dans l'image (/opt/fastembed) et retélécharge ~2,7 Go depuis HuggingFace,
+  # avec des vecteurs qui ne correspondent plus à l'index. tar@7 marche avec
+  # le patch ci-dessous. À retirer quand fastembed monte, avec une réindexation.
+  fastembed>tar: ^7.5.24
+
+# fastembed@2.1.0 appelle `tar.default.x()` (et `import tar from "tar"` en
+# ESM) ; tar@7 n'a plus d'export par défaut, d'où l'ancien « Cannot read
+# properties of undefined (reading 'x') ». Le patch passe à l'export nommé
+# `x`. Il ne sert qu'à décompresser une archive de modèle téléchargée, ce que
+# l'image ne fait jamais (poids cuits) : il garde le téléchargement local en
+# état de marche. Le Dockerfile copie patches/ avant `pnpm install`.
+patchedDependencies:
+  fastembed@2.1.0: patches/fastembed@2.1.0.patch

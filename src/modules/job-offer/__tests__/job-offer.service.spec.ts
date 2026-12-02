@@ -359,10 +359,10 @@ describe('JobOfferService', () => {
       ).rejects.toThrow(BadRequestException);
     });
 
-    it('throws BadRequestException when amount is above maximum', async () => {
+    it('has no ceiling on the pay', async () => {
       await expect(
-        service.create(EMPLOYER_ID, { ...baseDto, amount: 2_000_000 }),
-      ).rejects.toThrow(BadRequestException);
+        service.create(EMPLOYER_ID, { ...baseDto, amount: 50_000_000 }),
+      ).resolves.toBeDefined();
     });
 
     describe('the pay rhythm follows the type', () => {
@@ -373,7 +373,7 @@ describe('JobOfferService', () => {
             true,
           );
         expect(cdi(PaymentFlow.YEARLY)).not.toThrow();
-        // A yearly pay goes past the monthly ceiling, up to twelve months of it.
+        // No ceiling, monthly or yearly.
         const yearly = (amount: number) => () =>
           service.validateCreateDto(
             {
@@ -385,7 +385,7 @@ describe('JobOfferService', () => {
             true,
           );
         expect(yearly(1_800_000)).not.toThrow();
-        expect(yearly(12_000_001)).toThrow(/entre/);
+        expect(yearly(90_000_000)).not.toThrow();
         expect(cdi(PaymentFlow.MONTHLY)).not.toThrow();
         expect(cdi(PaymentFlow.DAILY)).toThrow(
           'Un contrat se paie au mois ou à l’année',
@@ -482,10 +482,14 @@ describe('JobOfferService', () => {
         );
       });
 
-      it('gives the choices and converts the FCFA bounds: $2 to $1 701', async () => {
+      it('gives the choices and converts the FCFA floor: $2, no ceiling', async () => {
         await expect(
           service.amountRulesFor(EMPLOYER_ID, { country: 'CD' }),
-        ).resolves.toMatchObject({ currency: 'USD', min: 2, max: 1701 });
+        ).resolves.toEqual({
+          currency: 'USD',
+          min: 2,
+          choices: expect.any(Array),
+        });
         // Every supported currency, the country's first (the default), then
         // dollars: a Kenyan organisation can still pay in shillings in Brazzaville.
         const cg = await service.amountRulesFor(EMPLOYER_ID, { country: 'CG' });
@@ -503,7 +507,11 @@ describe('JobOfferService', () => {
         ).resolves.toMatchObject({ currency: 'KES' });
         await expect(
           service.create(EMPLOYER_ID, { ...inKinshasa, amount: 1 }),
-        ).rejects.toThrow(/entre 2\s\$ et 1\s701\s\$/);
+        ).rejects.toThrow(/au moins 2\s\$/);
+        // No ceiling in dollars either.
+        await expect(
+          service.create(EMPLOYER_ID, { ...inKinshasa, amount: 5600 }),
+        ).resolves.toBeDefined();
       });
     });
   });

@@ -2,6 +2,8 @@ name: Deploy — Production
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+  # Severities that stop the deploy; '' = the dependency scan only reports.
+  TRIVY_FAIL_ON: 'CRITICAL,HIGH'
   REGISTRY: ghcr.io
   IMAGE_NAME: ${{ github.repository_owner }}/rabotka-backend
 
@@ -25,6 +27,27 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # ───────────────────────────────────────────────────────────────────────────
+  # Dependency scan (Trivy): a fixable vulnerability of a severity listed in
+  # TRIVY_FAIL_ON stops the release (.github/actions/dependency-scan). An
+  # advisory accepted on purpose goes in .trivyignore, with its reason.
+  # ───────────────────────────────────────────────────────────────────────────
+  dependency-scan:
+    name: Dependency Scan
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.merged == true
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4.2.2
+
+      - name: Scan
+        uses: ./.github/actions/dependency-scan
+        with:
+          fail-on: ${{ env.TRIVY_FAIL_ON }}
+
   # ───────────────────────────────────────────────────────────────────────────
   # JOB 1: Run test suite with coverage gate (≥ 70%)
   # Blocks the deploy if any test fails or coverage drops below threshold.
@@ -83,7 +106,7 @@ jobs:
   # ───────────────────────────────────────────────────────────────────────────
   build-and-push:
     name: Build and Push Release Image
-    needs: test
+    needs: [test, dependency-scan]
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -742,12 +765,15 @@ jobs:
   notify:
     name: Slack Notification (production)
     runs-on: ubuntu-24.04
-    needs: [test, deploy, smoke-test]
+    needs: [dependency-scan, test, deploy, smoke-test]
     # always(), but not for a pipeline that never ran: `notify` is the only job
     # without a dependency on `test`, so a skipped deploy still reached it and
     # posted a success. Announcing a release that did not happen is worse than
     # announcing nothing.
-    if: always() && needs.deploy.result != 'skipped'
+    # A scan that blocks the release skips `deploy`; Slack still hears of it.
+    if: >-
+      always() && (needs.deploy.result != 'skipped'
+      || needs.dependency-scan.result == 'failure')
     permissions:
       contents: read
 
