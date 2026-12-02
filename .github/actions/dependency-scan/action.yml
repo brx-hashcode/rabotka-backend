@@ -1,0 +1,140 @@
+name: Dependency scan
+description: >-
+  Trivy scan of the lockfile's dependencies for known vulnerabilities
+  (CRITICAL and HIGH that have a fixed version). Writes a table to the run
+  summary and keeps the JSON report as an artifact. Fails only for the
+  severities listed in `fail-on`; empty = report only.
+
+inputs:
+  fail-on:
+    description: >-
+      Severities that fail the job, comma-separated: '' (report only),
+      'CRITICAL', or 'CRITICAL,HIGH'.
+    default: ''
+
+outputs:
+  critical:
+    description: Fixable CRITICAL findings.
+    value: ${{ steps.summary.outputs.critical }}
+  high:
+    description: Fixable HIGH findings.
+    value: ${{ steps.summary.outputs.high }}
+  top:
+    description: The most affected packages, one per line, for a notification.
+    value: ${{ steps.summary.outputs.top }}
+  failed:
+    description: "'true' when Trivy itself could not run (no report)."
+    value: ${{ steps.summary.outputs.failed }}
+
+runs:
+  using: composite
+  steps:
+    # Pinned by commit, never by tag: in March 2026 the action's tags were
+    # force-pushed to credential-stealing code (GHSA-69fq-xp46-6x23). v0.36.0
+    # is an immutable release; the Trivy binary is pinned too.
+    # A Trivy outage (its database download, a registry) must not stop a
+    # deploy while the scan only reports; the gate fails closed once it blocks.
+    - name: Trivy
+      id: trivy
+      continue-on-error: true
+      uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+      with:
+        version: v0.76.2
+        scan-type: fs
+        scan-ref: .
+        scanners: vuln
+        severity: CRITICAL,HIGH
+        ignore-unfixed: true
+        skip-dirs: node_modules
+        trivyignores: .trivyignore
+        format: json
+        output: trivy.json
+        # The gate is the step below, so the summary and artifact always exist.
+        exit-code: '0'
+
+    - name: Summary
+      id: summary
+      shell: bash
+      env:
+        TRIVY_OUTCOME: ${{ steps.trivy.outcome }}
+      run: |
+        set -euo pipefail
+        if [ "$TRIVY_OUTCOME" != "success" ] || [ ! -s trivy.json ]; then
+          {
+            echo "## Dependency scan (Trivy)"
+            echo
+            echo "The scan could not run: see the Trivy step's log."
+          } >> "$GITHUB_STEP_SUMMARY"
+          printf 'failed=true\ncritical=0\nhigh=0\ntop=\n' >> "$GITHUB_OUTPUT"
+          echo '[]' > trivy-rows.json
+          exit 0
+        fi
+        # One row per vulnerable package version and advisory.
+        jq '[.Results[]? | .Vulnerabilities[]? | {
+              sev: .Severity, id: .VulnerabilityID, pkg: .PkgName,
+              installed: .InstalledVersion, fixed: (.FixedVersion // ""),
+              title: ((.Title // "") | gsub("\\|"; "/") | .[0:90])
+            }]
+            | unique_by(.id + " " + .pkg + " " + .installed)
+            | sort_by((if .sev == "CRITICAL" then 0 else 1 end), .pkg)' \
+          trivy.json > trivy-rows.json
+        critical=$(jq '[.[] | select(.sev == "CRITICAL")] | length' trivy-rows.json)
+        high=$(jq '[.[] | select(.sev == "HIGH")] | length' trivy-rows.json)
+        {
+          echo "## Dependency scan (Trivy)"
+          echo
+          if [ $((critical + high)) -eq 0 ]; then
+            echo "No fixable CRITICAL or HIGH vulnerability in the dependencies."
+          else
+            echo "Fixable vulnerabilities in the dependencies: **${critical} critical**, **${high} high**."
+            echo
+            echo "| Severity | Package | Installed | Fixed in | Advisory |"
+            echo "| --- | --- | --- | --- | --- |"
+            jq -r '.[0:150][] | "| \(.sev) | \(.pkg) | \(.installed) | \(.fixed) | \(.id): \(.title) |"' trivy-rows.json
+            total=$((critical + high))
+            if [ "$total" -gt 150 ]; then
+              echo
+              echo "…and $((total - 150)) more in the \`dependency-scan\` artifact."
+            fi
+          fi
+          echo
+          echo "Accepted advisories go in \`.trivyignore\`."
+        } >> "$GITHUB_STEP_SUMMARY"
+        {
+          echo "failed=false"
+          echo "critical=${critical}"
+          echo "high=${high}"
+          echo "top<<TOP_EOF"
+          jq -r 'group_by(.pkg)
+                 | map({pkg: .[0].pkg, n: length,
+                        crit: ([.[] | select(.sev == "CRITICAL")] | length)})
+                 | sort_by(-.crit, -.n) | .[0:5][]
+                 | "• \(.pkg): \(.n) \(if .n == 1 then "advisory" else "advisories" end) (\(.crit) critical)"' trivy-rows.json
+          echo "TOP_EOF"
+        } >> "$GITHUB_OUTPUT"
+
+    - name: Keep the report
+      uses: actions/upload-artifact@v4
+      with:
+        name: dependency-scan
+        path: trivy.json
+        retention-days: 14
+        if-no-files-found: ignore
+
+    - name: Gate
+      if: inputs.fail-on != ''
+      shell: bash
+      env:
+        FAIL_ON: ${{ inputs.fail-on }}
+        FAILED: ${{ steps.summary.outputs.failed }}
+      run: |
+        set -euo pipefail
+        if [ "$FAILED" = "true" ]; then
+          echo "::error::The dependency scan could not run, and ${FAIL_ON} findings block this job."
+          exit 1
+        fi
+        n=$(jq --arg s "$FAIL_ON" '($s | split(",")) as $f | [.[] | select(.sev as $v | $f | index($v))] | length' trivy-rows.json)
+        if [ "$n" -gt 0 ]; then
+          echo "::error::${n} fixable ${FAIL_ON} vulnerabilities in the dependencies (see the run summary)."
+          exit 1
+        fi
