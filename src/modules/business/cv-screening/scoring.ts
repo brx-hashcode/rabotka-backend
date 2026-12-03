@@ -183,6 +183,48 @@ export function missingMusts(musts: Record<string, MustStatus>): number {
   return Object.values(musts).filter((s) => s === 'MISSING').length;
 }
 
+/** Below this a score reads « Peu adapté » (the pages' bands: 80, 60, 40). */
+export const LOW_FIT = 40;
+
+/** Real fits first, then « Peu adapté », then those not scored yet. */
+function fitTier(score: number | null): number {
+  if (score === null) return 2;
+  return score < LOW_FIT ? 1 : 0;
+}
+
+/**
+ * The fit part of the ranking, shared by the offer's candidates (the business
+ * space's `byFit`), the CV analysis and the comparison: the scored real fits,
+ * then « Peu adapté », then those not scored yet; within each, the fewest
+ * missing must-haves, then the best score. The must-haves come before the
+ * score only within a tier: a document where nothing could be checked has
+ * every must-have « à vérifier », none missing, and must not climb above a
+ * real CV that misses one.
+ */
+export function compareFit(
+  a: { missing: number; score: number | null },
+  b: { missing: number; score: number | null },
+): number {
+  return (
+    fitTier(a.score) - fitTier(b.score) ||
+    a.missing - b.missing ||
+    (b.score ?? -1) - (a.score ?? -1)
+  );
+}
+
+/** Analysed CVs best first, as the CV analysis lists them: by fit, then the first sent. */
+export function compareResumes(
+  a: { musts_missing: number; score: number | null; created_at: Date },
+  b: { musts_missing: number; score: number | null; created_at: Date },
+): number {
+  return (
+    compareFit(
+      { missing: a.musts_missing, score: a.score },
+      { missing: b.musts_missing, score: b.score },
+    ) || a.created_at.getTime() - b.created_at.getTime()
+  );
+}
+
 export type Ranked = {
   knockedOut: boolean;
   missing: number;
@@ -191,14 +233,10 @@ export type Ranked = {
 };
 
 /**
- * The order of an offer's candidates: « éliminatoire » last, then the fewest
- * missing must-haves, the best score, and the newest.
+ * The order of an offer's candidates: « éliminatoire » last, then by fit
+ * (`compareFit`), and the newest.
  */
 export function compareRank(a: Ranked, b: Ranked): number {
   if (a.knockedOut !== b.knockedOut) return a.knockedOut ? 1 : -1;
-  return (
-    a.missing - b.missing ||
-    (b.score ?? -1) - (a.score ?? -1) ||
-    b.createdAt.getTime() - a.createdAt.getTime()
-  );
+  return compareFit(a, b) || b.createdAt.getTime() - a.createdAt.getTime();
 }

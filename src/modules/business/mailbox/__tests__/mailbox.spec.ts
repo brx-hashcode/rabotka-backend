@@ -116,6 +116,7 @@ describe('MailboxService', () => {
         upsert: jest.fn(),
         update: jest.fn(),
         delete: jest.fn(),
+        deleteMany: jest.fn(),
       },
     };
     const subscriptions: any = {
@@ -191,6 +192,40 @@ describe('MailboxService', () => {
     expect(arg.create.connected_by_profile_id).toBe('p-1');
     expect(arg.create.refresh_token_enc).not.toContain('refresh-new');
     expect(crypto.open(arg.create.refresh_token_enc)).toBe('refresh-new');
+  });
+
+  it('replaces the business’s other address on the same service', async () => {
+    const { service, prisma, gmail } = make();
+    gmail.exchange = jest.fn().mockResolvedValue({
+      access: 'a',
+      refresh: 'r',
+      expiresAt: new Date(),
+      email: 'new@zuafood.cg',
+    });
+    gmail.revoke = jest.fn().mockRejectedValue(new Error('already revoked'));
+    prisma.businessMailbox.findMany.mockResolvedValue([
+      box({ id: 'mb-old', expired_at: new Date() }),
+    ]);
+    const state = new URL(
+      (await service.connectUrl('p-1', 'gmail')).url,
+    ).searchParams.get('state')!;
+    await service.complete('gmail', 'code', state, {
+      profileId: 'p-1',
+      memberId: null,
+    });
+
+    expect(prisma.businessMailbox.findMany).toHaveBeenCalledWith({
+      where: {
+        business_id: 'biz-1',
+        provider: 'GMAIL',
+        email: { not: 'new@zuafood.cg' },
+      },
+    });
+    // Revoked like a disconnection; a refusal does not keep it.
+    expect(gmail.revoke).toHaveBeenCalledWith('refresh-1');
+    expect(prisma.businessMailbox.deleteMany).toHaveBeenCalledWith({
+      where: { id: { in: ['mb-old'] } },
+    });
   });
 
   it('connects only for the session that asked, and only once', async () => {

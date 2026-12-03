@@ -206,7 +206,40 @@ export class MailboxService {
       create: { business_id: s.b, provider, email, ...data },
       update: data,
     });
+    await this.replaceOthers(s.b, provider, email);
     return { email };
+  }
+
+  /**
+   * One mailbox per service and business: « Analyse de CV » reads from one
+   * Gmail. Connecting another address (often after the first expired)
+   * replaces the one before, revoked like a disconnection, rather than
+   * leaving it listed beside the new one, unused.
+   */
+  private async replaceOthers(
+    businessId: string,
+    provider: MailProvider,
+    email: string,
+  ) {
+    const others = await this.prisma.businessMailbox.findMany({
+      where: { business_id: businessId, provider, email: { not: email } },
+    });
+    if (others.length === 0) return;
+    const crypto = this.crypto;
+    if (crypto) {
+      for (const box of others) {
+        try {
+          await this.providers[box.provider].revoke(
+            crypto.open(box.refresh_token_enc),
+          );
+        } catch (err) {
+          this.logger.warn(`Revoking mailbox ${box.id} failed: ${String(err)}`);
+        }
+      }
+    }
+    await this.prisma.businessMailbox.deleteMany({
+      where: { id: { in: others.map((b) => b.id) } },
+    });
   }
 
   async disconnect(profileId: string, id: string) {

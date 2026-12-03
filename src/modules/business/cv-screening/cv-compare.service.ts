@@ -39,6 +39,7 @@ import type { OutputLanguage } from '../output-language';
 import { CvRestoreService, type CvAvailability } from './cv-restore.service';
 import { answersBlock, readApplicationAnswers } from './cv-assessment';
 import type { ChatReportInput } from './cv-chat-report';
+import { compareResumes } from './scoring';
 import {
   chartTools,
   criteriaLine,
@@ -163,10 +164,7 @@ export class CvCompareService {
       where: { id: { in: comparison.resume_ids } },
     });
     // Best first, as the analysis lists them.
-    resumes.sort(
-      (a, b) =>
-        a.musts_missing - b.musts_missing || (b.score ?? -1) - (a.score ?? -1),
-    );
+    resumes.sort(compareResumes);
     return {
       businessName: comparison.screening.business.name,
       jobTitle: comparison.screening.job_title,
@@ -215,16 +213,15 @@ export class CvCompareService {
       );
     }
 
-    const all = await this.prisma.cvScreeningResume.findMany({
-      where: { id: { in: comparison.resume_ids }, screening_id: screeningId },
-      // As the pages rank them: the must-haves before the score.
-      orderBy: [
-        { musts_missing: 'asc' },
-        { score: 'desc' },
-        { created_at: 'asc' },
-      ],
-      include: WITH_GRID,
-    });
+    const all = (
+      await this.prisma.cvScreeningResume.findMany({
+        where: { id: { in: comparison.resume_ids }, screening_id: screeningId },
+        include: WITH_GRID,
+      })
+    )
+      // As the pages rank them (« Peu adapté » last, then the must-haves
+      // before the score): a band SQL's ORDER BY cannot say.
+      .sort(compareResumes);
     const gone = new Set((await this.missing(all)).map((m) => m.resumeId));
     const read = await Promise.all(
       all
