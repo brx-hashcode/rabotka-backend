@@ -1,6 +1,7 @@
 import { overallScore } from '../cv-assessment';
 import {
   compareRank,
+  compareResumes,
   coverage,
   exactScore,
   experienceMark,
@@ -141,7 +142,41 @@ describe('scoring', () => {
     ).toBe(1);
   });
 
-  it('ranks knock-outs last, then missing must-haves, score and date', () => {
+  it('puts a « Peu adapté » score after real fits, even with no must-have missing', () => {
+    // A document where nothing could be checked: every must-have « à
+    // vérifier », none missing. It must not climb above a real CV that
+    // misses one.
+    const at = (d: number) => new Date(Date.UTC(2026, 10, d));
+    const row = (
+      id: string,
+      missing: number,
+      score: number | null,
+      day = 1,
+    ) => ({ id, knockedOut: false, missing, score, createdAt: at(day) });
+    const order = [
+      row('not-a-cv', 0, 0, 3),
+      row('misses-one', 1, 58),
+      row('fits', 0, 85),
+      row('weak', 0, 39),
+    ]
+      .sort(compareRank)
+      .map((r) => r.id);
+    expect(order).toEqual(['fits', 'misses-one', 'weak', 'not-a-cv']);
+  });
+
+  it('keeps the must-haves before the score above « Peu adapté »', () => {
+    const at = new Date(Date.UTC(2026, 10, 1));
+    const order = [
+      { id: 'misses-one', musts_missing: 1, score: 90, created_at: at },
+      { id: 'meets-all', musts_missing: 0, score: 45, created_at: at },
+      { id: 'low', musts_missing: 0, score: 20, created_at: at },
+    ]
+      .sort(compareResumes)
+      .map((r) => r.id);
+    expect(order).toEqual(['meets-all', 'misses-one', 'low']);
+  });
+
+  it('ranks knock-outs last, the scored before the rest, then missing must-haves, score and date', () => {
     const at = (d: number) => new Date(Date.UTC(2026, 10, d));
     const row = (
       id: string,
@@ -164,8 +199,8 @@ describe('scoring', () => {
       'best',
       'new',
       'old',
-      'unscored',
       'missing',
+      'unscored',
       'knocked',
     ]);
   });
