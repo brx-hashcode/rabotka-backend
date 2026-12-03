@@ -35,8 +35,23 @@ type VisioInterview = {
   starts_at: Date;
   duration_minutes: number;
   ended_at?: Date | null;
+  offer_id?: string | null;
+  application_id?: string | null;
+  external_application_id?: string | null;
+  cv_resume_id?: string | null;
+  candidate_email?: string | null;
   business: { name: string; profile?: { avatar_url: string | null } | null };
   offer?: { description: string | null } | null;
+};
+
+/** The interviewed candidate's ids, as the interview list gives them. */
+export type VisioCandidate = {
+  offerId: string | null;
+  applicationId: string | null;
+  externalApplicationId: string | null;
+  cvResumeId: string | null;
+  /** Null for a Rabotka applicant: their e-mail is never shown. */
+  email: string | null;
 };
 
 export type VisioJoin = {
@@ -54,6 +69,11 @@ export type VisioJoin = {
   endedAt: string | null;
   /** The host only: for the « Compte rendu » beside the call. */
   interviewId?: string;
+  /**
+   * The host only: who was interviewed, for what happens next on the page
+   * after the call (their application, their verdict, another interview).
+   */
+  candidate?: VisioCandidate;
 } &
   /** Our own Jitsi (visio.hashcode.digital; localhost:8000 in development). */
   (
@@ -228,7 +248,9 @@ export class InterviewVisioService {
       /** Ended by the business: the page shows it over, not the call. */
       endedAt: interview.ended_at?.toISOString() ?? null,
       // The host's page keeps the « Compte rendu » notes beside the call.
-      ...(user.host ? { interviewId: interview.id } : {}),
+      ...(user.host
+        ? { interviewId: interview.id, candidate: candidateOf(interview) }
+        : {}),
     };
   }
 
@@ -251,4 +273,14 @@ export class InterviewVisioService {
     });
     return { ...base, ...join };
   }
+}
+
+function candidateOf(i: VisioInterview): VisioCandidate {
+  return {
+    offerId: i.offer_id ?? null,
+    applicationId: i.application_id ?? null,
+    externalApplicationId: i.external_application_id ?? null,
+    cvResumeId: i.cv_resume_id ?? null,
+    email: i.application_id ? null : (i.candidate_email ?? null),
+  };
 }
