@@ -97,6 +97,30 @@ describe('InterviewVisioService', () => {
     expect(claims.context.features).toEqual({ transcription: true });
   });
 
+  it('tells the host who was interviewed, for what comes after the call', async () => {
+    const { service } = setup(
+      JITSI,
+      interview({
+        offer_id: 'o1',
+        application_id: 'a1',
+        external_application_id: null,
+        cv_resume_id: null,
+        candidate_email: 'awa@example.com',
+      }),
+    );
+    const join = await service.asHost('p1', 'm1', ROOM);
+    // A Rabotka applicant's e-mail is never shown.
+    expect(join.candidate).toEqual({
+      offerId: 'o1',
+      applicationId: 'a1',
+      externalApplicationId: null,
+      cvResumeId: null,
+      email: null,
+    });
+    const guest = await service.asGuest(ROOM);
+    expect(guest).not.toHaveProperty('candidate');
+  });
+
   it('names the account holder by their own row, not the company', async () => {
     const { service, prisma } = setup(JITSI);
     prisma.businessMember.findFirst.mockResolvedValue({

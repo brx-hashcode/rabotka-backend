@@ -120,6 +120,8 @@ export type InterviewReportJob = {
 
 /** After « Terminer », the time left to add a note before the report is written. */
 export const AFTER_CALL_DELAY_MS = 2 * 60_000;
+/** A note saved while it waits: at least this long before it is written. */
+export const NOTE_GRACE_MS = 60_000;
 /** An interview nobody ended is closed this long after its planned end. */
 export const FORGOTTEN_END_MS = 30 * 60_000;
 
@@ -166,7 +168,37 @@ export class InterviewReportService {
       },
       update: { notes: clean, updated_by_member_id: actor.memberId ?? null },
     });
-    return view(saved);
+    return view(await this.holdWhileWriting(interviewId, saved));
+  }
+
+  /**
+   * A note typed or dictated while the report waits after the call: the
+   * report is not written under it. Less than NOTE_GRACE_MS left, the
+   * delayed job and its time move to NOTE_GRACE_MS after this save, so the
+   * end of the sentence goes in. Never fails the save.
+   */
+  private async holdWhileWriting<
+    R extends { writing_started_at?: Date | null },
+  >(interviewId: string, saved: R): Promise<R> {
+    if (!scheduled(saved)) return saved;
+    const left = saved.writing_started_at!.getTime() - Date.now();
+    if (left >= NOTE_GRACE_MS) return saved;
+    try {
+      const job = await this.queue
+        .getQueue(INTERVIEW_REPORT_QUEUE)
+        .getJob(afterCallJobId(interviewId));
+      if (!job || !(await job.isDelayed())) return saved;
+      await job.changeDelay(NOTE_GRACE_MS);
+      return (await this.prisma.interviewReport.update({
+        where: { interview_id: interviewId },
+        data: { writing_started_at: new Date(Date.now() + NOTE_GRACE_MS) },
+      })) as unknown as R;
+    } catch (err) {
+      this.logger.warn(
+        `Interview report ${interviewId} not held: ${err instanceof Error ? err.message : String(err)}`,
+      );
+      return saved;
+    }
   }
 
   /**

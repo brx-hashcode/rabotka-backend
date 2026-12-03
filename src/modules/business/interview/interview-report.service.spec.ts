@@ -1,5 +1,6 @@
 import {
   AFTER_CALL_DELAY_MS,
+  NOTE_GRACE_MS,
   InterviewReportService,
 } from './interview-report.service';
 import {
@@ -506,6 +507,44 @@ describe('the report after the call', () => {
     expect(queue.addJob).not.toHaveBeenCalled();
     expect(v.writing).toBe(true);
     expect(v.scheduledFor).toBeNull();
+  });
+
+  it('a note saved in the last minute pushes the writing back, not under it', async () => {
+    const soon = new Date(Date.now() + 10_000);
+    const { service, prisma, delayed } = setup([]);
+    prisma.interviewReport.upsert.mockResolvedValueOnce({
+      notes: NOTES,
+      report: null,
+      generated_at: null,
+      sent_at: null,
+      updated_at: new Date(),
+      writing_started_at: soon,
+    });
+    const changeDelay = jest.fn().mockResolvedValue(undefined);
+    Object.assign(delayed, { changeDelay });
+    const v = await service.saveNotes(actor, 'i1', NOTES);
+    expect(changeDelay).toHaveBeenCalledWith(NOTE_GRACE_MS);
+    const at = prisma.interviewReport.update.mock.calls[0][0].data
+      .writing_started_at as Date;
+    expect(at.getTime()).toBeGreaterThan(Date.now() + NOTE_GRACE_MS - 1000);
+    expect(new Date(v.scheduledFor!).getTime()).toBe(at.getTime());
+  });
+
+  it('a note saved with time to spare leaves the writing where it was', async () => {
+    const { service, prisma, delayed } = setup([]);
+    prisma.interviewReport.upsert.mockResolvedValueOnce({
+      notes: NOTES,
+      report: null,
+      generated_at: null,
+      sent_at: null,
+      updated_at: new Date(),
+      writing_started_at: new Date(Date.now() + 90_000),
+    });
+    const changeDelay = jest.fn();
+    Object.assign(delayed, { changeDelay });
+    await service.saveNotes(actor, 'i1', NOTES);
+    expect(changeDelay).not.toHaveBeenCalled();
+    expect(prisma.interviewReport.update).not.toHaveBeenCalled();
   });
 
   it('says when it will be written while it waits', async () => {
