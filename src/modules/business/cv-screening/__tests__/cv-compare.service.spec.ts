@@ -6,6 +6,8 @@ const scored = (id: string, over: Record<string, unknown> = {}) => ({
   status: 'SCORED',
   storage_key: `k/${id}`,
   score: 70,
+  musts_missing: 0,
+  created_at: new Date('2026-10-27T09:00:00Z'),
   summary: `Résumé ${id}`,
   strengths: ['Fort'],
   gaps: [],

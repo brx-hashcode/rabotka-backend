@@ -1,4 +1,5 @@
 import { rabotkaLogoDataUri } from '../../../common/utils/rabotka-logo';
+import { LOW_FIT } from './scoring';
 
 /**
  * A CV conversation (one CV, or several compared) as a document to keep.
@@ -52,7 +53,7 @@ const SUBTLE = '#5A655F';
 export function verdict(score: number): string {
   if (score >= 80) return 'Très adapté';
   if (score >= 60) return 'Adapté';
-  if (score >= 40) return 'Partiel';
+  if (score >= LOW_FIT) return 'Partiel';
   return 'Peu adapté';
 }
 

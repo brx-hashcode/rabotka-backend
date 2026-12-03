@@ -62,6 +62,7 @@ import {
   type MarkedCv,
 } from './cv-marking';
 import { offerBrief, OFFER_BRIEF } from './offer-brief';
+import { compareResumes, LOW_FIT } from './scoring';
 import { cvScoringModel, parseSpec } from '../../rag/llm/models.config';
 import { addMonthsClamped } from '../subscription/subscription-rules';
 import { deleteCvObjects, forgetCv } from './cv-forget';
@@ -1258,8 +1259,8 @@ function counts(
     bands: {
       very: scores.filter((n) => n >= 80).length,
       good: scores.filter((n) => n >= 60 && n < 80).length,
-      partial: scores.filter((n) => n >= 40 && n < 60).length,
-      low: scores.filter((n) => n < 40).length,
+      partial: scores.filter((n) => n >= LOW_FIT && n < 60).length,
+      low: scores.filter((n) => n < LOW_FIT).length,
     },
   };
 }
@@ -1302,9 +1303,7 @@ export function screeningDetail(s: ScreeningRow) {
       STATUS_ORDER[a.status] - STATUS_ORDER[b.status] ||
       // On other criteria than the grid in use: after those that are.
       Number(isStale(a)) - Number(isStale(b)) ||
-      a.musts_missing - b.musts_missing ||
-      (b.score ?? -1) - (a.score ?? -1) ||
-      a.created_at.getTime() - b.created_at.getTime(),
+      compareResumes(a, b),
   );
   let rank = 0;
   return {
