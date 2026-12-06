@@ -27,6 +27,14 @@ export type FlowContext = {
   interestSignalService: InterestSignalService;
   invoiceService: InvoiceService;
   portfolioService: PortfolioService;
+  /**
+   * XAF amounts as a profile reads them (« 0,2 $ »); undefined, say FCFA.
+   * Optional: the specs build contexts without it.
+   */
+  localMoney?: (
+    profileId: string,
+    xafs: number[],
+  ) => Promise<((xaf: number) => string) | undefined>;
 };
 
 export type FlowResult = {

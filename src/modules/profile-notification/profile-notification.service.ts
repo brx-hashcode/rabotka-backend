@@ -1,4 +1,5 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
+import { ModuleRef } from '@nestjs/core';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import {
   AccountStatus,
@@ -11,6 +12,7 @@ import {
 import { PrismaService } from '../../common/services/prisma/prisma.service';
 import { IdempotencyService } from '../../common/services/idempotency/idempotency.service';
 import { SystemConfigService } from '../system-config/system-config.service';
+import { localMoney } from '../payment-request/local-money.token';
 import { ProfileNotificationsGateway } from './profile-notifications.gateway';
 import { ProfileWebPushService } from './profile-web-push.service';
 import {
@@ -22,6 +24,7 @@ import {
   type ProfileViewsThresholdPayload,
 } from './profile-notification.events';
 import {
+  notificationMoney,
   renderNotification,
   type NotificationInput,
 } from './notification-catalog';
@@ -127,6 +130,9 @@ export class ProfileNotificationService {
     private readonly gateway: ProfileNotificationsGateway,
     private readonly events: EventEmitter2,
     private readonly push: ProfileWebPushService,
+    // Appended and optional: the specs build this service positionally.
+    // Resolves PaymentRequestService lazily, as WhatsappService does.
+    @Optional() private readonly moduleRef?: ModuleRef,
   ) {}
 
   /**
@@ -231,6 +237,13 @@ export class ProfileNotificationService {
     input: NotificationInput,
   ): Promise<NotificationInput> {
     if (
+      input.type === 'PAYMENT_SUCCEEDED' ||
+      input.type === 'PAYMENT_FAILED' ||
+      input.type === 'UNLOCK_CONVERTED_TO_CREDIT'
+    ) {
+      return { ...input, money: await this.moneyOf(recipientId, input) };
+    }
+    if (
       input.type !== 'CONTACT_UNLOCKED' ||
       input.recipientRole !== 'EMPLOYER'
     ) {
@@ -243,6 +256,20 @@ export class ProfileNotificationService {
     return recipient?.is_business
       ? { ...input, recipientRole: 'BUSINESS' }
       : input;
+  }
+
+  /**
+   * An amount as the recipient reads it: a payment in what its network was
+   * charged, else XAF said in the recipient's currency, converted as checkout
+   * would. Undefined (said in FCFA) when that cannot be worked out.
+   */
+  private async moneyOf(
+    recipientId: string,
+    input: { amount: number; currency?: string | null },
+  ): Promise<string | undefined> {
+    if (input.currency) return notificationMoney(input.amount, input.currency);
+    const money = await localMoney(this.moduleRef, recipientId, [input.amount]);
+    return money?.(input.amount).replace(/\u202f|\u00a0/g, ' ');
   }
 
   /**

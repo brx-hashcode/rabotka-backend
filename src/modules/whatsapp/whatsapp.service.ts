@@ -6,8 +6,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
-import type { PaymentRequestService } from '../payment-request/payment-request.service';
-import { LOCAL_MONEY } from '../payment-request/local-money.token';
+import { localMoney } from '../payment-request/local-money.token';
 import { ConfigService } from '@nestjs/config';
 import Redis from 'ioredis';
 import {
@@ -158,25 +157,11 @@ export class WhatsAppService {
    * import this one) and may not be registered in every process — `get`
    * throws then.
    */
-  private async moneyFor(
+  private moneyFor(
     profileId: string,
     xafs: number[],
   ): Promise<((xaf: number) => string) | undefined> {
-    try {
-      if (!this.moduleRef) return undefined;
-      // By a string token, with a type-only import: payment-request.service
-      // imports this file, and importing its class back would leave one of
-      // the two undefined while the other loads (Nest then fails to boot).
-      const payments = this.moduleRef.get<PaymentRequestService>(LOCAL_MONEY, {
-        strict: false,
-      });
-      return await payments?.moneyFormatterForProfile(profileId, xafs);
-    } catch (err) {
-      this.logger.debug(
-        `Amounts said in FCFA for profile ${profileId}: ${err instanceof Error ? err.message : String(err)}`,
-      );
-      return undefined;
-    }
+    return localMoney(this.moduleRef, profileId, xafs);
   }
 
   /** Which provider is actually sending. For logs and the admin status endpoint. */

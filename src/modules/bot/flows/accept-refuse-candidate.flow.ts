@@ -15,6 +15,14 @@ export type AcceptRefuseContext = {
   contactUnlockService: ContactUnlockService;
   walletService: WalletService;
   systemConfigService: SystemConfigService;
+  /**
+   * XAF amounts as a profile reads them (« 0,2 $ »); undefined, say FCFA.
+   * Optional: the specs build contexts without it.
+   */
+  localMoney?: (
+    profileId: string,
+    xafs: number[],
+  ) => Promise<((xaf: number) => string) | undefined>;
 };
 
 export type FlowResult = {
@@ -108,6 +116,12 @@ async function handleAcceptRefuseStep1(args: StepArgs): Promise<FlowResult> {
         // so the 24h window is open and this needs no approval. The outbound
         // processor rewrites the link into a one-tap `/s/<code>` so the page
         // opens signed in.
+        const money = await ctx.localMoney?.(profile.id, [
+          fees.employerFeeFcfa,
+        ]);
+        const fee = money
+          ? money(fees.employerFeeFcfa)
+          : `${fees.employerFeeFcfa} FCFA`;
         const scopeNote = isMultiPerson
           ? `\nCe paiement couvre *tous les candidats acceptés* pour ce poste.`
           : '';
@@ -119,7 +133,7 @@ async function handleAcceptRefuseStep1(args: StepArgs): Promise<FlowResult> {
               '',
               'Le travailleur a été notifié.',
               '',
-              `Il reste une étape : réglez les frais de déverrouillage (*${fees.employerFeeFcfa} FCFA*) pour recevoir les coordonnées de *${workerName}*.${scopeNote}`,
+              `Il reste une étape : réglez les frais de déverrouillage (*${fee}*) pour recevoir les coordonnées de *${workerName}*.${scopeNote}`,
               '',
               `${APP_BASE_URL}/candidatures/${attempt.application_id}/paiement`,
             ].join('\n'),

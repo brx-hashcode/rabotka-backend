@@ -1472,28 +1472,26 @@ export class MatchingService {
       );
     }
 
-    const [jobs, workers, employers] = await Promise.all([
-      this.prisma.jobOffer.findMany({
-        where: { ...pending, status: { not: 'CANCELLED' } },
-        select: { id: true },
-      }),
-      this.prisma.profile.findMany({
-        where: {
-          ...pending,
-          profile_type: 'WORKER',
-          status: 'ACTIVE',
-        },
-        select: { id: true },
-      }),
-      this.prisma.profile.findMany({
-        where: {
-          ...pending,
-          profile_type: 'EMPLOYER',
-          status: 'ACTIVE',
-        },
-        select: { id: true },
-      }),
-    ]);
+    // The three sets the index holds, among the rows `stamp` selects.
+    const find = (stamp: Record<string, unknown>) =>
+      Promise.all([
+        this.prisma.jobOffer.findMany({
+          where: { ...stamp, status: { not: 'CANCELLED' } },
+          select: { id: true },
+        }),
+        this.prisma.profile.findMany({
+          where: { ...stamp, profile_type: 'WORKER', status: 'ACTIVE' },
+          select: { id: true },
+        }),
+        this.prisma.profile.findMany({
+          where: { ...stamp, profile_type: 'EMPLOYER', status: 'ACTIVE' },
+          select: { id: true },
+        }),
+      ]);
+    // Every successful index stamps the row; one still stamped before the
+    // pass began failed in it (a dropped connection, a Qdrant hiccup).
+    const passStartedAt = new Date();
+    const [jobs, workers, employers] = await find(pending);
 
     this.logger.log(
       `reindexPending: ${jobs.length} jobs, ${workers.length} workers, ${employers.length} employers` +
@@ -1512,16 +1510,43 @@ export class MatchingService {
       }
     };
 
-    await batchProcess(jobs, (id) => this.indexJobOffer(id));
-    await batchProcess(workers, (id) => this.indexWorkerProfile(id));
-    await batchProcess(employers, (id) => this.indexEmployerProfile(id));
+    const indexAll = async (
+      sets: [{ id: string }[], { id: string }[], { id: string }[]],
+    ) => {
+      await batchProcess(sets[0], (id) => this.indexJobOffer(id));
+      await batchProcess(sets[1], (id) => this.indexWorkerProfile(id));
+      await batchProcess(sets[2], (id) => this.indexEmployerProfile(id));
+    };
+    await indexAll([jobs, workers, employers]);
+
+    // The wide pass is the only one that rewrites a point stamped before it:
+    // once the version is recorded, a later scan looks for null stamps only.
+    // So what failed in it is retried now, once, rather than left behind
+    // with the old payload for good.
+    if (schemaChanged) {
+      const missedWhere = {
+        OR: [
+          { vector_indexed_at: null },
+          { vector_indexed_at: { lt: passStartedAt } },
+        ],
+      };
+      const missed = await find(missedWhere);
+      if (missed.some((set) => set.length > 0)) {
+        await indexAll(missed);
+        const still = (await find(missedWhere)).flat().map((r) => r.id);
+        if (still.length > 0) {
+          this.logger.warn(
+            `Index payload schema ${INDEX_SCHEMA_VERSION}: ${still.length} point(s) still on the old payload after a retry — ${still.slice(0, 20).join(', ')}`,
+          );
+        }
+      }
+    }
 
     await this.sweepOrphanedProfilePoints();
 
-    // Recorded only after the whole pass, and only when the pass was the wide
-    // one. Each `index*` call swallows its own errors, so a partial rewrite ends
-    // here looking successful — but the next scan re-picks whatever still has an
-    // old stamp, and marking the version early would cancel that safety net.
+    // Recorded only after the whole pass (and its retry), and only when the
+    // pass was the wide one: marking it early would turn the geo filters on
+    // while points still lack the fields they read.
     if (schemaChanged) {
       await this.systemConfig.setIndexSchemaVersion(INDEX_SCHEMA_VERSION);
       this.logger.log(

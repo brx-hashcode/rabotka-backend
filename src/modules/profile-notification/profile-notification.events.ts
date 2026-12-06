@@ -34,6 +34,8 @@ export function paymentFailedNotification(request: {
   profile_id: string;
   amount: unknown;
   request_type?: PaymentRequestType | null;
+  charged_currency?: string | null;
+  charged_amount?: unknown;
 }): ProfileNotificationEventPayload {
   return {
     recipientId: request.profile_id,
@@ -41,10 +43,31 @@ export function paymentFailedNotification(request: {
     dedupeTtlSeconds: 30 * 24 * 3600,
     input: {
       type: 'PAYMENT_FAILED',
-      amount: Number(request.amount) || 0,
+      ...paymentAmount(request),
       kind: paymentKindOf(request.request_type),
     },
   };
+}
+
+/**
+ * A payment's amount as its payer was asked for it: what the network was
+ * charged when that is known, else the XAF of the books (said in the payer's
+ * currency later, by ProfileNotificationService).
+ */
+export function paymentAmount(request: {
+  amount: unknown;
+  charged_currency?: string | null;
+  charged_amount?: unknown;
+}): { amount: number; currency?: string } {
+  const charged = Number(request.charged_amount);
+  if (
+    request.charged_currency &&
+    request.charged_amount != null &&
+    Number.isFinite(charged)
+  ) {
+    return { amount: charged, currency: request.charged_currency };
+  }
+  return { amount: Number(request.amount) || 0 };
 }
 
 export const PROFILE_VIEWS_THRESHOLD_EVENT =

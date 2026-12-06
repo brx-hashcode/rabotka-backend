@@ -1,4 +1,12 @@
-import { Injectable, Logger, forwardRef, Inject } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  forwardRef,
+  Inject,
+  Optional,
+} from '@nestjs/common';
+import { ModuleRef } from '@nestjs/core';
+import { localMoney } from '../../payment-request/local-money.token';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { AdminNotificationEvent } from '../../../common/events/admin-notification.events';
 import { VovaService } from '../../rag/vova.service';
@@ -167,6 +175,8 @@ export class BotOrchestratorService {
     @Inject(forwardRef(() => VovaService))
     private readonly vova: VovaService,
     private readonly events: EventEmitter2,
+    // Appended and optional: the specs build this service positionally.
+    @Optional() private readonly moduleRef?: ModuleRef,
   ) {}
 
   /**
@@ -807,6 +817,8 @@ export class BotOrchestratorService {
       interestSignalService: this.interestSignalService,
       invoiceService: this.invoiceService,
       portfolioService: this.portfolioService,
+      localMoney: (profileId, xafs) =>
+        localMoney(this.moduleRef, profileId, xafs),
     };
   }
 

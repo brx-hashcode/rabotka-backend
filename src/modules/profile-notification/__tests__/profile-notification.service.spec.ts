@@ -116,6 +116,72 @@ describe('ProfileNotificationService', () => {
     );
   });
 
+  describe('amounts in the recipient’s currency', () => {
+    function withLocalMoney(format?: (xaf: number) => string) {
+      const payments = {
+        moneyFormatterForProfile: jest.fn().mockResolvedValue(format),
+      };
+      const moduleRef = {
+        get: jest.fn(() => {
+          if (!format) throw new Error('not registered');
+          return payments;
+        }),
+      };
+      return {
+        payments,
+        service: new ProfileNotificationService(
+          prisma as never,
+          idempotency as never,
+          systemConfig as never,
+          gateway as never,
+          events as never,
+          push as never,
+          moduleRef as never,
+        ),
+      };
+    }
+    const bodyWritten = () =>
+      prisma.profileNotification.create.mock.calls[0][0].data.body as string;
+
+    it('says a payment in what the network was charged', async () => {
+      const { service: s, payments } = withLocalMoney(() => 'unused');
+      await s.create({
+        recipientId: WORKER_ID,
+        input: {
+          type: 'PAYMENT_SUCCEEDED',
+          amount: 1.5,
+          currency: 'USD',
+          kind: 'WALLET_TOP_UP',
+        },
+      });
+      expect(bodyWritten()).toContain('Votre paiement de 1,50 $ pour');
+      expect(payments.moneyFormatterForProfile).not.toHaveBeenCalled();
+    });
+
+    it('converts XAF credited to the wallet', async () => {
+      const { service: s, payments } = withLocalMoney(() => '0,9\u00a0$');
+      await s.create({
+        recipientId: WORKER_ID,
+        input: { type: 'UNLOCK_CONVERTED_TO_CREDIT', amount: 500 },
+      });
+      expect(payments.moneyFormatterForProfile).toHaveBeenCalledWith(
+        WORKER_ID,
+        [500],
+      );
+      // Plain spaces: some Android WebView fonts draw U+00A0 as a box.
+      expect(bodyWritten()).toContain('0,9 $ ont été crédités');
+    });
+
+    it('says FCFA when the currency cannot be worked out', async () => {
+      const { service: s } = withLocalMoney(undefined);
+      await s.create({
+        recipientId: WORKER_ID,
+        input: { type: 'UNLOCK_CONVERTED_TO_CREDIT', amount: 500 },
+      });
+      expect(bodyWritten()).toContain('500 FCFA ont été crédités');
+    });
+  });
+
   describe('profileViewBody', () => {
     it('names the sector and city', () => {
       expect(profileViewBody('Restauration', 'Brazzaville')).toBe(
