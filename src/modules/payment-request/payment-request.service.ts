@@ -31,6 +31,7 @@ import {
 import { randomUUID } from 'node:crypto';
 import {
   notifyProfile,
+  paymentAmount,
   paymentFailedNotification,
 } from '../profile-notification/profile-notification.events';
 import {
@@ -1113,7 +1114,7 @@ export class PaymentRequestService {
       recipientId: request.profile_id,
       input: {
         type: 'PAYMENT_SUCCEEDED',
-        amount: context.amount,
+        ...paymentAmount({ ...request, amount: context.amount }),
         kind: paymentKindOf(request.request_type),
       },
     });
@@ -1513,7 +1514,7 @@ export class PaymentRequestService {
             request.profile.first_name,
             {
               description: context.paymentDescription,
-              amount: context.amount,
+              ...paymentAmount({ ...request, amount: context.amount }),
               paidAt: new Date(),
               method:
                 MOBILE_NETWORKS.find((n) => n.key === network)?.label ??

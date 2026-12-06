@@ -6,6 +6,7 @@ import { kycRejectedEmail } from '../kyc-rejected';
 import { kycReviewRequestedEmail } from '../kyc-review-requested';
 import { paymentRejectedEmail } from '../payment-rejected';
 import { paymentReceiptEmail, paymentReceiptSubject } from '../payment-success';
+import { referralRewardedEmail } from '../referral-rewarded';
 
 describe('Mail Templates', () => {
   describe('eventCreatedEmail', () => {
@@ -204,6 +205,16 @@ describe('Mail Templates', () => {
       expect(html).toContain('Votre facture est jointe à ce message');
     });
 
+    it('says the amount in the currency the network charged', () => {
+      const html = paymentReceiptEmail('Alice', {
+        ...receipt,
+        amount: 2.5,
+        currency: 'USD',
+      });
+      expect(html).toContain('2,50\u00a0$');
+      expect(html).not.toContain('FCFA');
+    });
+
     it('still confirms the payment when the PDF could not be made', () => {
       const html = paymentReceiptEmail('Alice', {
         ...receipt,
@@ -256,6 +267,28 @@ describe('Mail Templates', () => {
       });
       expect(html).toContain('Travailleur');
       expect(html).not.toContain('Travailleur ·');
+    });
+  });
+
+  describe('referralRewardedEmail', () => {
+    it('says the credit in the parrain’s currency when given', () => {
+      const html = referralRewardedEmail('Awa', {
+        refereeName: 'Jo',
+        creditedAmount: 500,
+        creditedMoney: '0,9 $',
+        appUrl: 'https://www.rabotka.work',
+      });
+      expect(html).toContain('<strong>0,9 $</strong>');
+      expect(html).not.toContain('FCFA');
+    });
+
+    it('in FCFA otherwise', () => {
+      const html = referralRewardedEmail('Awa', {
+        refereeName: 'Jo',
+        creditedAmount: 500,
+        appUrl: 'https://www.rabotka.work',
+      });
+      expect(html).toContain('500 FCFA');
     });
   });
 });

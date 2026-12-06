@@ -6,6 +6,8 @@ export type ReferralRewardedEmailOptions = {
   refereeName: string;
   /** What this recipient received, in FCFA. */
   creditedAmount: number;
+  /** `creditedAmount` (XAF) as the parrain reads it; FCFA when absent. */
+  creditedMoney?: string;
   /** Where the CTA points. Not a one-tap link — those are minted for WhatsApp. */
   appUrl: string;
   audience?: EmailAudience;
@@ -33,6 +35,7 @@ export function referralRewardedEmail(
   {
     refereeName,
     creditedAmount,
+    creditedMoney,
     appUrl,
     audience = 'worker',
   }: ReferralRewardedEmailOptions,
@@ -47,7 +50,7 @@ export function referralRewardedEmail(
 
     <p>
       🎁 Un crédit de
-      <strong>${escapeHtml(creditedAmount.toLocaleString('fr-FR'))} FCFA</strong>
+      <strong>${escapeHtml(creditedMoney ?? `${creditedAmount.toLocaleString('fr-FR')} FCFA`)}</strong>
       a été ajouté à votre portefeuille. Vous pouvez l'utiliser dès maintenant
       pour débloquer un contact.
     </p>

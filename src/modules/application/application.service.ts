@@ -29,6 +29,8 @@ import {
   forwardRef,
 } from '@nestjs/common';
 import { AnswerFilesService } from '../answer-files/answer-files.service';
+import { ModuleRef } from '@nestjs/core';
+import { localMoney } from '../payment-request/local-money.token';
 import { EventEmitter2, OnEvent } from '@nestjs/event-emitter';
 import { jobLocationLabel } from '../../common/utils/job-location.util';
 import { AdminNotificationEvent } from '../../common/events/admin-notification.events';
@@ -396,6 +398,9 @@ export class ApplicationService {
     private readonly jobEvents: JobEventsGateway,
     // Optional: test modules that never apply with a file need not provide it.
     @Optional() private readonly answerFiles?: AnswerFilesService,
+    // Appended and optional, like answerFiles: says amounts in the worker's
+    // currency (`localMoney`), FCFA without it.
+    @Optional() private readonly moduleRef?: ModuleRef,
   ) {}
 
   /**
@@ -1528,9 +1533,15 @@ export class ApplicationService {
             suspension_source: SuspensionSource.UNPAID_PENALTIES,
           },
         });
+        // The reason above is for the admin, in the books' francs; the
+        // worker reads the total in their own currency.
+        const money = await localMoney(this.moduleRef, workerId, [total]);
+        const said = money
+          ? money(total)
+          : `${total.toLocaleString('fr-FR')} FCFA`;
         await this.botNotification.sendMessage(
           workerProfile.phone,
-          `⚠️ Compte suspendu\n\nVotre compte Rabotka a été suspendu en raison de ${unpaidCount} pénalités impayées\n(total : ${total.toLocaleString('fr-FR')} FCFA).\n\nVous ne pouvez plus accéder aux fonctionnalités tant que vos pénalités ne sont pas réglées.\n\n1 – Régler mes pénalités\n2 – Annuler`,
+          `⚠️ Compte suspendu\n\nVotre compte Rabotka a été suspendu en raison de ${unpaidCount} pénalités impayées\n(total : ${said}).\n\nVous ne pouvez plus accéder aux fonctionnalités tant que vos pénalités ne sont pas réglées.\n\n1 – Régler mes pénalités\n2 – Annuler`,
         );
       }
     }

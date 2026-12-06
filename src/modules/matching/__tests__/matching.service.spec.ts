@@ -1135,6 +1135,62 @@ describe('MatchingService', () => {
         await service.reindexPending();
         expect(systemConfig.setIndexSchemaVersion).not.toHaveBeenCalled();
       });
+
+      // Once the version is recorded, a scan only looks for null stamps: a
+      // point that failed in the wide pass (a dropped connection) would keep
+      // its old payload for good. It is retried before the version moves.
+      it('retries what the wide pass missed, once, before recording', async () => {
+        systemConfig.getIndexSchemaVersion.mockResolvedValue(
+          INDEX_SCHEMA_VERSION - 1,
+        );
+        const index = jest
+          .spyOn(service, 'indexJobOffer')
+          .mockResolvedValue(undefined);
+        prisma.jobOffer.findMany
+          .mockResolvedValueOnce([{ id: 'jo-1' }, { id: 'jo-2' }]) // the pass
+          .mockResolvedValueOnce([{ id: 'jo-2' }]) // still stamped before it
+          .mockResolvedValueOnce([]); // after the retry
+
+        await service.reindexPending();
+
+        expect(index.mock.calls.map(([id]) => id)).toEqual([
+          'jo-1',
+          'jo-2',
+          'jo-2',
+        ]);
+        const missedWhere = prisma.jobOffer.findMany.mock.calls[1][0].where;
+        expect(missedWhere.OR).toEqual([
+          { vector_indexed_at: null },
+          { vector_indexed_at: { lt: expect.any(Date) } },
+        ]);
+        expect(systemConfig.setIndexSchemaVersion).toHaveBeenCalledWith(
+          INDEX_SCHEMA_VERSION,
+        );
+      });
+
+      it('names what still failed after the retry, and moves on', async () => {
+        systemConfig.getIndexSchemaVersion.mockResolvedValue(
+          INDEX_SCHEMA_VERSION - 1,
+        );
+        jest.spyOn(service, 'indexJobOffer').mockResolvedValue(undefined);
+        const warn = jest
+          .spyOn((service as any).logger, 'warn')
+          .mockImplementation(() => undefined);
+        prisma.jobOffer.findMany
+          .mockResolvedValueOnce([{ id: 'jo-1' }])
+          .mockResolvedValueOnce([{ id: 'jo-1' }])
+          .mockResolvedValueOnce([{ id: 'jo-1' }]);
+
+        await service.reindexPending();
+
+        expect(warn).toHaveBeenCalledWith(expect.stringContaining('jo-1'));
+        expect(systemConfig.setIndexSchemaVersion).toHaveBeenCalled();
+      });
+
+      it('does not look for misses on an ordinary pass', async () => {
+        await service.reindexPending();
+        expect(prisma.jobOffer.findMany).toHaveBeenCalledTimes(1);
+      });
     });
 
     /**

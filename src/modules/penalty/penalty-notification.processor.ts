@@ -1,4 +1,6 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
+import { ModuleRef } from '@nestjs/core';
+import { localMoney } from '../payment-request/local-money.token';
 import { PrismaService } from '../../common/services/prisma/prisma.service';
 import { QueueService } from '../../common/services/queue/queue.service';
 import { PENALTY_NOTIFICATIONS_QUEUE } from '../../common/services/queue/queue.module';
@@ -22,6 +24,8 @@ export class PenaltyNotificationProcessor {
     private readonly whatsApp: WhatsAppService,
     private readonly loginLink: WhatsAppLoginLinkService,
     private readonly systemConfig: SystemConfigService,
+    // Appended and optional: the specs build this processor positionally.
+    @Optional() private readonly moduleRef?: ModuleRef,
   ) {}
 
   async process(job: {
@@ -132,11 +136,17 @@ export class PenaltyNotificationProcessor {
     });
 
     const dayNumber = penalty.notification_count + 1;
+    const amount = Number(penalty.amount);
+    const unpaid = Number(totalUnpaid._sum.amount ?? penalty.amount);
     const text = formatPenaltyReminderDay({
       firstName: penalty.profile.first_name ?? '',
-      amount: Number(penalty.amount),
+      amount,
       dayNumber,
-      totalUnpaid: Number(totalUnpaid._sum.amount ?? penalty.amount),
+      totalUnpaid: unpaid,
+      money: await localMoney(this.moduleRef, penalty.profile_id, [
+        amount,
+        unpaid,
+      ]),
     });
 
     // Sent as a free message with a button, which WhatsApp only delivers while

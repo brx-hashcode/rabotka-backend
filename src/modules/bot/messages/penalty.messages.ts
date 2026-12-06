@@ -19,7 +19,7 @@ function formatDateShort(d: Date): string {
   });
 }
 
-function fcfa(amount: number): string {
+function fcfaOf(amount: number): string {
   return `${amount.toLocaleString('fr-FR')} FCFA`;
 }
 
@@ -43,8 +43,11 @@ export function formatPenaltyReminderDay(params: {
   dayNumber: number;
   totalUnpaid: number;
   daysUntilBlock?: number;
+  /** XAF said in the worker's currency (`localMoney`); FCFA without it. */
+  money?: (xaf: number) => string;
 }): string {
   const { firstName, amount, dayNumber, totalUnpaid } = params;
+  const fcfa = params.money ?? fcfaOf;
   const daysUntilBlock = params.daysUntilBlock ?? Math.max(0, 3 - dayNumber);
 
   const urgencyLines: Record<number, string[]> = {
