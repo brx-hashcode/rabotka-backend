@@ -338,6 +338,73 @@ describe('MobileFeedController', () => {
     });
   });
 
+  describe("country scope (the worker's own country)", () => {
+    const inCongo = () =>
+      prisma.profile.findUnique.mockResolvedValue({
+        profile_type: ProfileType.WORKER,
+        country_code: 'CG',
+        business: null,
+      });
+    const CONGO_OFFERS = {
+      OR: [
+        { is_remote: true },
+        { country_code: { in: ['CG'] } },
+        { country_code: null, employer: { country_code: { in: ['CG'] } } },
+        { country_code: null, employer: { country_code: null } },
+      ],
+    };
+
+    it('a CG worker gets CG (and remote) offers only, on every part of "Pour vous"', async () => {
+      inCongo();
+      matchingService.findMatchingJobsForWorker.mockResolvedValue([
+        { id: 'job-cd', score: 0.9 },
+      ]);
+      await controller.jobFeed(reqFor('w1') as never, '10');
+
+      // The ranked hits re-checked, then both top-ups: every offer query.
+      const wheres = allWheres();
+      expect(wheres.length).toBeGreaterThanOrEqual(3);
+      for (const where of wheres) {
+        expect(where).toMatchObject(CONGO_OFFERS);
+      }
+    });
+
+    it('scopes a domain chip to the country too', async () => {
+      inCongo();
+      await controller.jobFeed(reqFor('w1') as never, undefined, 'cat-9');
+      expect(lastWhere()).toMatchObject({
+        ...CONGO_OFFERS,
+        category_id: { in: ['cat-9'] },
+      });
+    });
+
+    it('searches the worker’s country by default, others only when asked', async () => {
+      inCongo();
+      prisma.jobOffer.count = jest.fn().mockResolvedValue(0);
+
+      const own = await controller.jobSearch(reqFor('w1') as never, {});
+      expect(lastWhere().AND).toContainEqual(CONGO_OFFERS);
+      expect(own.countries).toEqual(['CG']);
+
+      const all = await controller.jobSearch(reqFor('w1') as never, {
+        allCountries: 'true',
+      });
+      expect(lastWhere().AND).toBeUndefined();
+      expect(all.countries).toBeNull();
+
+      const cm = await controller.jobSearch(reqFor('w1') as never, {
+        countries: 'CM',
+      });
+      expect(cm.countries).toEqual(['CM']);
+    });
+
+    it('does not scope a worker with no country', async () => {
+      mockType(ProfileType.WORKER);
+      await controller.jobFeed(reqFor('w1') as never, undefined, 'cat-9');
+      expect(lastWhere().OR).toBeUndefined();
+    });
+  });
+
   describe('job-search (WORKER)', () => {
     it('403s for an EMPLOYER', async () => {
       mockType(ProfileType.EMPLOYER);
@@ -392,7 +459,7 @@ describe('MobileFeedController', () => {
       const result = await controller.jobSearch(reqFor('w1') as never, {
         q: 'zzzz',
       });
-      expect(result).toEqual({ items: [], total: 0 });
+      expect(result).toEqual(expect.objectContaining({ items: [], total: 0 }));
       expect(prisma.jobOffer.findMany).not.toHaveBeenCalled();
     });
 

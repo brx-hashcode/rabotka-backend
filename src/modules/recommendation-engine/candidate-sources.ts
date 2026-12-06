@@ -11,6 +11,10 @@ import {
   VerificationStatus,
 } from '@prisma/client';
 import { PrismaService } from '../../common/services/prisma/prisma.service';
+import {
+  offerCountryWhere,
+  profileCountryWhere,
+} from '../../common/queries/country-scope';
 import { QdrantService } from '../qdrant/qdrant.service';
 import type { UserFeatures } from './user-feature.service';
 import { qualityPrior, spreadSimilarity } from './scoring';
@@ -148,16 +152,8 @@ function offerGeo(
   place: RetrievalPlace | null | undefined,
 ): GeoFilter<Prisma.JobOfferWhereInput> | null {
   if (!place?.countryCode) return null;
-  const country = place.countryCode;
   return {
-    country: {
-      OR: [
-        { is_remote: true },
-        { country_code: country },
-        { country_code: null, employer: { country_code: country } },
-        { country_code: null, employer: { country_code: null } },
-      ],
-    },
+    country: offerCountryWhere([place.countryCode]),
     city: place.city
       ? {
           OR: [
@@ -174,9 +170,7 @@ function workerGeo(
 ): GeoFilter<Prisma.ProfileWhereInput> | null {
   if (!place?.countryCode) return null;
   return {
-    country: {
-      OR: [{ country_code: place.countryCode }, { country_code: null }],
-    },
+    country: profileCountryWhere([place.countryCode]),
     city: place.city ? { city: sameText(place.city) } : null,
   };
 }

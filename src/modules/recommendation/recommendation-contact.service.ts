@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ForbiddenException,
   Inject,
   Injectable,
   NotFoundException,
@@ -36,6 +37,13 @@ import { InteractionEventService } from '../recommendation-engine/interaction-ev
 import { assertAccountActive } from '../../common/exceptions/account-not-active.exception';
 import { CONTACTABLE_WORKER } from './contactable-worker';
 import { samePerson } from '../person/person';
+import {
+  type CountryRequest,
+  OTHER_COUNTRY_UNLOCK_MESSAGE,
+  inCountryScope,
+  resolveCountryScope,
+  viewerCountry,
+} from '../../common/queries/country-scope';
 
 /**
  * EMPLOYER pays to unlock a RECOMMENDED worker's contact. Stateless / single-sided
@@ -65,9 +73,10 @@ export class RecommendationContactService {
   async payWithWallet(
     employerId: string,
     workerId: string,
+    countries: CountryRequest = {},
   ): Promise<{ ok: true }> {
     await this.assertEmployerActive(employerId);
-    const worker = await this.getActiveWorker(workerId, employerId);
+    const worker = await this.getActiveWorker(workerId, employerId, countries);
     const fee = await this.systemConfig.getRecommendationContactFee();
     const workerName = `${worker.first_name} ${worker.last_name}`.trim();
 
@@ -209,9 +218,10 @@ export class RecommendationContactService {
   async createMobilePaymentUrl(
     employerId: string,
     workerId: string,
+    countries: CountryRequest = {},
   ): Promise<{ token: string }> {
     await this.assertEmployerActive(employerId);
-    const worker = await this.getActiveWorker(workerId, employerId);
+    const worker = await this.getActiveWorker(workerId, employerId, countries);
     const fee = await this.systemConfig.getRecommendationContactFee();
     const workerName = `${worker.first_name} ${worker.last_name}`.trim();
 
@@ -250,7 +260,17 @@ export class RecommendationContactService {
     assertAccountActive(employer.status, employer.suspension_reason);
   }
 
-  private async getActiveWorker(workerId: string, employerId: string) {
+  /**
+   * The worker being unlocked: live, verified, not the employer's own other
+   * account — and in the employer's country, unless the employer explicitly
+   * searched the worker's country (`countries` / `allCountries`, the same
+   * filter the search took).
+   */
+  private async getActiveWorker(
+    workerId: string,
+    employerId: string,
+    countries: CountryRequest,
+  ) {
     const worker = await this.prisma.profile.findFirst({
       where: {
         id: workerId,
@@ -263,10 +283,18 @@ export class RecommendationContactService {
         last_name: true,
         phone: true,
         email: true,
+        country_code: true,
       },
     });
     if (!worker) {
       throw new NotFoundException("Ce profil n'est plus actif ou vérifié.");
+    }
+    const scope = resolveCountryScope(
+      await viewerCountry(this.prisma, employerId),
+      countries,
+    );
+    if (!inCountryScope(scope, worker.country_code)) {
+      throw new ForbiddenException(OTHER_COUNTRY_UNLOCK_MESSAGE);
     }
     return worker;
   }

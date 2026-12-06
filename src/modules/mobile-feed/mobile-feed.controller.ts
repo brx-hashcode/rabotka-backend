@@ -33,6 +33,14 @@ import {
 import { toWorkerJobShape } from './worker-job-shape';
 import { withCityFilter } from '../../common/queries/city-filter';
 import {
+  type CountryScope,
+  countryRequestFromQuery,
+  offerCountryWhere,
+  resolveCountryScope,
+  viewerCountry,
+  withAnd,
+} from '../../common/queries/country-scope';
+import {
   ApplicationStatus,
   InteractionActor,
   InteractionKind,
@@ -95,6 +103,10 @@ type JobSearchQuery = {
   sort?: string;
   page?: string;
   pageSize?: string;
+  /** Other countries, explicitly: `CM,GA`. The worker's own by default. */
+  countries?: string;
+  /** `true`: every country. */
+  allCountries?: string;
 };
 
 /**
@@ -187,12 +199,17 @@ export class MobileFeedController {
     const topN = this.parseInt(limit, 10, 50);
     // A person's own other account (people): never suggested to itself.
     const own = await siblingProfileIds(this.prisma, profileId);
+    // The worker's own country, on every part of the feed: the ranked part,
+    // the top-up and the domain chips (remote offers are in every country).
+    const scope = resolveCountryScope(
+      await viewerCountry(this.prisma, profileId),
+    );
 
     // A domain chip pins the feed to that single category.
     if (categoryId) {
       return this.hydrateWorkerJobs(
         profileId,
-        await this.recentOpenOfferHits([categoryId], topN, own),
+        await this.recentOpenOfferHits([categoryId], topN, own, scope),
         { surface: 'job_feed_category', requestId: req.requestId },
       );
     }
@@ -208,12 +225,13 @@ export class MobileFeedController {
     const matched = await this.keepOpenOffers(
       (await this.rankForYou(profileId, topN)) ?? [],
       own,
+      scope,
     );
 
     const workerCategoryIds = await this.workerCategoryIds(profileId);
     const [ownDomains, everythingElse] = await Promise.all([
-      this.recentOpenOfferHits(workerCategoryIds, topN, own),
-      this.recentOpenOfferHits([], topN, own),
+      this.recentOpenOfferHits(workerCategoryIds, topN, own, scope),
+      this.recentOpenOfferHits([], topN, own, scope),
     ]);
 
     return this.hydrateWorkerJobs(
@@ -273,9 +291,11 @@ export class MobileFeedController {
     categoryIds: string[],
     take: number,
     ownEmployerIds: string[],
+    scope: CountryScope,
   ): Promise<{ id: string; score: number }[]> {
     const rows = await this.prisma.jobOffer.findMany({
       where: {
+        ...offerCountryWhere(scope),
         status: {
           in: [JobOfferStatus.ACTIVE, JobOfferStatus.PARTIALLY_FILLED],
         },
@@ -291,17 +311,20 @@ export class MobileFeedController {
   }
 
   /**
-   * Drops matched offers that are no longer open. The Qdrant query filters on
-   * categoryId only, so a stale vector index can surface FILLED / soft-deleted
-   * offers the worker cannot apply to. Relevance order is preserved.
+   * Drops matched offers that are no longer open, or outside the worker's
+   * country. A stale vector index can surface FILLED / soft-deleted offers
+   * the worker cannot apply to, and the legacy index drops its country filter
+   * while it is being rewritten. Relevance order is preserved.
    */
   private async keepOpenOffers(
     hits: { id: string; score: number }[],
     ownEmployerIds: string[],
+    scope: CountryScope,
   ): Promise<{ id: string; score: number }[]> {
     if (hits.length === 0) return hits;
     const rows = await this.prisma.jobOffer.findMany({
       where: {
+        ...offerCountryWhere(scope),
         id: { in: hits.map((h) => h.id) },
         status: {
           in: [JobOfferStatus.ACTIVE, JobOfferStatus.PARTIALLY_FILLED],
@@ -350,10 +373,17 @@ export class MobileFeedController {
       sort,
       page,
       pageSize,
+      countries,
+      allCountries,
     } = query;
 
     const profileId = req.user.profileId;
     await this.assertProfileType(profileId, ProfileType.WORKER);
+    // The worker's own country unless it asked for others, explicitly.
+    const scope = resolveCountryScope(
+      await viewerCountry(this.prisma, profileId),
+      countryRequestFromQuery({ countries, allCountries }),
+    );
 
     const take = this.parseLimit(pageSize, 15, 50);
     const pageNum = this.parseInt(page, 0, 10_000);
@@ -371,6 +401,7 @@ export class MobileFeedController {
     if (categoryId) {
       where.category_id = categoryId;
     }
+    where = withAnd(where, offerCountryWhere(scope));
     // Structured `city` first, free-text `address` as the fallback — see
     // withCityFilter for why both.
     where = withCityFilter(where, city);
@@ -510,7 +541,7 @@ export class MobileFeedController {
       offset: skip,
     });
 
-    return { items, total };
+    return { items, total, countries: scope ? [...scope] : null };
   }
 
   @Get('jobs/:jobOfferId')

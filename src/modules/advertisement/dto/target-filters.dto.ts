@@ -6,8 +6,9 @@ import {
   Min,
   Max,
   ValidateNested,
+  IsISO31661Alpha2,
 } from 'class-validator';
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 
 export class AgeRangeDto {
   @IsInt()
@@ -20,6 +21,21 @@ export class AgeRangeDto {
 }
 
 export class TargetFiltersDto {
+  /**
+   * ISO 3166-1 alpha-2 codes the ad is sent in. Empty or absent: every
+   * country — the admin's explicit choice, since an ad has no country of its
+   * own.
+   */
+  @IsOptional()
+  @IsArray()
+  @Transform(({ value }: { value: unknown }) =>
+    Array.isArray(value)
+      ? value.map((v) => (typeof v === 'string' ? v.trim().toUpperCase() : v))
+      : value,
+  )
+  @IsISO31661Alpha2({ each: true })
+  countryCodes?: string[];
+
   @IsOptional()
   @IsArray()
   @IsString({ each: true })

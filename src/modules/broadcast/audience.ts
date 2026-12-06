@@ -76,7 +76,10 @@ export function buildAudienceWhere(
     criteria.verification_status = { in: filters.verification_statuses };
   }
   if (filters.country_codes?.length) {
-    criteria.country_code = { in: filters.country_codes };
+    // Filters saved before the DTO upper-cased them still match.
+    criteria.country_code = {
+      in: filters.country_codes.map((c) => c.trim().toUpperCase()),
+    };
   }
   // Each multi-value condition contributes its own OR group to this list.
   // Assigning `criteria.OR` directly, as this once did, means the last writer

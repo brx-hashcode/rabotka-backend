@@ -15,6 +15,11 @@ export type WelcomeEmailOptions = {
    * Absent means sent, as every sign-up did before.
    */
   documentsSent?: boolean;
+  /**
+   * Says an XAF amount in the person's currency
+   * (`PaymentRequestService.moneyFormatterForProfile`). FCFA when absent.
+   */
+  money?: (xaf: number) => string;
 };
 
 /** The preview line for a sign-up without documents. */
@@ -40,7 +45,11 @@ export const WELCOME_EMAIL_PREVIEW =
  */
 export function sendWelcomeEmail(
   name: string,
-  { creditedBalance, documentsSent = true }: WelcomeEmailOptions,
+  {
+    creditedBalance,
+    documentsSent = true,
+    money = (xaf) => `${xaf.toLocaleString('fr-FR')} FCFA`,
+  }: WelcomeEmailOptions,
 ): string {
   // Hidden entirely when the grant failed, matching the success screen — an
   // empty gift box reads worse than no gift box.
@@ -49,7 +58,7 @@ export function sendWelcomeEmail(
       ? `
     <p>
       🎁 Un crédit de bienvenue de
-      <strong>${escapeHtml(creditedBalance.toLocaleString('fr-FR'))} FCFA</strong>
+      <strong>${escapeHtml(money(creditedBalance))}</strong>
       a été ajouté à votre portefeuille.
     </p>`
       : '';

@@ -76,6 +76,15 @@ import { CONTACTABLE_WORKER } from '../recommendation/contactable-worker';
 import { paymentFailureMessage } from '../../common/services/payment/payment-failure';
 import { ExchangeRateService } from '../../common/services/fx/exchange-rate.service';
 import { isCfa, toLocalAmount } from '../../common/services/fx/local-price';
+import { formatOfferMoney } from '../../common/services/fx/offer-currency';
+import {
+  cfaTopUpOptions,
+  chargeRate,
+  localTopUpOptions,
+  topUpAmountError,
+  xafForLocal,
+  type TopUpOptions,
+} from './top-up';
 
 const PAYMENT_REQUEST_SELECT = {
   id: true,
@@ -99,6 +108,8 @@ const PAYMENT_REQUEST_SELECT = {
   penalty_ids: true,
   charged_currency: true,
   charged_amount: true,
+  quoted_currency: true,
+  quoted_amount: true,
   profile: {
     select: {
       id: true,
@@ -133,6 +144,32 @@ type PaymentProcessingContext = {
 // hand-written interface to break exactly that cycle — so it open-coded the
 // rule instead, missed WALLET_TOP_UP, and filed failed wallet recharges as
 // penalties.
+
+/** The amount a request fixed in the payer's own currency, if any. */
+function quotedOf(request: {
+  quoted_currency?: string | null;
+  quoted_amount?: unknown;
+}): { currency: string; amount: number } | null {
+  return request.quoted_currency && request.quoted_amount != null
+    ? {
+        currency: request.quoted_currency,
+        amount: Number(request.quoted_amount),
+      }
+    : null;
+}
+
+/** The pay page's prices, with a fixed amount in place of its conversion. */
+function withQuoted(
+  prices: { currency: string; amount: number }[],
+  request: { quoted_currency?: string | null; quoted_amount?: unknown },
+): { currency: string; amount: number }[] {
+  const quoted = quotedOf(request);
+  return quoted
+    ? prices.map((p) =>
+        p.currency === quoted.currency ? { ...p, amount: quoted.amount } : p,
+      )
+    : prices;
+}
 
 /** « 1 000 FCFA », « 1,7 USD »: an amount said to a payer. */
 export function moneyLabel(amount: number, currency: string): string {
@@ -318,6 +355,127 @@ export class PaymentRequestService {
     };
   }
 
+  /**
+   * XAF amounts as a profile sees them: in its country's currency, converted
+   * and rounded as checkout would (`localPricesFor`). A profile with no
+   * country sees francs CFA, as the amounts are kept.
+   */
+  async localPricesForProfile(
+    profileId: string,
+    xafs: number[],
+  ): Promise<{
+    currency: string;
+    asOf: string | null;
+    prices: { xaf: number; amount: number }[];
+  }> {
+    const profile = await this.prisma.profile.findUnique({
+      where: { id: profileId },
+      select: { country_code: true },
+    });
+    const { currency, asOf, prices } = await this.localPricesFor(
+      profile?.country_code ?? '',
+      xafs,
+    );
+    return { currency, asOf, prices };
+  }
+
+  /**
+   * Says XAF amounts the way a profile reads them: « 100 FCFA » in the CFA
+   * zone, « 0,2 $ » in the DRC. For messages (WhatsApp, e-mail) that quote
+   * the wallet; an amount not passed in `xafs` is said in FCFA.
+   */
+  async moneyFormatterForProfile(
+    profileId: string,
+    xafs: number[],
+  ): Promise<(xaf: number) => string> {
+    const { currency, prices } = await this.localPricesForProfile(
+      profileId,
+      xafs,
+    );
+    const byXaf = new Map(prices.map((p) => [p.xaf, p.amount]));
+    return (xaf) => {
+      const amount = byXaf.get(xaf);
+      return amount === undefined
+        ? formatOfferMoney(xaf, 'XAF')
+        : formatOfferMoney(amount, currency);
+    };
+  }
+
+  /**
+   * How a profile tops its wallet up: in its own currency, with round
+   * amounts (« 2 $, 5 $, 10 $ »). Francs, as set, in the CFA zone or while
+   * its currency has no fresh rate.
+   */
+  async topUpOptionsForProfile(profileId: string): Promise<TopUpOptions> {
+    return (await this.topUpPricing(profileId)).options;
+  }
+
+  private async topUpPricing(
+    profileId: string,
+  ): Promise<{ options: TopUpOptions; rate: number | null }> {
+    const profile = await this.prisma.profile.findUnique({
+      where: { id: profileId },
+      select: { country_code: true },
+    });
+    const { network, currency, rate, rules } = await this.payingNetwork(
+      profile?.country_code ?? '',
+    );
+    if (!rate || isCfa(currency)) {
+      return { options: cfaTopUpOptions(rate ? currency : 'XAF'), rate: null };
+    }
+    const unitsPerXaf = chargeRate(rate.perXaf, rules.marginPercent);
+    return {
+      options: localTopUpOptions(currency, unitsPerXaf, network?.decimals ?? 0),
+      rate: unitsPerXaf,
+    };
+  }
+
+  /**
+   * Starts a wallet top-up of `amount` in `currency` (francs when not given,
+   * as older apps send it) and returns the /pay token. In the profile's own
+   * currency outside the CFA zone, `amount` is exactly what the phone is
+   * charged, and the wallet receives its XAF value (rounded down) at the rate
+   * its prices are converted at.
+   */
+  async createWalletTopUp(
+    profileId: string,
+    amount: number,
+    currency?: string,
+  ): Promise<string> {
+    const asked = (currency ?? 'XAF').trim().toUpperCase();
+    const token = (t: string) => t;
+    if (isCfa(asked)) {
+      const error = topUpAmountError(amount, cfaTopUpOptions(asked), (n) =>
+        moneyLabel(n, asked),
+      );
+      if (error) throw new BadRequestException(error);
+      return this.createPaymentUrl(
+        profileId,
+        amount,
+        `Recharge du portefeuille — ${moneyLabel(amount, asked)}`,
+        PaymentRequestType.WALLET_TOP_UP,
+        { urlFor: token },
+      );
+    }
+    const { options, rate } = await this.topUpPricing(profileId);
+    if (rate === null || asked !== options.currency) {
+      throw new BadRequestException(
+        'La devise de la recharge a changé : rechargez la page.',
+      );
+    }
+    const error = topUpAmountError(amount, options, (n) =>
+      formatOfferMoney(n, asked),
+    );
+    if (error) throw new BadRequestException(error);
+    return this.createPaymentUrl(
+      profileId,
+      xafForLocal(amount, rate),
+      `Recharge du portefeuille — ${formatOfferMoney(amount, asked)}`,
+      PaymentRequestType.WALLET_TOP_UP,
+      { urlFor: token, quoted: { currency: asked, amount } },
+    );
+  }
+
   private async localPrices(
     xaf: number,
   ): Promise<{ currency: string; amount: number }[]> {
@@ -343,6 +501,9 @@ export class PaymentRequestService {
   private async chargeFor(
     xaf: number,
     network: PaymentOperatorMetadata | null,
+    // An amount the payer chose in their own currency (a top-up in dollars):
+    // charged as is on a network in that currency, never re-converted.
+    quoted: { currency: string; amount: number } | null = null,
   ): Promise<{
     currency: string;
     amount: number;
@@ -350,7 +511,10 @@ export class PaymentRequestService {
     asOf: Date;
   }> {
     const currency = network?.currency ?? 'XAF';
-    const quote = await this.fx.quote(xaf, currency, network?.decimals ?? 0);
+    const quote =
+      quoted && quoted.currency === currency
+        ? await this.quotedCharge(xaf, quoted)
+        : await this.fx.quote(xaf, currency, network?.decimals ?? 0);
     if (!quote || quote.amount <= 0) {
       throw new BadRequestException(
         'Ce réseau n’est pas disponible pour le moment : choisissez-en un autre.',
@@ -367,6 +531,20 @@ export class PaymentRequestService {
       );
     }
     return quote;
+  }
+
+  /** A charge fixed when the request was made, with the day's rate on record. */
+  private async quotedCharge(
+    xaf: number,
+    quoted: { currency: string; amount: number },
+  ): Promise<{ currency: string; amount: number; perXaf: number; asOf: Date }> {
+    const rate = await this.fx.rate(quoted.currency);
+    return {
+      currency: quoted.currency,
+      amount: quoted.amount,
+      perXaf: rate?.perXaf ?? quoted.amount / xaf,
+      asOf: rate?.asOf ?? new Date(),
+    };
   }
 
   /**
@@ -392,6 +570,8 @@ export class PaymentRequestService {
       businessPlan?: { planId: string; period: BusinessBillingPeriod };
       /** BUSINESS_CREDIT_PACK: the credits this payment buys. */
       creditPack?: { kind: BusinessCreditKind; quantity: number };
+      /** An amount chosen in the payer's own currency, charged as is. */
+      quoted?: { currency: string; amount: number };
     } = {},
   ): Promise<string> {
     const token = randomUUID();
@@ -416,6 +596,10 @@ export class PaymentRequestService {
         ...(options.creditPack && {
           business_credit_kind: options.creditPack.kind,
           business_credit_quantity: options.creditPack.quantity,
+        }),
+        ...(options.quoted && {
+          quoted_currency: options.quoted.currency,
+          quoted_amount: options.quoted.amount,
         }),
       },
     });
@@ -466,7 +650,10 @@ export class PaymentRequestService {
       // The price as set, in XAF; `prices` says what each currency on offer
       // charges for it, so the page shows the chosen network's own amount.
       amount,
-      prices: amount === null ? [] : await this.localPrices(amount),
+      prices:
+        amount === null
+          ? []
+          : withQuoted(await this.localPrices(amount), request),
       description: request.description ?? null,
       // The payer's country (ISO3), so the page offers that country's
       // networks only. Null when the profile has no country we can map.
@@ -590,7 +777,11 @@ export class PaymentRequestService {
     await this.assertUnlockStillPayable(request);
 
     const network = await this.assertOperatorMatchesGateway(operator, phone);
-    const charge = await this.chargeFor(Number(request.amount), network);
+    const charge = await this.chargeFor(
+      Number(request.amount),
+      network,
+      quotedOf(request),
+    );
 
     // Atomically claim PENDING → PROCESSING before calling the gateway.
     // Concurrent double-taps both attempt this; only one succeeds (count === 1).

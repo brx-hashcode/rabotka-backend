@@ -1,4 +1,8 @@
 import { ConfigCategory } from '@prisma/client';
+import {
+  DEFAULT_WELCOME_CREDITS,
+  WELCOME_CREDITS_KEY,
+} from './welcome-credits';
 
 export interface ConfigDefault {
   key: string;
@@ -203,18 +207,13 @@ export const DEFAULT_SYSTEM_CONFIGS: ConfigDefault[] = [
     label: 'Frais contact depuis recommandation – Employeur (FCFA)',
     isSecret: false,
   },
+  // Per country (welcome-credits.ts). A country absent from the table gets
+  // no credit; amounts are XAF, shown in the country's currency.
   {
-    key: 'fees.welcome_credit_worker',
-    value: '100',
+    key: WELCOME_CREDITS_KEY,
+    value: JSON.stringify(DEFAULT_WELCOME_CREDITS),
     category: ConfigCategory.FEES,
-    label: 'Crédit de bienvenue – Travailleur (FCFA)',
-    isSecret: false,
-  },
-  {
-    key: 'fees.welcome_credit_employer',
-    value: '500',
-    category: ConfigCategory.FEES,
-    label: 'Crédit de bienvenue – Employeur (FCFA)',
+    label: 'Crédit de bienvenue par pays (XAF)',
     isSecret: false,
   },
   // Business subscriptions. The plans themselves (prices, quotas) are the

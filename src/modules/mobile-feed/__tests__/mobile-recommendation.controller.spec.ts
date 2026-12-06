@@ -396,6 +396,117 @@ describe('MobileRecommendationController — worker-feed tiers', () => {
     });
   });
 
+  describe('country scope', () => {
+    /** An employer (or business) in Congo-Brazzaville. */
+    const inCongo = () =>
+      prisma.profile.findUnique.mockResolvedValue({
+        profile_type: ProfileType.EMPLOYER,
+        country_code: 'CG',
+        business: { country_code: 'CG' },
+      });
+    const CONGO_OR_UNKNOWN = {
+      OR: [{ country_code: { in: ['CG'] } }, { country_code: null }],
+    };
+    const hydrateWheres = () =>
+      prisma.profile.findMany.mock.calls
+        .map((c: any[]) => c[0].where)
+        .filter((w: any) => w.id?.in !== undefined);
+
+    it('a CG business is suggested CG workers only, on the fallback tiers too', async () => {
+      inCongo();
+      systemConfig.isSimilarityEnabled.mockResolvedValue(false);
+      mockProfileQueries({ eligible: () => [], hydrated: [] });
+
+      await controller.workerFeed(reqFor('e1') as never);
+
+      const wheres = eligibilityWheres();
+      expect(wheres.length).toBeGreaterThan(0);
+      for (const where of wheres) {
+        expect(where).toMatchObject(CONGO_OR_UNKNOWN);
+      }
+    });
+
+    it('drops a ranked worker of another country, whatever the index said', async () => {
+      inCongo();
+      matching.findMatchingWorkersForEmployerProfile.mockResolvedValue([
+        { id: 'w-cd', score: 0.9 },
+      ]);
+      mockProfileQueries({ hydrated: [] });
+
+      await controller.workerFeed(reqFor('e1') as never);
+
+      expect(hydrateWheres()[0]).toMatchObject(CONGO_OR_UNKNOWN);
+    });
+
+    it('searches the CG business’s own country by default', async () => {
+      inCongo();
+      prisma.profile.count = jest.fn().mockResolvedValue(0);
+
+      const result = await controller.workerSearch(reqFor('e1') as never);
+
+      expect(
+        prisma.profile.findMany.mock.calls.at(-1)[0].where.AND,
+      ).toContainEqual(CONGO_OR_UNKNOWN);
+      expect(result.countries).toEqual(['CG']);
+    });
+
+    it('searches other countries only when asked to', async () => {
+      inCongo();
+      prisma.profile.count = jest.fn().mockResolvedValue(0);
+      const search = (countries?: string, allCountries?: string) =>
+        controller.workerSearch(
+          reqFor('e1') as never,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          countries,
+          allCountries,
+        );
+
+      const cd = await search('cd');
+      expect(
+        prisma.profile.findMany.mock.calls.at(-1)[0].where.AND,
+      ).toContainEqual({
+        OR: [{ country_code: { in: ['CD'] } }, { country_code: null }],
+      });
+      expect(cd.countries).toEqual(['CD']);
+
+      const all = await search(undefined, 'true');
+      expect(
+        prisma.profile.findMany.mock.calls.at(-1)[0].where.AND,
+      ).toBeUndefined();
+      expect(all.countries).toBeNull();
+    });
+
+    it('refuses a malformed country filter', async () => {
+      inCongo();
+      await expect(
+        controller.workerSearch(
+          reqFor('e1') as never,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          'Congo',
+        ),
+      ).rejects.toThrow('Code pays invalide');
+    });
+
+    it('does not scope an employer with no country', async () => {
+      mockType(ProfileType.EMPLOYER);
+      prisma.profile.count = jest.fn().mockResolvedValue(0);
+      const result = await controller.workerSearch(reqFor('e1') as never);
+      expect(result.countries).toBeNull();
+    });
+  });
+
   describe('worker-search', () => {
     const searchWhere = () =>
       prisma.profile.findMany.mock.calls.at(-1)?.[0].where;

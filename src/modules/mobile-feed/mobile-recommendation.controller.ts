@@ -35,6 +35,14 @@ import {
   VerificationStatus,
 } from '@prisma/client';
 import { withCityFilter } from '../../common/queries/city-filter';
+import {
+  type CountryScope,
+  countryRequestFromQuery,
+  profileCountryWhere,
+  resolveCountryScope,
+  viewerCountry,
+  withAnd,
+} from '../../common/queries/country-scope';
 import { PortfolioService } from '../portfolio/portfolio.service';
 import {
   foldedText,
@@ -72,6 +80,10 @@ const WORKER_SELECT = {
   // Address only — never phone or email. The public portfolio already shows it
   // (PortfolioHeader), whereas contact details are what the unlock fee buys.
   address: true,
+  // Where the worker is, so a business looking past its own country sees it.
+  country_code: true,
+  country_name: true,
+  city: true,
   verification_status: true,
   // No `take: 1`: an employer choosing between workers needs every domain, and
   // truncating to one made a multi-skilled worker look like a specialist.
@@ -106,6 +118,10 @@ type RecommendedWorker = {
   categoryNames: string[];
   description: string | null;
   address: string | null;
+  /** ISO 3166-1 alpha-2; null when the worker gave none. */
+  countryCode: string | null;
+  countryName: string | null;
+  city: string | null;
   /**
    * Only ever true. PENDING and REJECTED are moderation outcomes, and telling
    * every employer that a worker is "not verified" punishes them for a review
@@ -177,6 +193,12 @@ export class MobileRecommendationController {
     await this.assertEmployer(profileId);
 
     const topN = this.parseLimit(limit, 20, 50);
+    // Suggestions are the business's own country only, on every tier — the
+    // fallbacks included. Other countries are a search filter, never a
+    // suggestion.
+    const scope = resolveCountryScope(
+      await viewerCountry(this.prisma, profileId),
+    );
 
     // Already-contacted workers are NOT excluded any more.
     //
@@ -195,6 +217,7 @@ export class MobileRecommendationController {
       profileId,
       topN,
       new Set(await siblingProfileIds(this.prisma, profileId)),
+      scope,
     );
 
     // The feed degrades silently by design — every tier returns a plausible list
@@ -227,6 +250,7 @@ export class MobileRecommendationController {
     profileId: string,
     topN: number,
     contactedIds: Set<string>,
+    scope: CountryScope,
   ): Promise<{
     workers: RecommendedWorker[];
     engine: FeedEngine;
@@ -237,9 +261,16 @@ export class MobileRecommendationController {
       topN,
       contactedIds,
     );
-    const recommended = await this.hydrate(
-      hits.filter((h) => !contactedIds.has(h.id)).slice(0, topN),
-    );
+    // Re-checked here as well as at retrieval: the legacy index drops its
+    // country filter while it is being rewritten (`countryMustClause`).
+    const recommended = (
+      await this.hydrate(
+        hits.filter((h) => !contactedIds.has(h.id)),
+        {
+          scope,
+        },
+      )
+    ).slice(0, topN);
     if (recommended.length > 0) {
       return { workers: recommended, engine, tier: 'ranked' };
     }
@@ -247,7 +278,7 @@ export class MobileRecommendationController {
     const categoryIds = await this.employerCategoryIds(profileId);
     if (categoryIds.length > 0) {
       const inDomain = await this.hydrate(
-        await this.eligibleWorkerHits(categoryIds, contactedIds, topN),
+        await this.eligibleWorkerHits(categoryIds, contactedIds, topN, scope),
       );
       if (inDomain.length > 0) {
         return { workers: inDomain, engine, tier: 'in_domain' };
@@ -256,7 +287,7 @@ export class MobileRecommendationController {
 
     return {
       workers: await this.hydrate(
-        await this.eligibleWorkerHits([], contactedIds, topN),
+        await this.eligibleWorkerHits([], contactedIds, topN, scope),
       ),
       engine,
       tier: 'any_eligible',
@@ -331,10 +362,12 @@ export class MobileRecommendationController {
     categoryIds: string[],
     contactedIds: Set<string>,
     take: number,
+    scope: CountryScope,
   ): Promise<{ id: string; score: number; matchScore?: number | null }[]> {
     const fees = await this.systemConfig.getFees();
     const rows = await this.prisma.profile.findMany({
       where: {
+        ...profileCountryWhere(scope),
         profile_type: ProfileType.WORKER,
         status: 'ACTIVE',
         verification_status: 'VERIFIED',
@@ -417,10 +450,16 @@ export class MobileRecommendationController {
   async payWallet(
     @Req() req: ProfileAuthenticatedRequest,
     @Param('workerId') workerId: string,
+    @Query('countries') countries?: string,
+    @Query('allCountries') allCountries?: string,
   ) {
     const profileId = req.user.profileId;
     await this.assertEmployer(profileId);
-    return this.recommendationContact.payWithWallet(profileId, workerId);
+    return this.recommendationContact.payWithWallet(
+      profileId,
+      workerId,
+      countryRequestFromQuery({ countries, allCountries }),
+    );
   }
 
   @Post('recommended-workers/:workerId/contact/pay-mobile')
@@ -432,12 +471,15 @@ export class MobileRecommendationController {
   async payMobile(
     @Req() req: ProfileAuthenticatedRequest,
     @Param('workerId') workerId: string,
+    @Query('countries') countries?: string,
+    @Query('allCountries') allCountries?: string,
   ) {
     const profileId = req.user.profileId;
     await this.assertEmployer(profileId);
     return this.recommendationContact.createMobilePaymentUrl(
       profileId,
       workerId,
+      countryRequestFromQuery({ countries, allCountries }),
     );
   }
 
@@ -457,9 +499,21 @@ export class MobileRecommendationController {
     @Query('city') city?: string,
     @Query('page') page?: string,
     @Query('pageSize') pageSize?: string,
-  ): Promise<{ items: RecommendedWorker[]; total: number }> {
+    @Query('countries') countries?: string,
+    @Query('allCountries') allCountries?: string,
+  ): Promise<{
+    items: RecommendedWorker[];
+    total: number;
+    /** The countries searched; null for every country. */
+    countries: string[] | null;
+  }> {
     await this.assertEmployer(req.user.profileId);
     const own = await siblingProfileIds(this.prisma, req.user.profileId);
+    // The business's own country unless it asked for others, explicitly.
+    const scope = resolveCountryScope(
+      await viewerCountry(this.prisma, req.user.profileId),
+      countryRequestFromQuery({ countries, allCountries }),
+    );
 
     const take = this.parseLimit(pageSize, 20, 100);
     const pageNum = Math.max(0, Number.parseInt(page ?? '0', 10) || 0);
@@ -484,6 +538,7 @@ export class MobileRecommendationController {
     if (minRating && Number.isFinite(rating)) {
       where.rating_avg = { gte: rating };
     }
+    where = withAnd(where, profileCountryWhere(scope));
     // Structured `city` first, free-text `address` as the fallback.
     where = withCityFilter(where, city);
 
@@ -585,14 +640,14 @@ export class MobileRecommendationController {
         contactedById.get(p.id) ?? { total: 0, mission: 0, direct: 0 },
       ),
     );
-    return { items, total };
+    return { items, total, countries: scope ? [...scope] : null };
   }
 
   // --- helpers ---
 
   private async hydrate(
     hits: { id: string; score: number; matchScore?: number | null }[],
-    opts: { skipEligibility?: boolean } = {},
+    opts: { skipEligibility?: boolean; scope?: CountryScope } = {},
   ): Promise<RecommendedWorker[]> {
     if (hits.length === 0) return [];
     const ids = hits.map((h) => h.id);
@@ -606,6 +661,7 @@ export class MobileRecommendationController {
       profile_type: 'WORKER' as const,
       deleted_at: null,
       status: 'ACTIVE' as const,
+      ...profileCountryWhere(opts.scope ?? null),
     };
     const where = opts.skipEligibility
       ? always
@@ -673,6 +729,9 @@ export class MobileRecommendationController {
       description: string | null;
       portfolio_slug: string | null;
       address?: string | null;
+      country_code?: string | null;
+      country_name?: string | null;
+      city?: string | null;
       verification_status?: string | null;
       categories: { category: { name: string } | null }[];
     },
@@ -695,6 +754,9 @@ export class MobileRecommendationController {
         .filter((n): n is string => Boolean(n)),
       description: p.description,
       address: p.address ?? null,
+      countryCode: p.country_code ?? null,
+      countryName: p.country_name ?? null,
+      city: p.city ?? null,
       isVerified: p.verification_status === VerificationStatus.VERIFIED,
       completedMissions,
       timesContacted,
