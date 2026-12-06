@@ -23,5 +23,7 @@ export const COLLECTIONS = {
  *
  * 1 → original payload
  * 2 → adds `countryCode` / `city` to worker, employer and job payloads
+ * 3 → a remote job offer carries no `countryCode` / `city` (`''`): it is
+ *     shown in every country
  */
-export const INDEX_SCHEMA_VERSION = 2;
+export const INDEX_SCHEMA_VERSION = 3;

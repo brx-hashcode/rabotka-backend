@@ -464,6 +464,39 @@ describe('ProfileService', () => {
     });
   });
 
+  describe('setIllustratedAvatar()', () => {
+    it('stores the drawing as a PNG photo and sets it', async () => {
+      const result = await service.setIllustratedAvatar('p-1', {
+        hair: 'afro',
+        skin: 2,
+        background: 5,
+      });
+
+      expect(result.avatarUrl).toBe('https://cdn.example.com/file.jpg');
+      const [file, options] = fileService.uploadToStorage.mock.calls[0];
+      expect(options).toEqual({ folder: 'avatars', access: 'public' });
+      expect(file.mimetype).toBe('image/png');
+      // A real PNG, not the SVG: WhatsApp and mail clients take PNGs.
+      expect(file.buffer.subarray(1, 4).toString()).toBe('PNG');
+      expect(prisma.profile.update).toHaveBeenCalledWith({
+        where: { id: 'p-1' },
+        data: { avatar_url: 'https://cdn.example.com/file.jpg' },
+      });
+    });
+
+    it('throws NotFoundException when profile not found', async () => {
+      prisma.profile.findUnique.mockResolvedValueOnce(null);
+      await expect(
+        service.setIllustratedAvatar('missing', {
+          hair: 'short',
+          skin: 0,
+          background: 0,
+        }),
+      ).rejects.toThrow('Profil non trouvé');
+      expect(fileService.uploadToStorage).not.toHaveBeenCalled();
+    });
+  });
+
   describe('getPenaltiesByProfileId()', () => {
     it('returns empty array when no penalties', async () => {
       prisma.penalty.findMany.mockResolvedValue([]);
@@ -2622,6 +2655,10 @@ describe('ProfileService', () => {
         ).rejects.toThrow(/disponible dans ces pays/);
         expect((prisma as any).business.update).not.toHaveBeenCalled();
 
+        (prisma as any).jobOffer = {
+          ...(prisma as any).jobOffer,
+          updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+        };
         await service.updateBusiness(
           'p-1',
           { countryCode: 'GA', address: null } as any,
@@ -2630,6 +2667,20 @@ describe('ProfileService', () => {
         expect((prisma as any).business.update).toHaveBeenCalledWith({
           where: { id: 'b-1' },
           data: expect.objectContaining({ country_code: 'GA', address: null }),
+        });
+        // The owner profile follows: the matching and the welcome credit
+        // read it, and its point is re-indexed with the new country.
+        expect(prisma.profile.update).toHaveBeenCalledWith({
+          where: { id: 'p-1' },
+          data: expect.objectContaining({
+            country_code: 'GA',
+            vector_indexed_at: null,
+          }),
+        });
+        // So are its offers that inherit the country.
+        expect((prisma as any).jobOffer.updateMany).toHaveBeenCalledWith({
+          where: { employer_id: 'p-1', country_code: null },
+          data: { vector_indexed_at: null },
         });
       });
 

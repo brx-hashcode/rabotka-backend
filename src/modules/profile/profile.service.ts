@@ -53,6 +53,11 @@ import { AdminNotificationEvent } from '../../common/events/admin-notification.e
 import Redis from 'ioredis';
 import { PrismaService } from '../../common/services/prisma/prisma.service';
 import { FileService } from '../file/file.service';
+import sharp from 'sharp';
+import {
+  illustratedAvatarSvg,
+  type IllustratedAvatar,
+} from './illustrated-avatar';
 import { WhatsAppService } from '../whatsapp/whatsapp.service';
 import { verificationLinkMessage } from '../whatsapp/templates';
 import {
@@ -145,6 +150,7 @@ import {
   type BusinessVerifiedPayload,
 } from '../business/subscription/subscription.events';
 import type { AdminProfileKind } from './dto/admin-list-profiles.dto';
+import { countryOfPhone } from '../geo/dial-codes';
 import {
   canonicalPhone,
   profileIdForPhone,
@@ -1052,6 +1058,7 @@ export class ProfileService {
         address: true,
         email: true,
         is_business: true,
+        country_code: true,
       },
     });
 
@@ -1072,7 +1079,10 @@ export class ProfileService {
       );
     }
 
-    const dataToUpdate = this.buildProfileUpdateData(updateProfileDto);
+    const dataToUpdate = this.buildProfileUpdateData(
+      updateProfileDto,
+      existingProfile.country_code,
+    );
 
     try {
       await this.prisma.$transaction(async (tx) => {
@@ -1170,6 +1180,7 @@ export class ProfileService {
 
   private buildProfileUpdateData(
     dto: UpdateProfileDto,
+    previousCountry: string | null,
   ): Prisma.ProfileUpdateInput {
     const data: Prisma.ProfileUpdateInput = {};
     if (dto.firstName !== undefined) data.first_name = dto.firstName;
@@ -1189,8 +1200,30 @@ export class ProfileService {
     if (dto.email !== undefined) {
       data.email = dto.email;
     }
-    Object.assign(data, this.geo.resolveLocation(dto));
+    Object.assign(data, this.locationUpdate(dto, previousCountry));
     return data;
+  }
+
+  /**
+   * The location columns to write. A new country also drops a city the
+   * request did not replace (it belongs to the old country), and clears the
+   * index stamp, so the scan re-indexes the profile with its new country even
+   * when the immediate re-index below fails.
+   */
+  private locationUpdate(
+    dto: { countryCode?: string; city?: string },
+    previousCountry: string | null,
+  ): Prisma.ProfileUpdateInput {
+    const location: Prisma.ProfileUpdateInput = this.geo.resolveLocation(dto);
+    const moved =
+      location.country_code !== undefined &&
+      location.country_code !== previousCountry;
+    if (!moved) return location;
+    return {
+      ...location,
+      ...(dto.city === undefined ? { city: null } : {}),
+      vector_indexed_at: null,
+    };
   }
 
   /**
@@ -1267,6 +1300,43 @@ export class ProfileService {
     });
 
     this.logger.log(`Avatar updated successfully for profile: ${id}`);
+    return { avatarUrl: uploadResult.url };
+  }
+
+  /**
+   * An illustrated avatar as the profile photo: drawn, stored as a PNG like
+   * an uploaded photo (so WhatsApp, e-mails and the admin show it as any
+   * other), and set as `avatar_url`.
+   */
+  async setIllustratedAvatar(
+    id: string,
+    avatar: IllustratedAvatar,
+  ): Promise<{ avatarUrl: string }> {
+    const existingProfile = await this.prisma.profile.findUnique({
+      where: { id },
+      select: { id: true },
+    });
+    if (!existingProfile) {
+      throw new NotFoundException('Profil non trouvé');
+    }
+    const buffer = await sharp(Buffer.from(illustratedAvatarSvg(avatar)))
+      .png()
+      .toBuffer();
+    const uploadResult = await this.fileService.uploadToStorage(
+      {
+        fieldname: 'avatar',
+        originalname: 'avatar.png',
+        encoding: '7bit',
+        mimetype: 'image/png',
+        size: buffer.length,
+        buffer,
+      } as Express.Multer.File,
+      { folder: 'avatars', access: 'public' },
+    );
+    await this.prisma.profile.update({
+      where: { id },
+      data: { avatar_url: uploadResult.url },
+    });
     return { avatarUrl: uploadResult.url };
   }
 
@@ -2118,6 +2188,7 @@ export class ProfileService {
         last_name: true,
         profile_type: true,
         is_business: true,
+        country_code: true,
       },
     });
     if (!profile) {
@@ -2148,7 +2219,7 @@ export class ProfileService {
       await this.prisma.$transaction(async (tx) => {
         const { person_id } = await tx.profile.update({
           where: { id: profileId },
-          data: this.buildAdminProfileUpdateData(dto),
+          data: this.buildAdminProfileUpdateData(dto, profile.country_code),
           select: { person_id: true },
         });
         // The address too: the person's and their other profile's copy.
@@ -2250,6 +2321,7 @@ export class ProfileService {
 
   private buildAdminProfileUpdateData(
     dto: AdminUpdateProfileDto,
+    previousCountry: string | null,
   ): Prisma.ProfileUpdateInput {
     const data: Prisma.ProfileUpdateInput = {};
     if (dto.firstName !== undefined) data.first_name = dto.firstName;
@@ -2268,7 +2340,7 @@ export class ProfileService {
     }
     if (dto.email !== undefined) data.email = dto.email;
     if (dto.profileType !== undefined) data.profile_type = dto.profileType;
-    Object.assign(data, this.geo.resolveLocation(dto));
+    Object.assign(data, this.locationUpdate(dto, previousCountry));
     return data;
   }
 
@@ -3174,6 +3246,33 @@ export class ProfileService {
             },
           }),
           ...(reopened ? [this.reopenProfileReview(profileId)] : []),
+          // The owner profile mirrors the business's country: the matching,
+          // its offers' inherited country and the welcome credit all read
+          // the profile. Re-indexed by the next scan (`vector_indexed_at`),
+          // with the offers that inherit the country.
+          ...(location.country_code !== undefined
+            ? [
+                this.prisma.profile.update({
+                  where: { id: profileId },
+                  data: {
+                    country_code: location.country_code,
+                    country_name: location.country_name,
+                    ...(location.country_code !== business.country_code
+                      ? { vector_indexed_at: null }
+                      : {}),
+                  },
+                }),
+              ]
+            : []),
+          ...(location.country_code !== undefined &&
+          location.country_code !== business.country_code
+            ? [
+                this.prisma.jobOffer.updateMany({
+                  where: { employer_id: profileId, country_code: null },
+                  data: { vector_indexed_at: null },
+                }),
+              ]
+            : []),
         ]);
         break;
       } catch (err) {
@@ -4053,7 +4152,16 @@ export class ProfileService {
         phone_verified_at: new Date(),
         direct_phone: createProfileDto.directPhone ?? null,
         address: createProfileDto.address,
-        ...this.geo.resolveLocation(createProfileDto),
+        // No country sent (an older app, an API client): the WhatsApp
+        // number's calling code says it — the number is proven, so it is
+        // the most reliable country there is. Every list is scoped by it.
+        ...this.geo.resolveLocation({
+          ...createProfileDto,
+          countryCode:
+            createProfileDto.countryCode ??
+            countryOfPhone(canonicalPhone(createProfileDto.phone)) ??
+            undefined,
+        }),
         description: createProfileDto.description || '',
         profile_type: createProfileDto.profileType,
         category_id: null,

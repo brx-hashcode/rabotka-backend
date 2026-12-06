@@ -21,6 +21,12 @@ import {
   DEFAULT_SYSTEM_CONFIGS,
   STORAGE_ENV_OVERRIDES,
 } from './system-config.constants';
+import {
+  DEFAULT_WELCOME_CREDITS,
+  WELCOME_CREDITS_KEY,
+  type WelcomeCreditTable,
+  parseWelcomeCredits,
+} from './welcome-credits';
 import { SOCIAL_NETWORKS } from '../mail/templates/social-icons-asset';
 import type { FooterInfo } from '../mail/templates/layout';
 
@@ -245,8 +251,6 @@ export class SystemConfigService implements OnModuleInit {
     'fees.contact_unlock_fee_worker',
     'fees.contact_unlock_expiry_hours',
     'fees.contact_recommendation_fee_employer',
-    'fees.welcome_credit_worker',
-    'fees.welcome_credit_employer',
     'matching.max_notification_workers',
     'matching.pair_cancel_decay_days',
     'agent.phone_reveal_daily_cap',
@@ -373,6 +377,13 @@ export class SystemConfigService implements OnModuleInit {
       throw new BadRequestException(
         'Indiquez des codes de devise de 3 lettres séparés par des virgules (ex. USD, EUR)',
       );
+    }
+    if (key === WELCOME_CREDITS_KEY) {
+      try {
+        parseWelcomeCredits(value);
+      } catch (err) {
+        throw new BadRequestException((err as Error).message);
+      }
     }
     if (key === 'payment.fx_significant_digits' && Number(value) > 6) {
       throw new BadRequestException('Gardez au plus 6 chiffres significatifs');
@@ -1200,15 +1211,24 @@ export class SystemConfigService implements OnModuleInit {
     };
   }
 
-  async getWelcomeCredits() {
-    const [workerCredit, employerCredit] = await Promise.all([
-      this.get('fees.welcome_credit_worker', '100'),
-      this.get('fees.welcome_credit_employer', '500'),
-    ]);
-    return {
-      workerCreditFcfa: Number(workerCredit),
-      employerCreditFcfa: Number(employerCredit),
-    };
+  /**
+   * The welcome credit table (XAF per country and profile type). A stored
+   * value that no longer parses pays nobody and says so in the logs, rather
+   * than falling back to a default nobody chose.
+   */
+  async getWelcomeCredits(): Promise<WelcomeCreditTable> {
+    const raw = await this.get(
+      WELCOME_CREDITS_KEY,
+      JSON.stringify(DEFAULT_WELCOME_CREDITS),
+    );
+    try {
+      return parseWelcomeCredits(raw);
+    } catch (err) {
+      this.logger.error(
+        `${WELCOME_CREDITS_KEY} is invalid, no welcome credit is granted: ${(err as Error).message}`,
+      );
+      return {};
+    }
   }
 
   /**

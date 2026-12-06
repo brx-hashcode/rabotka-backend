@@ -801,6 +801,132 @@ describe('PaymentRequestService', () => {
         prices: [{ xaf: 1250, amount: 1250 }],
       });
     });
+
+    describe('wallet top-up in the payer currency', () => {
+      const inCountry = (country_code: string) =>
+        (prisma.profile.findUnique as jest.Mock).mockResolvedValue({
+          country_code,
+        });
+
+      it('offers a DRC payer round dollar amounts, bounds in dollars', async () => {
+        inCountry('CD');
+        await expect(
+          service.topUpOptionsForProfile(PROFILE_ID),
+        ).resolves.toEqual({
+          currency: 'USD',
+          decimals: 2,
+          min: 0.86,
+          max: 850.5,
+          presets: [2, 5, 10, 20],
+        });
+      });
+
+      it('offers francs as set in the CFA zone', async () => {
+        inCountry('CG');
+        await expect(
+          service.topUpOptionsForProfile(PROFILE_ID),
+        ).resolves.toMatchObject({
+          currency: 'XAF',
+          min: 500,
+          max: 500_000,
+          presets: [1000, 2500, 5000, 10_000],
+        });
+      });
+
+      it('credits the XAF value of the dollars and fixes the charge', async () => {
+        inCountry('CD');
+        const token = await service.createWalletTopUp(PROFILE_ID, 5, 'USD');
+
+        expect(typeof token).toBe('string');
+        expect(token).not.toContain('/');
+        // 5 / 0.001701 = 2939.4 → 2939 XAF, rounded down.
+        expect(prisma.paymentRequest.create).toHaveBeenCalledWith({
+          data: expect.objectContaining({
+            amount: 2939,
+            request_type: PaymentRequestType.WALLET_TOP_UP,
+            quoted_currency: 'USD',
+            quoted_amount: 5,
+            description: expect.stringMatching(
+              /^Recharge du portefeuille — 5\s\$$/,
+            ),
+          }),
+        });
+      });
+
+      it('still takes francs from an older app, with no fixed charge', async () => {
+        inCountry('CD');
+        await service.createWalletTopUp(PROFILE_ID, 5000);
+        const { data } = (prisma.paymentRequest.create as jest.Mock).mock
+          .calls[0][0];
+        expect(data).toMatchObject({ amount: 5000 });
+        expect(data.quoted_currency).toBeUndefined();
+      });
+
+      it.each([
+        [0.5, 'Le minimum est de 0,86'],
+        [900, 'Le maximum est de 850,50'],
+        [5.123, 'Au plus 2 chiffres après la virgule.'],
+      ])('refuses %p $', async (amount, message) => {
+        inCountry('CD');
+        await expect(
+          service.createWalletTopUp(PROFILE_ID, amount, 'USD'),
+        ).rejects.toThrow(message);
+        expect(prisma.paymentRequest.create).not.toHaveBeenCalled();
+      });
+
+      it('refuses a currency that is not the payer one', async () => {
+        inCountry('CG');
+        await expect(
+          service.createWalletTopUp(PROFILE_ID, 5, 'USD'),
+        ).rejects.toThrow('La devise de la recharge a changé');
+      });
+
+      it('refuses francs out of range', async () => {
+        inCountry('CG');
+        await expect(
+          service.createWalletTopUp(PROFILE_ID, 100),
+        ).rejects.toThrow('Le minimum est de 500 FCFA.');
+      });
+
+      const quoted = () =>
+        (prisma.paymentRequest.findUnique as jest.Mock).mockResolvedValue(
+          makeRequest(PaymentRequestStatus.PENDING, {
+            amount: 5000,
+            quoted_currency: 'USD',
+            quoted_amount: 5,
+          }),
+        );
+
+      it('charges the fixed dollars, not the XAF converted again', async () => {
+        quoted();
+        const gw = (service as any).paymentGateway;
+        gw.initiatePayment.mockResolvedValueOnce({ gatewayRef: 'dep-cd' });
+
+        await service
+          .initiatePayment(TOKEN, '+243810000000', 'ORANGE_COD')
+          .catch(() => undefined);
+
+        // 5 000 XAF would convert to $9; the payer chose $5.
+        expect(gw.initiatePayment).toHaveBeenCalledWith(
+          expect.objectContaining({ amount: 5, currency: 'USD' }),
+        );
+        expect(prisma.paymentRequest.updateMany).toHaveBeenCalledWith(
+          expect.objectContaining({
+            data: expect.objectContaining({
+              charged_currency: 'USD',
+              charged_amount: 5,
+              fx_per_xaf: 0.001701,
+            }),
+          }),
+        );
+      });
+
+      it('shows the pay page the fixed amount', async () => {
+        quoted();
+        const page = await service.getByToken(TOKEN);
+        expect(page.prices).toEqual([{ currency: 'USD', amount: 5 }]);
+      });
+    });
   });
 
   describe('pickNetworkCurrencies', () => {

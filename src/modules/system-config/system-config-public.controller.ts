@@ -1,3 +1,4 @@
+import { welcomeCreditFor } from './welcome-credits';
 import { Public } from '../auth/decorators/public.decorator';
 import { Controller, Get, Query } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiQuery, ApiResponse } from '@nestjs/swagger';
@@ -50,31 +51,48 @@ export class SystemConfigPublicController {
   @Public()
   @Get('welcome-credits')
   @ApiOperation({
-    summary: 'Get welcome credit amount for a given profile type',
+    summary: 'Get the welcome credit for a profile type in a country',
+    description:
+      "In XAF, as the books keep it (the apps show it in the country's currency). 0 for a country that is not configured, or when no country is given: there is no default credit.",
   })
   @ApiQuery({
     name: 'profileType',
     enum: ['WORKER', 'EMPLOYER'],
     required: true,
   })
+  @ApiQuery({
+    name: 'country',
+    description: 'ISO 3166-1 alpha-2',
+    required: false,
+    example: 'CG',
+  })
   @ApiResponse({
     status: 200,
-    description: 'Welcome credit amount in FCFA',
+    description: 'Welcome credit amount in XAF',
     schema: {
       type: 'object',
       properties: {
         creditFcfa: { type: 'number' },
+        country: { type: 'string', nullable: true },
+        configured: { type: 'boolean' },
       },
     },
   })
   async getWelcomeCredits(
     @Query('profileType') profileType: 'WORKER' | 'EMPLOYER',
+    @Query('country') country?: string,
   ) {
-    const credits = await this.systemConfigService.getWelcomeCredits();
-    const creditFcfa =
-      profileType === 'EMPLOYER'
-        ? credits.employerCreditFcfa
-        : credits.workerCreditFcfa;
-    return { creditFcfa };
+    const table = await this.systemConfigService.getWelcomeCredits();
+    const code = country?.trim().toUpperCase() || null;
+    const credit = welcomeCreditFor(
+      table,
+      code,
+      profileType === 'EMPLOYER' ? 'employer' : 'worker',
+    );
+    return {
+      creditFcfa: credit ?? 0,
+      country: code,
+      configured: credit !== null,
+    };
   }
 }

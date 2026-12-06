@@ -3,7 +3,11 @@ import {
   Inject,
   Logger,
   BadRequestException,
+  Optional,
 } from '@nestjs/common';
+import { ModuleRef } from '@nestjs/core';
+import type { PaymentRequestService } from '../payment-request/payment-request.service';
+import { LOCAL_MONEY } from '../payment-request/local-money.token';
 import { ConfigService } from '@nestjs/config';
 import Redis from 'ioredis';
 import {
@@ -139,10 +143,40 @@ export class WhatsAppService {
     private readonly walletService: WalletService,
     private readonly idempotency: IdempotencyService,
     private readonly messageLog: WhatsappMessageLogService,
+    // Appended and optional: the specs build this service positionally.
+    // Resolves PaymentRequestService lazily — its module imports this one.
+    @Optional() private readonly moduleRef?: ModuleRef,
   ) {}
 
   isConfigured(): boolean {
     return this.provider.isConfigured();
+  }
+
+  /**
+   * Says XAF amounts in the profile's currency, or undefined (FCFA) when it
+   * cannot: PaymentRequestService is resolved lazily (its module and its file
+   * import this one) and may not be registered in every process — `get`
+   * throws then.
+   */
+  private async moneyFor(
+    profileId: string,
+    xafs: number[],
+  ): Promise<((xaf: number) => string) | undefined> {
+    try {
+      if (!this.moduleRef) return undefined;
+      // By a string token, with a type-only import: payment-request.service
+      // imports this file, and importing its class back would leave one of
+      // the two undefined while the other loads (Nest then fails to boot).
+      const payments = this.moduleRef.get<PaymentRequestService>(LOCAL_MONEY, {
+        strict: false,
+      });
+      return await payments?.moneyFormatterForProfile(profileId, xafs);
+    } catch (err) {
+      this.logger.debug(
+        `Amounts said in FCFA for profile ${profileId}: ${err instanceof Error ? err.message : String(err)}`,
+      );
+      return undefined;
+    }
   }
 
   /** Which provider is actually sending. For logs and the admin status endpoint. */
@@ -1039,11 +1073,14 @@ export class WhatsAppService {
         .getOrCreateProfileWallet(profileId)
         .catch(() => ({ balance: creditAmount }));
 
+      const balance = Number(wallet.balance);
+      const money = await this.moneyFor(profileId, [creditAmount, balance]);
       const message = welcomeActivationMessage(
         profile.first_name,
         creditAmount,
         profile.profile_type,
-        wallet.balance,
+        balance,
+        money,
       );
       await this.sendTextMessage(profile.phone, message, profileId);
     }

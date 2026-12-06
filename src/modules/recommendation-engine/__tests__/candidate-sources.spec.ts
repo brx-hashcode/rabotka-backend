@@ -367,8 +367,8 @@ describe('CandidateSourceService', () => {
     const country = {
       OR: [
         { is_remote: true },
-        { country_code: 'CG' },
-        { country_code: null, employer: { country_code: 'CG' } },
+        { country_code: { in: ['CG'] } },
+        { country_code: null, employer: { country_code: { in: ['CG'] } } },
         { country_code: null, employer: { country_code: null } },
       ],
     };
@@ -472,7 +472,7 @@ describe('CandidateSourceService', () => {
 
       const calls = prisma.profile.findMany.mock.calls;
       const workerCountry = {
-        OR: [{ country_code: 'CG' }, { country_code: null }],
+        OR: [{ country_code: { in: ['CG'] } }, { country_code: null }],
       };
       expect(calls[0][0].where.AND).toEqual([
         expect.objectContaining({ id: { notIn: ['w-contacted'] } }),

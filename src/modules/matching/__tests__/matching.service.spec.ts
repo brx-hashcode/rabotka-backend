@@ -510,6 +510,101 @@ describe('MatchingService', () => {
    * and `matching.recommendation_min_score` filtered against that squashed
    * range.
    */
+  describe('country scope of the legacy rankers', () => {
+    const CG_CLAUSE = { key: 'countryCode', match: { any: ['CG', ''] } };
+
+    it('sends a remote offer to workers of every country', async () => {
+      prisma.jobOffer.findUnique.mockResolvedValue({
+        id: 'jo-1',
+        title: 'Plombier',
+        description: null,
+        address: null,
+        country_code: null,
+        city: null,
+        is_remote: true,
+        category_id: 'cat-1',
+        category: { name: 'Plomberie', description: null },
+        employer: { country_code: 'CG', city: 'Brazzaville' },
+      });
+
+      await service.findMatchingWorkersForJob('jo-1');
+
+      expect(
+        qdrant.searchHybridWithFilter.mock.calls[0][2].must,
+      ).not.toContainEqual(expect.objectContaining({ key: 'countryCode' }));
+    });
+
+    it('indexes a remote offer with no place, so every country finds it', async () => {
+      prisma.jobOffer.findUnique.mockResolvedValue({
+        id: 'jo-1',
+        title: 'Développeur',
+        description: null,
+        address: null,
+        country_code: null,
+        city: null,
+        is_remote: true,
+        employer_id: 'emp-1',
+        employer: { country_code: 'CG', city: 'Brazzaville' },
+        category_id: 'cat-1',
+        amount: null,
+        payment_flow: 'DIRECT',
+        quantity: 1,
+        note: null,
+        status: 'ACTIVE',
+        created_at: new Date(),
+        category: { name: 'Informatique', description: null },
+      });
+
+      await service.indexJobOffer('jo-1');
+
+      const payload = qdrant.upsertHybrid.mock.calls.at(-1)[3];
+      expect(payload).toMatchObject({ countryCode: '', city: '' });
+    });
+
+    it("retrieves a CG worker's offers in CG (and those with no country)", async () => {
+      prisma.profile.findUnique.mockResolvedValue({
+        id: 'w-1',
+        first_name: 'Awa',
+        last_name: 'K.',
+        description: '',
+        address: '',
+        profile_type: 'WORKER',
+        reliability_score: 100,
+        country_code: 'CG',
+        categories: [],
+        applications: [],
+      });
+
+      await service.findMatchingJobsForWorker('w-1');
+
+      expect(qdrant.searchHybrid).not.toHaveBeenCalled();
+      expect(
+        qdrant.searchHybridWithFilter.mock.calls[0][2].must,
+      ).toContainEqual(CG_CLAUSE);
+    });
+
+    it("retrieves a CG business's workers in CG (and those with no country)", async () => {
+      prisma.profile.findUnique.mockResolvedValue({
+        id: 'emp-1',
+        first_name: 'Ets',
+        last_name: 'Congo',
+        description: '',
+        address: null,
+        profile_type: 'EMPLOYER',
+        country_code: 'CG',
+        business: { country_code: 'CG' },
+        categories: [],
+      });
+
+      await service.findMatchingWorkersForEmployerProfile('emp-1');
+
+      expect(qdrant.searchHybrid).not.toHaveBeenCalled();
+      expect(
+        qdrant.searchHybridWithFilter.mock.calls[0][2].must,
+      ).toContainEqual(CG_CLAUSE);
+    });
+  });
+
   describe('findMatchingWorkersForEmployerProfile() - category term', () => {
     const EMPLOYER = {
       id: 'emp-1',

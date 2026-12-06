@@ -89,6 +89,7 @@ import {
   isAllowedImageMimeType,
 } from '../../common/constants/image-upload';
 import { AddAccountDto } from './dto/add-account.dto';
+import { PaymentRequestService } from '../payment-request/payment-request.service';
 
 /**
  * One KYC file: 10 MB at most, an image or a scanned PDF. Shared by the
@@ -121,6 +122,7 @@ function assertKycFile(
   return file;
 }
 
+import { IllustratedAvatarDto } from './dto/illustrated-avatar.dto';
 @ApiTags('Profile')
 @Controller('profile')
 export class ProfileController {
@@ -141,6 +143,8 @@ export class ProfileController {
     @Optional() private readonly authService?: AuthService,
     // Same reason: only the « Plus tard » WhatsApp card uses it.
     @Optional() private readonly queue?: QueueService,
+    // Same reason: says the welcome credit in the person's currency.
+    @Optional() private readonly paymentRequests?: PaymentRequestService,
   ) {}
 
   @Get('contacts')
@@ -250,6 +254,14 @@ export class ProfileController {
             appUrl: this.frontendUrl(),
             creditedBalance: result.creditedBalance,
             documentsSent,
+            money:
+              result.creditedBalance > 0
+                ? await this.paymentRequests
+                    ?.moneyFormatterForProfile(result.profileId, [
+                      result.creditedBalance,
+                    ])
+                    .catch(() => undefined)
+                : undefined,
           }),
           {
             previewText: documentsSent
@@ -676,6 +688,24 @@ export class ProfileController {
     }
 
     return this.profileService.updateAvatar(req.user.profileId, avatar);
+  }
+
+  @Post('avatar/illustrated')
+  @UseGuards(ProfileAuthGuard, UnblockedProfileGuard)
+  @ApiBearerAuth()
+  @ApiCookieAuth()
+  @ApiOperation({
+    summary: 'Use an illustrated avatar as the profile photo',
+    description:
+      'Draws the avatar chosen in the builder (GET public/avatars/illustrated/options), stores it as a PNG like an uploaded photo and sets avatar_url.',
+  })
+  @ApiResponse({ status: 201, description: '{ avatarUrl }' })
+  @ApiResponse({ status: 400, description: 'Not a choice on offer' })
+  async useIllustratedAvatar(
+    @Req() req: ProfileAuthenticatedRequest,
+    @Body() dto: IllustratedAvatarDto,
+  ): Promise<{ avatarUrl: string }> {
+    return this.profileService.setIllustratedAvatar(req.user.profileId, dto);
   }
 
   @Post('kyc-upload')

@@ -52,7 +52,12 @@ export class AudienceFiltersDto {
 
   @ApiPropertyOptional({ example: ['CG'] })
   @IsOptional()
-  @Transform(toArray)
+  // Upper-cased: the column holds `CG`, and « cg » matched nobody.
+  @Transform((params) =>
+    (toArray(params) as unknown[] | undefined)?.map((v) =>
+      typeof v === 'string' ? v.trim().toUpperCase() : v,
+    ),
+  )
   @IsArray()
   @IsString({ each: true })
   country_codes?: string[];

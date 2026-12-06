@@ -4,6 +4,8 @@ import { PrismaService } from '../../../common/services/prisma/prisma.service';
 
 type AdForTargeting = {
   id: string;
+  /** `TargetFiltersDto`, as saved; only `countryCodes` is applied here. */
+  target_filters?: Prisma.JsonValue | null;
   bundle: {
     max_reach: number;
     target_audience: string;
@@ -58,6 +60,12 @@ export class AdTargetingService {
         ? Prisma.sql`AND p.id NOT IN (${Prisma.join(excludedIds.map((id) => Prisma.sql`${id}::uuid`))})`
         : Prisma.empty;
 
+    const countries = targetCountries(advertisement.target_filters);
+    const countryLiteral =
+      countries.length > 0
+        ? Prisma.sql`AND p.country_code IN (${Prisma.join(countries)})`
+        : Prisma.empty;
+
     const profileTypesLiteral = Prisma.join(
       profileTypes.map((t) => Prisma.sql`${t}::"ProfileType"`),
     );
@@ -81,6 +89,7 @@ export class AdTargetingService {
         AND p.deleted_at IS NULL
         AND p.marketing_opt_out_at IS NULL
         AND p.profile_type IN (${profileTypesLiteral})
+        ${countryLiteral}
         ${excludedIdsLiteral}
       ORDER BY RANDOM()
       LIMIT ${advertisement.bundle.max_reach}
@@ -92,4 +101,19 @@ export class AdTargetingService {
 
     return profiles;
   }
+}
+
+/** The countries an ad targets, upper-cased; [] for every country. */
+export function targetCountries(
+  filters: Prisma.JsonValue | null | undefined,
+): string[] {
+  if (!filters || typeof filters !== 'object' || Array.isArray(filters)) {
+    return [];
+  }
+  const codes = (filters as Record<string, unknown>).countryCodes;
+  if (!Array.isArray(codes)) return [];
+  return codes
+    .filter((c): c is string => typeof c === 'string')
+    .map((c) => c.trim().toUpperCase())
+    .filter((c) => /^[A-Z]{2}$/.test(c));
 }

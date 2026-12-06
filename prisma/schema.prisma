@@ -475,6 +475,17 @@ model Person {
   @@map("people")
 }
 
+/// Every phone number the welcome credit was ever paid to, kept after the
+/// person is purged: a number signed up again after a purge is not welcomed
+/// twice. The SHA-256 of the E.164 number, not the number: this outlives the
+/// account, and only has to answer « was this number credited? ».
+model WelcomeCreditClaim {
+  phone_sha256 String   @id @db.VarChar(64)
+  granted_at   DateTime @default(now())
+
+  @@map("welcome_credit_claims")
+}
+
 model Profile {
   id                                String             @id @default(uuid()) @db.Uuid
   created_at                        DateTime           @default(now())
@@ -2130,6 +2141,11 @@ model PaymentRequest {
   charged_amount            Decimal?             @db.Decimal(14, 2)
   fx_per_xaf                Decimal?             @db.Decimal(24, 12)
   fx_as_of                  DateTime?            @db.Timestamptz
+  /// A wallet top-up chosen in the payer's own currency (« 5 $ »): charged
+  /// exactly this on a network in that currency, never re-converted; `amount`
+  /// is its XAF value, what the wallet receives. Null otherwise.
+  quoted_currency           String?              @db.VarChar(3)
+  quoted_amount             Decimal?             @db.Decimal(14, 2)
 
   profile    Profile   @relation(fields: [profile_id], references: [id], onDelete: Cascade)
   invoice    Invoice?

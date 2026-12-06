@@ -121,7 +121,9 @@ describe('SimilarHireNudgeService', () => {
       status: 'ACTIVE',
       verification_status: 'VERIFIED',
       marketing_opt_out_at: null,
-      city: 'Brazzaville',
+      // The city of the offer's country: a homonym elsewhere is not nudged.
+      city: { equals: 'Brazzaville', mode: 'insensitive' },
+      country_code: 'CG',
       categories: { some: { category_id: 'cat-1' } },
     });
   });

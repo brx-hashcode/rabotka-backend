@@ -12,6 +12,10 @@
  * filter that groups by city, with no way to tell guesses from real answers.
  * A null city simply scores at country level, which is honest.
  *
+ * Prefer `scripts/fix-country-data.ts`, which takes each profile's country
+ * from its WhatsApp number instead of one country for everyone, and can be
+ * reverted.
+ *
  * Safe to re-run: the write itself filters on `country_code: null`, so a
  * profile that has since chosen a country cannot be overwritten by a second
  * run or by this racing a live signup.
@@ -96,7 +100,13 @@ async function main() {
     // landing between the two must not have its chosen country overwritten.
     const { count } = await prisma.profile.updateMany({
       where,
-      data: { country_code: country.code, country_name: country.name },
+      // And re-indexed: the vector point still says « no country » (`''`),
+      // which passes every country's filter until it is rewritten.
+      data: {
+        country_code: country.code,
+        country_name: country.name,
+        vector_indexed_at: null,
+      },
     });
 
     console.log(`\n${count} profile(s) updated.`);

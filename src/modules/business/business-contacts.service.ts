@@ -16,6 +16,13 @@ import {
 } from './subscription/applicant-access';
 import { BusinessSubscriptionService } from './subscription/business-subscription.service';
 import { assertAccountNotBlocked } from '../../common/exceptions/account-not-active.exception';
+import {
+  type CountryRequest,
+  OTHER_COUNTRY_UNLOCK_MESSAGE,
+  inCountryScope,
+  resolveCountryScope,
+  viewerCountry,
+} from '../../common/queries/country-scope';
 
 /**
  * The workers whose contact a business unlocked, with the details that unlock
@@ -89,7 +96,11 @@ export class BusinessContactsService {
    * this business comes back as is, without spending a unit.
    * Only an active, verified worker (the rule every paid unlock follows).
    */
-  async unlock(profileId: string, workerId: string) {
+  async unlock(
+    profileId: string,
+    workerId: string,
+    countries: CountryRequest = {},
+  ) {
     const [existing] = await this.list(profileId, workerId);
     if (existing) return { contact: existing, spent: false };
     // A new contact is a disclosure: never for a suspended or banned
@@ -124,10 +135,19 @@ export class BusinessContactsService {
 
     const worker = await this.prisma.profile.findFirst({
       where: { id: workerId, ...CONTACTABLE_WORKER },
-      select: { id: true },
+      select: { id: true, country_code: true },
     });
     if (!worker) {
       throw new NotFoundException("Ce profil n'est plus actif ou vérifié.");
+    }
+    // Found in the search: in the business's country, unless it explicitly
+    // searched the worker's (an applicant, above, came to it on their own).
+    const scope = resolveCountryScope(
+      await viewerCountry(this.prisma, profileId),
+      countries,
+    );
+    if (!inCountryScope(scope, worker.country_code)) {
+      throw new ForbiddenException(OTHER_COUNTRY_UNLOCK_MESSAGE);
     }
 
     await this.prisma.$transaction(async (tx) => {

@@ -795,17 +795,27 @@ export class RecommendationEngineService {
       .filter((id): id is string => id !== null);
   }
 
-  /** Where a profile is, as `toPlace` reads it. */
-  private placeOf(profileId: string) {
-    return this.prisma.profile.findUnique({
+  /**
+   * Where a profile is, as `toPlace` reads it. A business is where its
+   * organisation is: the business's own country and city, which its owner
+   * edits, win over the owner profile's copy.
+   */
+  private async placeOf(profileId: string) {
+    const row = await this.prisma.profile.findUnique({
       where: { id: profileId },
       select: {
         latitude: true,
         longitude: true,
         country_code: true,
         city: true,
+        business: { select: { country_code: true, city: true } },
       },
     });
+    if (!row) return null;
+    const { business, ...place } = row;
+    return business?.country_code
+      ? { ...place, country_code: business.country_code, city: business.city }
+      : place;
   }
 
   /** The employer-side mirror of `proximityTerm`; same fallback, same reasons. */

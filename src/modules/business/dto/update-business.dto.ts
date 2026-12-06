@@ -89,7 +89,10 @@ export class UpdateBusinessDto {
       'ISO 3166-1 alpha-2, one of the countries Rabotka Business is open in (where pawaPay collects mobile money)',
     example: 'CG',
   })
-  @Transform(trim)
+  // Upper-cased here, so « cg » is not read as a change of country.
+  @Transform(({ value }) =>
+    typeof value === 'string' ? value.trim().toUpperCase() : value,
+  )
   @IsOptional()
   @IsString()
   @Length(2, 2)
