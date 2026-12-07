@@ -47,6 +47,8 @@ export interface AgentRequest {
   firstName: string | null;
   verificationStatus: VerificationStatus;
   accountStatus: AccountStatus;
+  /** `profiles.unverified_can_work`; absent reads as on (prompts.ts). */
+  unverifiedCanWork?: boolean;
   categorySlugs: string[];
   text: string;
   correlationId?: string;
@@ -1020,6 +1022,7 @@ export class VovaAgentService {
             profileType: request.profileType,
             verificationStatus: request.verificationStatus,
             accountStatus: request.accountStatus,
+            unverifiedCanWork: request.unverifiedCanWork,
             categorySlugs: request.categorySlugs,
             categoryNames,
             language,

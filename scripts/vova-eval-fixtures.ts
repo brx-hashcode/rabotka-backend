@@ -231,6 +231,7 @@ const profile = (
   profileType,
   status: 'ACTIVE',
   verificationStatus: 'VERIFIED',
+  canWork: true,
   rejectionReason: null,
   suspensionReason: null,
   reliabilityScore: 62,

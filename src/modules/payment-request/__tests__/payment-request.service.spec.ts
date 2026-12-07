@@ -156,6 +156,7 @@ describe('PaymentRequestService', () => {
             get: jest.fn().mockResolvedValue(''),
             getPaymentGatewayDriver: jest.fn().mockResolvedValue('PAWAPAY'),
             getFxRules: jest.fn().mockResolvedValue(DEFAULT_FX_RULES),
+            unverifiedCanWork: jest.fn().mockResolvedValue(true),
           },
         },
         {
@@ -1601,7 +1602,7 @@ describe('PaymentRequestService', () => {
               id: 'worker-1',
               profile_type: 'WORKER',
               status: 'ACTIVE',
-              verification_status: 'VERIFIED',
+              // No verification_status: unverified workers may work.
               deleted_at: null,
             },
           }),

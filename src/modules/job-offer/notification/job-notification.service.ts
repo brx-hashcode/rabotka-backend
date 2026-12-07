@@ -186,7 +186,12 @@ export class JobNotificationService {
       {
         limit,
         minScore,
-        requireVerified: () => this.systemConfig.notifyRequiresVerified(),
+        // Someone who may not work is not told about work: verified only
+        // when the admin asks for it, or when unverified profiles may not
+        // work (`profiles.unverified_can_work` off).
+        requireVerified: async () =>
+          (await this.systemConfig.notifyRequiresVerified()) ||
+          !(await this.systemConfig.unverifiedCanWork()),
       },
     );
   }

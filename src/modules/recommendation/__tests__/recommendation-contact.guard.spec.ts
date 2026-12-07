@@ -13,7 +13,10 @@ import { ACCOUNT_NOT_ACTIVE } from '../../../common/exceptions/account-not-activ
  */
 describe('RecommendationContactService — employer account status', () => {
   const prisma = { profile: { findUnique: jest.fn(), findFirst: jest.fn() } };
-  const systemConfig = { getRecommendationContactFee: jest.fn() };
+  const systemConfig = {
+    getRecommendationContactFee: jest.fn(),
+    unverifiedCanWork: jest.fn(),
+  };
   const wallet = { getOrCreateProfileWallet: jest.fn() };
 
   function makeService() {
@@ -39,7 +42,11 @@ describe('RecommendationContactService — employer account status', () => {
     );
   }
 
-  beforeEach(() => jest.clearAllMocks());
+  beforeEach(() => {
+    jest.clearAllMocks();
+    // Unverified workers may work (the default): their contact can be bought.
+    systemConfig.unverifiedCanWork.mockResolvedValue(true);
+  });
 
   it.each([['payWithWallet' as const], ['createMobilePaymentUrl' as const]])(
     'refuses %s for a suspended employer',
@@ -82,34 +89,41 @@ describe('RecommendationContactService — employer account status', () => {
 
   // Pentest A2-F09 (#865): the worker lookup had no profile_type or
   // deleted_at, so an employer's or an archived worker's phone could be bought.
-  it('only lets an active, verified, non-archived WORKER be paid for', async () => {
-    prisma.profile.findUnique.mockResolvedValue({
-      status: AccountStatus.ACTIVE,
-      suspension_reason: null,
-      deleted_at: null,
-    });
-    prisma.profile.findFirst.mockResolvedValue(null);
+  it.each([
+    ['may', true, {}],
+    ['may not', false, { verification_status: 'VERIFIED' }],
+  ])(
+    'only lets an active, non-archived WORKER be paid for (unverified %s work)',
+    async (_label, unverifiedCanWork, verification) => {
+      systemConfig.unverifiedCanWork.mockResolvedValue(unverifiedCanWork);
+      prisma.profile.findUnique.mockResolvedValue({
+        status: AccountStatus.ACTIVE,
+        suspension_reason: null,
+        deleted_at: null,
+      });
+      prisma.profile.findFirst.mockResolvedValue(null);
 
-    await expect(makeService().payWithWallet('emp-1', 'emp-2')).rejects.toThrow(
-      /plus actif/,
-    );
-    expect(prisma.profile.findFirst).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: {
-          id: 'emp-2',
-          profile_type: 'WORKER',
-          status: 'ACTIVE',
-          verification_status: 'VERIFIED',
-          deleted_at: null,
-          // Never the paying employer's own worker account (same person).
-          NOT: { person: { profiles: { some: { id: 'emp-1' } } } },
-        },
-      }),
-    );
-    // Refused before any charge.
-    expect(systemConfig.getRecommendationContactFee).not.toHaveBeenCalled();
-    expect(wallet.getOrCreateProfileWallet).not.toHaveBeenCalled();
-  });
+      await expect(
+        makeService().payWithWallet('emp-1', 'emp-2'),
+      ).rejects.toThrow(/plus actif/);
+      expect(prisma.profile.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            id: 'emp-2',
+            profile_type: 'WORKER',
+            status: 'ACTIVE',
+            ...verification,
+            deleted_at: null,
+            // Never the paying employer's own worker account (same person).
+            NOT: { person: { profiles: { some: { id: 'emp-1' } } } },
+          },
+        }),
+      );
+      // Refused before any charge.
+      expect(systemConfig.getRecommendationContactFee).not.toHaveBeenCalled();
+      expect(wallet.getOrCreateProfileWallet).not.toHaveBeenCalled();
+    },
+  );
 
   it('refuses an archived employer', async () => {
     prisma.profile.findUnique.mockResolvedValue({

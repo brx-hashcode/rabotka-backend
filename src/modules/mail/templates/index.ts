@@ -9,6 +9,7 @@ export {
   businessWelcomeEmail,
   sendWelcomeEmail,
   WELCOME_EMAIL_PREVIEW,
+  WELCOME_EMAIL_PREVIEW_ACTIVE,
   WELCOME_EMAIL_PREVIEW_NO_DOCUMENTS,
 } from './welcome';
 export {

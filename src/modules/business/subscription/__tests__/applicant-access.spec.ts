@@ -26,7 +26,8 @@ describe('openApplicants', () => {
       // Withdrew, or on an archived offer: not open.
       status: { not: 'CANCELLED' },
       job_offer: { employer_id: 'e1', deleted_at: null },
-      worker: { status: 'ACTIVE', verification_status: 'VERIFIED' },
+      // Unverified applicants too: they may apply (phase 3).
+      worker: { status: 'ACTIVE', deleted_at: null },
     });
   });
 

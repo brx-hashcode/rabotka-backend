@@ -32,6 +32,7 @@ import {
   welcomeUnregisteredMessage,
 } from '../messages/welcome.messages';
 import { SystemConfigService } from '../../system-config/system-config.service';
+import { canWork } from '../../auth/work-access/work-access';
 import { WHATSAPP_TEMPLATES } from '../../../common/constants/whatsapp-templates';
 import { templateReply } from '../../../common/constants/whatsapp-carousel';
 import {
@@ -358,6 +359,12 @@ export class BotOrchestratorService {
     // The deterministic words keep their card; everything else is free text,
     // and free text is what the assistant is for.
     if (profile.verification_status !== VerificationStatus.VERIFIED) {
+      // Unverified profiles may work (admin switch): nothing to wait for, so
+      // an account opened before the switch is activated by its next message.
+      // The review only adds the « vérifié » badge.
+      if (await canWork(this.systemConfig, profile)) {
+        return this.activateFromBot(profileId, profile);
+      }
       const vovaReply = (await this.vovaReplyOrNull(profile, text))?.messages;
 
       // The same door for both, and it now rides WITH the assistant's answer
@@ -380,28 +387,39 @@ export class BotOrchestratorService {
         (c) => normalizedInput === c || normalizedInput.startsWith(c + ' '),
       )
     ) {
-      await this.prisma.profile.update({
-        where: { id: profileId },
-        data: {
-          whatsapp_connected: true,
-          status: AccountStatus.ACTIVE,
-          // First activation wins — see `activated_at` on the model.
-          activated_at: profile.activated_at ?? new Date(),
-        },
-      });
-      await this.walletService
-        .grantWelcomeCredit(profileId, profile.profile_type)
-        .catch((err: unknown) =>
-          this.logger.error(
-            `Failed to grant welcome credit to profile ${profileId}`,
-            err,
-          ),
-        );
-      return [await this.menuCard(profile)];
+      return this.activateFromBot(profileId, profile);
     }
 
     // PENDING_ACTIVATION + any other input → point at the app
     return [KYC_APPROVED_PROMPT_MESSAGE];
+  }
+
+  /** Opens the account from WhatsApp and answers with the menu. */
+  private async activateFromBot(
+    profileId: string,
+    profile: NonNullable<Awaited<ReturnType<typeof this.loadProfile>>>,
+  ): Promise<string[]> {
+    await this.prisma.profile.update({
+      where: { id: profileId },
+      data: {
+        whatsapp_connected: true,
+        status: AccountStatus.ACTIVE,
+        // First activation wins — see `activated_at` on the model.
+        activated_at: profile.activated_at ?? new Date(),
+        // The index sweep drops a point that is not ACTIVE: the next scan
+        // puts this profile back in the suggestions.
+        vector_indexed_at: null,
+      },
+    });
+    await this.walletService
+      .grantWelcomeCredit(profileId, profile.profile_type)
+      .catch((err: unknown) =>
+        this.logger.error(
+          `Failed to grant welcome credit to profile ${profileId}`,
+          err,
+        ),
+      );
+    return [await this.menuCard(profile)];
   }
 
   /**
@@ -1022,6 +1040,8 @@ export class BotOrchestratorService {
         whatsapp_connected: true,
         whatsapp_activation_bonus_granted: true,
         verification_status: true,
+        // A business never works unverified (`canWork`).
+        is_business: true,
         // The admin's own words again, for the refusal card — same reasoning as
         // `suspension_reason` above, and the bot could not say WHY without it.
         rejection_reason: true,

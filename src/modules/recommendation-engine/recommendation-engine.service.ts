@@ -365,6 +365,9 @@ export class RecommendationEngineService {
     const queryOpts = {
       reliabilityMin: fees.reliabilityScoreMin,
       exclude,
+      // Unverified workers too while the admin switch lets them work; the
+      // feed then lists the verified ones first.
+      requireVerified: !(await this.systemConfig.unverifiedCanWork()),
       near: employerPlace,
     };
 

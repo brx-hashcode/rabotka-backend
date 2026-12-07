@@ -30,7 +30,7 @@ import { REDIS_CONNECTION } from '../../common/services/redis/redis.constants';
 import { JobNotificationProcessor } from './notification/job-notification.processor';
 import { deletedAtFilter } from '../../common/utils/soft-delete.util';
 import { PrismaService } from '../../common/services/prisma/prisma.service';
-import { assertKycVerified } from '../../common/exceptions/kyc-not-verified.exception';
+import { assertCanWork } from '../auth/work-access/work-access';
 import {
   isWorkerHardBlocked,
   hardBlockMessage,
@@ -634,9 +634,9 @@ export class JobOfferService {
         "Seuls les employeurs peuvent publier des offres d'emploi",
       );
     }
-    // Mirrors KycVerifiedGuard for the WhatsApp path (publish-job.flow.ts),
+    // Mirrors WorkAllowedGuard for the WhatsApp path (publish-job.flow.ts),
     // which reaches this service without passing through any HTTP guard.
-    assertKycVerified(employer.verification_status);
+    await assertCanWork(this.systemConfigService, employer);
 
     const fees = await this.systemConfigService.getFees();
     const employerScore = employer.reliability_score ?? 100;
@@ -1492,7 +1492,7 @@ export class JobOfferService {
         'Le profil doit être actif pour publier des offres',
       );
     }
-    assertKycVerified(actor.verification_status);
+    await assertCanWork(this.systemConfigService, actor);
     // Expired, or closed by hand with posts still free (closing an offer with
     // a hire made it FILLED, and it could never recruit again).
     const seatsTaken =

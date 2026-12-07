@@ -33,6 +33,7 @@ describe('JobNotificationService', () => {
     getMaxNotificationWorkers: jest.Mock;
     getNotificationCooldownMinutes: jest.Mock;
     notifyRequiresVerified: jest.Mock;
+    unverifiedCanWork: jest.Mock;
   };
   let matching: { findMatchingWorkersForJob: jest.Mock };
   let engine: { recommendWorkersForJobOffer: jest.Mock };
@@ -66,6 +67,7 @@ describe('JobNotificationService', () => {
       getMaxNotificationWorkers: jest.fn().mockResolvedValue(20),
       getNotificationCooldownMinutes: jest.fn().mockResolvedValue(60),
       notifyRequiresVerified: jest.fn().mockResolvedValue(false),
+      unverifiedCanWork: jest.fn().mockResolvedValue(true),
     };
     matching = {
       findMatchingWorkersForJob: jest.fn().mockResolvedValue(workers(3)),

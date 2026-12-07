@@ -732,6 +732,15 @@ export class SystemConfigService implements OnModuleInit {
    * volume change has been measured; the feed has always required verification
    * and is unaffected either way.
    */
+  /**
+   * Whether a profile (not a business) may work before its identity is
+   * checked: apply, publish, be suggested and reached. On by default; off
+   * restores the identity-first rule without a deploy (`work-access.ts`).
+   */
+  async unverifiedCanWork(): Promise<boolean> {
+    return (await this.get('profiles.unverified_can_work', 'true')) !== 'false';
+  }
+
   async notifyRequiresVerified(): Promise<boolean> {
     const val = await this.get('matching.notify_require_verified', 'false');
     return val === 'true';

@@ -46,15 +46,22 @@ import {
 import { PortfolioService } from '../portfolio/portfolio.service';
 import {
   foldedText,
+  pageAcross,
   pageByTier,
   searchClauses,
   searchTokens,
   sectorsOf,
   splitTiers,
 } from '../../common/queries/text-search';
+import {
+  firstAcross,
+  verifiedBeforeOthers,
+  verifiedFirst,
+  workerVerificationWhere,
+} from '../auth/work-access/work-access';
 import { PrismaService } from '../../common/services/prisma/prisma.service';
 import { ProfileAuthGuard } from '../auth/guards/profile-auth.guard';
-import { KycVerifiedGuard } from '../auth/guards/kyc-verified.guard';
+import { WorkAllowedGuard } from '../auth/guards/work-allowed.guard';
 import { ActiveProfileGuard } from '../auth/guards/active-profile.guard';
 import type { ProfileAuthenticatedRequest } from '../auth/guards/jwt-auth.guard';
 import { MatchingService } from '../matching/matching.service';
@@ -123,9 +130,10 @@ type RecommendedWorker = {
   countryName: string | null;
   city: string | null;
   /**
-   * Only ever true. PENDING and REJECTED are moderation outcomes, and telling
-   * every employer that a worker is "not verified" punishes them for a review
-   * queue they do not control — so the absence of a badge says nothing.
+   * The « vérifié » badge. False is never spelled out as "not verified":
+   * PENDING and REJECTED are moderation outcomes, and telling every employer
+   * so punishes a worker for a review queue they do not control. Verified
+   * workers are listed first.
    */
   isVerified: boolean;
   completedMissions: number;
@@ -365,23 +373,27 @@ export class MobileRecommendationController {
     scope: CountryScope,
   ): Promise<{ id: string; score: number; matchScore?: number | null }[]> {
     const fees = await this.systemConfig.getFees();
-    const rows = await this.prisma.profile.findMany({
-      where: {
-        ...profileCountryWhere(scope),
-        profile_type: ProfileType.WORKER,
-        status: 'ACTIVE',
-        verification_status: 'VERIFIED',
-        deleted_at: null,
-        reliability_score: { gte: fees.reliabilityScoreMin },
-        ...(contactedIds.size > 0 ? { id: { notIn: [...contactedIds] } } : {}),
-        ...(categoryIds.length > 0
-          ? { categories: { some: { category_id: { in: categoryIds } } } }
-          : {}),
-      },
-      orderBy: [{ reliability_score: 'desc' }, { rating_avg: 'desc' }],
-      take,
-      select: { id: true },
-    });
+    const where: Prisma.ProfileWhereInput = {
+      ...profileCountryWhere(scope),
+      profile_type: ProfileType.WORKER,
+      status: 'ACTIVE',
+      ...(await workerVerificationWhere(this.systemConfig)),
+      deleted_at: null,
+      reliability_score: { gte: fees.reliabilityScoreMin },
+      ...(contactedIds.size > 0 ? { id: { notIn: [...contactedIds] } } : {}),
+      ...(categoryIds.length > 0
+        ? { categories: { some: { category_id: { in: categoryIds } } } }
+        : {}),
+    };
+    // Verified first: the badge is what an employer trusts.
+    const rows = await firstAcross(verifiedFirst(where), take, (w, t) =>
+      this.prisma.profile.findMany({
+        where: w,
+        orderBy: [{ reliability_score: 'desc' }, { rating_avg: 'desc' }],
+        take: t,
+        select: { id: true },
+      }),
+    );
     return rows.map((r) => ({ id: r.id, score: 0 }));
   }
 
@@ -443,7 +455,7 @@ export class MobileRecommendationController {
   }
 
   @Post('recommended-workers/:workerId/contact/pay-wallet')
-  @UseGuards(ActiveProfileGuard, KycVerifiedGuard)
+  @UseGuards(ActiveProfileGuard, WorkAllowedGuard)
   @ApiOperation({
     summary: '[Mobile/EMPLOYER] Pay a recommended worker contact via wallet',
   })
@@ -463,7 +475,7 @@ export class MobileRecommendationController {
   }
 
   @Post('recommended-workers/:workerId/contact/pay-mobile')
-  @UseGuards(ActiveProfileGuard, KycVerifiedGuard)
+  @UseGuards(ActiveProfileGuard, WorkAllowedGuard)
   @ApiOperation({
     summary:
       '[Mobile/EMPLOYER] Create a mobile-money payment for a recommended worker contact',
@@ -522,7 +534,7 @@ export class MobileRecommendationController {
     let where: Prisma.ProfileWhereInput = {
       profile_type: ProfileType.WORKER,
       status: 'ACTIVE',
-      verification_status: 'VERIFIED',
+      ...(await workerVerificationWhere(this.systemConfig)),
       deleted_at: null,
       // A person's own other account (people): never suggested to itself.
       ...(own.length > 0 ? { NOT: { id: { in: own } } } : {}),
@@ -577,6 +589,9 @@ export class MobileRecommendationController {
           WHERE pc.profile_id = p.id AND pc.category_id::text IN (${ids})
         )`,
       );
+      const verifiedSql = (await this.systemConfig.unverifiedCanWork())
+        ? Prisma.sql`TRUE`
+        : Prisma.sql`p.verification_status = 'VERIFIED'`;
       const hits = await this.prisma.$queryRaw<
         { id: string; direct: boolean }[]
       >`
@@ -591,26 +606,35 @@ export class MobileRecommendationController {
         WHERE p.deleted_at IS NULL
           AND p.profile_type = 'WORKER'
           AND p.status = 'ACTIVE'
-          AND p.verification_status = 'VERIFIED'
+          AND ${verifiedSql}
           AND ${match}
       `;
       // By id, so the search composes with the filters above — the city
       // filter included, which also lives in `where.AND`.
+      // Each relevance tier verified first: the badge is what an employer
+      // trusts, the match still comes before it.
       const within = (ids: string[]) => ({ ...where, id: { in: ids } });
-      ({ rows: profiles, total } = await pageByTier(
-        splitTiers(hits),
+      ({ rows: profiles, total } = await pageAcross(
+        splitTiers(hits)
+          .filter((ids) => ids.length > 0)
+          .flatMap((ids) => verifiedFirst(within(ids))),
         skip,
         take,
         {
-          count: (ids) => this.prisma.profile.count({ where: within(ids) }),
-          rows: (ids, s, t) => find(within(ids), s, t),
+          count: (w) => this.prisma.profile.count({ where: w }),
+          rows: (w, s, t) => find(w, s, t),
         },
       ));
     } else {
-      [profiles, total] = await Promise.all([
-        find(where, skip, take),
-        this.prisma.profile.count({ where }),
-      ]);
+      ({ rows: profiles, total } = await pageAcross(
+        verifiedFirst(where),
+        skip,
+        take,
+        {
+          count: (w) => this.prisma.profile.count({ where: w }),
+          rows: (w, s, t) => find(w, s, t),
+        },
+      ));
     }
 
     const ids = profiles.map((p) => p.id);
@@ -674,7 +698,7 @@ export class MobileRecommendationController {
           // this an archived worker keeps being recommended, and the employer
           // pays a contact fee to reach someone who is gone. (`deleted_at` and
           // `status` now come from `always` above.)
-          verification_status: 'VERIFIED' as const,
+          ...(await workerVerificationWhere(this.systemConfig)),
           reliability_score: {
             gte: (await this.systemConfig.getFees()).reliabilityScoreMin,
           },
@@ -703,18 +727,19 @@ export class MobileRecommendationController {
     const scoreById = new Map(hits.map((h) => [h.id, h.score]));
     const matchById = new Map(hits.map((h) => [h.id, h.matchScore ?? null]));
 
-    return ids
-      .map((id) => byId.get(id))
-      .filter((p): p is NonNullable<typeof p> => Boolean(p))
-      .map((p) =>
-        this.toCard(
-          p,
-          endById.get(p.id) ?? 0,
-          scoreById.get(p.id) ?? 0,
-          contactedById.get(p.id) ?? { total: 0, mission: 0, direct: 0 },
-          matchById.get(p.id) ?? null,
-        ),
-      );
+    return verifiedBeforeOthers(
+      ids
+        .map((id) => byId.get(id))
+        .filter((p): p is NonNullable<typeof p> => Boolean(p)),
+    ).map((p) =>
+      this.toCard(
+        p,
+        endById.get(p.id) ?? 0,
+        scoreById.get(p.id) ?? 0,
+        contactedById.get(p.id) ?? { total: 0, mission: 0, direct: 0 },
+        matchById.get(p.id) ?? null,
+      ),
+    );
   }
 
   private toCard(

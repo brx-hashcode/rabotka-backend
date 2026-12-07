@@ -201,7 +201,7 @@ export function splitTiers(
  * before any of the second. `count` and `rows` apply the caller's other
  * filters to the ids they are given.
  */
-export async function pageByTier<T>(
+export function pageByTier<T>(
   tiers: string[][],
   skip: number,
   take: number,
@@ -210,9 +210,26 @@ export async function pageByTier<T>(
     rows: (ids: string[], skip: number, take: number) => Promise<T[]>;
   },
 ): Promise<{ rows: T[]; total: number }> {
-  const counts = await Promise.all(
-    tiers.map((ids) => (ids.length ? fetch.count(ids) : Promise.resolve(0))),
-  );
+  return pageAcross(tiers, skip, take, {
+    count: (ids) => (ids.length ? fetch.count(ids) : Promise.resolve(0)),
+    rows: fetch.rows,
+  });
+}
+
+/**
+ * `pageByTier` for tiers of any kind — a `where` each, say: every row of the
+ * first tier before any of the second, one page of them.
+ */
+export async function pageAcross<K, T>(
+  tiers: readonly K[],
+  skip: number,
+  take: number,
+  fetch: {
+    count: (tier: K) => Promise<number>;
+    rows: (tier: K, skip: number, take: number) => Promise<T[]>;
+  },
+): Promise<{ rows: T[]; total: number }> {
+  const counts = await Promise.all(tiers.map((tier) => fetch.count(tier)));
   const rows: T[] = [];
   let offset = skip;
   for (let i = 0; i < tiers.length && rows.length < take; i++) {

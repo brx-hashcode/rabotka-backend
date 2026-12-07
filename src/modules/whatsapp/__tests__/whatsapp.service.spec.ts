@@ -395,9 +395,38 @@ describe('WhatsAppService', () => {
           whatsapp_connected: true,
           status: 'ACTIVE',
           activated_at: expect.any(Date),
+          // Back in the suggestions on the next index scan.
+          vector_indexed_at: null,
         },
       });
     });
+
+    // Phase 3: while unverified profiles may work, the link opens the account
+    // whatever the review says — refused included.
+    it.each(['PENDING', 'REJECTED', 'NOT_SUBMITTED'])(
+      'activates a pending %s account while unverified profiles may work',
+      async (verification_status) => {
+        (service as any).systemConfig = {
+          unverifiedCanWork: jest.fn().mockResolvedValue(true),
+        };
+        redis.get.mockResolvedValue(PROFILE_ID);
+        (prisma.profile.findUnique as jest.Mock).mockResolvedValue({
+          phone: PHONE,
+          first_name: 'Alice',
+          status: 'PENDING_ACTIVATION',
+          verification_status,
+          is_business: false,
+          activated_at: null,
+        });
+
+        await service.verifyWhatsAppToken('valid-token');
+
+        expect(prisma.profile.update).toHaveBeenCalledWith({
+          where: { id: PROFILE_ID },
+          data: expect.objectContaining({ status: 'ACTIVE' }),
+        });
+      },
+    );
 
     // Any signed-in profile can ask for this link, so whatever it sets, a
     // suspended user can set for themselves.
@@ -426,8 +455,11 @@ describe('WhatsAppService', () => {
     );
 
     it.each(['PENDING', 'REJECTED'])(
-      'does not activate an account whose KYC is %s',
+      'does not activate an account whose KYC is %s once the switch is off',
       async (verification_status) => {
+        (service as any).systemConfig = {
+          unverifiedCanWork: jest.fn().mockResolvedValue(false),
+        };
         redis.get.mockResolvedValue(PROFILE_ID);
         (prisma.profile.findUnique as jest.Mock).mockResolvedValue({
           phone: PHONE,
