@@ -169,6 +169,9 @@ function makeDeps() {
         .mockResolvedValue({ employerFeeFcfa: 500, workerFeeFcfa: 250 }),
       getFees: jest.fn().mockResolvedValue({ cancellationThresholdHours: 12 }),
       getRecommendationMinScore: jest.fn().mockResolvedValue(0.3),
+      // Unverified profiles may work (the default); the KYC-onboarding block
+      // turns it off to keep the review wall.
+      unverifiedCanWork: jest.fn().mockResolvedValue(true),
     },
     walletService2: {
       grantWelcomeCredit: jest.fn().mockResolvedValue(500),
@@ -761,6 +764,11 @@ describe('BotOrchestratorService', () => {
       verification_status: 'VERIFIED',
     };
 
+    // The review wall: only while unverified profiles may not work.
+    beforeEach(() =>
+      deps.systemConfig.unverifiedCanWork.mockResolvedValue(false),
+    );
+
     /**
      * Activation, specifically — not "no write at all". Every bot message now
      * also stamps `last_login_at`, so a bare `update` call no longer means the
@@ -922,6 +930,47 @@ describe('BotOrchestratorService', () => {
 
       expect(deps.vova.handle).not.toHaveBeenCalled();
       expect(result[0]).toContain('"fallbackTemplate":"openApp"');
+      expect(activationWrites()).toHaveLength(0);
+    });
+
+    // Phase 3: no wall while unverified profiles may work. An account opened
+    // before the switch is activated by its next message, refused or not.
+    it.each(['PENDING', 'REJECTED', 'NOT_SUBMITTED'])(
+      'activates a %s profile at once while unverified profiles may work',
+      async (verification_status) => {
+        deps.systemConfig.unverifiedCanWork.mockResolvedValue(true);
+        deps.prisma.profile.findUnique.mockResolvedValue({
+          ...pendingProfile,
+          verification_status,
+        });
+        deps.vova.handle.mockClear();
+
+        await service.handle(PROFILE_ID, PHONE, 'bonjour');
+
+        expect(deps.vova.handle).not.toHaveBeenCalled();
+        expect(activationWrites()).toEqual([
+          [
+            expect.objectContaining({
+              data: expect.objectContaining({
+                whatsapp_connected: true,
+                status: 'ACTIVE',
+              }),
+            }),
+          ],
+        ]);
+      },
+    );
+
+    it('keeps a business behind the wall whatever the switch says', async () => {
+      deps.systemConfig.unverifiedCanWork.mockResolvedValue(true);
+      deps.prisma.profile.findUnique.mockResolvedValue({
+        ...pendingProfile,
+        verification_status: 'PENDING',
+        is_business: true,
+      });
+
+      await service.handle(PROFILE_ID, PHONE, 'menu');
+
       expect(activationWrites()).toHaveLength(0);
     });
 

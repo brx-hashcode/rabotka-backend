@@ -86,6 +86,7 @@ function makeDeps() {
     getRecommendationMinScore: jest.fn().mockResolvedValue(0),
     get: jest.fn().mockResolvedValue('false'),
     getFees: jest.fn().mockResolvedValue({ reliabilityScoreMin: 50 }),
+    unverifiedCanWork: jest.fn().mockResolvedValue(true),
   };
   return { prisma, sources, featureService, systemConfig };
 }

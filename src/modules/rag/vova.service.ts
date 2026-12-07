@@ -327,14 +327,22 @@ export class VovaService {
     let shadow = true;
 
     try {
-      const [enabled, shadowRaw, percentRaw, timeoutRaw, walledLimitRaw] =
-        await Promise.all([
-          this.systemConfig.get(VOVA_CONFIG_KEYS.ENABLED, 'false'),
-          this.systemConfig.get(VOVA_CONFIG_KEYS.SHADOW_MODE, 'true'),
-          this.systemConfig.get(VOVA_CONFIG_KEYS.ROLLOUT_PERCENT, '0'),
-          this.systemConfig.get(VOVA_CONFIG_KEYS.TIMEOUT_MS, '25000'),
-          this.systemConfig.get(VOVA_CONFIG_KEYS.WALLED_DAILY_LIMIT, '10'),
-        ]);
+      const [
+        enabled,
+        shadowRaw,
+        percentRaw,
+        timeoutRaw,
+        walledLimitRaw,
+        unverifiedCanWorkRaw,
+      ] = await Promise.all([
+        this.systemConfig.get(VOVA_CONFIG_KEYS.ENABLED, 'false'),
+        this.systemConfig.get(VOVA_CONFIG_KEYS.SHADOW_MODE, 'true'),
+        this.systemConfig.get(VOVA_CONFIG_KEYS.ROLLOUT_PERCENT, '0'),
+        this.systemConfig.get(VOVA_CONFIG_KEYS.TIMEOUT_MS, '25000'),
+        this.systemConfig.get(VOVA_CONFIG_KEYS.WALLED_DAILY_LIMIT, '10'),
+        // What the person may do before the review (prompts.ts).
+        this.systemConfig.get('profiles.unverified_can_work', 'true'),
+      ]);
 
       if (enabled !== 'true') return SKIPPED;
 
@@ -407,7 +415,7 @@ export class VovaService {
       //
       // Over budget returns null, so the bot falls back to its own card — the
       // door still opens, there is simply no more assistant today.
-      if (isWalled(profile.status, profile.verification_status)) {
+      if (isWalled(profile.status)) {
         const withinBudget = await this.anonymous.consumeWalled(
           profile.id,
           Number(walledLimitRaw) || 0,
@@ -441,9 +449,7 @@ export class VovaService {
                 tags: [
                   profile.profile_type.toLowerCase(),
                   shadow ? 'shadow' : 'live',
-                  ...(isWalled(profile.status, profile.verification_status)
-                    ? ['walled']
-                    : []),
+                  ...(isWalled(profile.status) ? ['walled'] : []),
                 ],
               },
               async (turn) => {
@@ -453,6 +459,7 @@ export class VovaService {
                   firstName: profile.first_name,
                   verificationStatus: profile.verification_status,
                   accountStatus: profile.status,
+                  unverifiedCanWork: unverifiedCanWorkRaw !== 'false',
                   // Not loaded on the hot path: the bot's profile query is shared by
                   // every message, and a categories join on all of them buys one line
                   // of prompt context. The agent asks `etat_du_profil` when it needs it.

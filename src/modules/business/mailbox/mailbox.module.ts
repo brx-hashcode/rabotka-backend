@@ -2,17 +2,14 @@ import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { AuthModule } from '../../auth/auth.module';
 import { BusinessSubscriptionModule } from '../subscription/business-subscription.module';
-import {
-  MailboxCallbackController,
-  MailboxController,
-} from './mailbox.controller';
+import { MailboxController } from './mailbox.controller';
 import { MailboxService } from './mailbox.service';
 
-/** Gmail mailboxes a business picks CVs from (OAuth, read-only). */
+/** The mailboxes a business picks CVs from (IMAP, read-only). */
 @Module({
-  // AuthModule for ProfileAuthGuard's JwtService, which also signs the OAuth state.
+  // AuthModule for ProfileAuthGuard's JwtService.
   imports: [ConfigModule, AuthModule, BusinessSubscriptionModule],
-  controllers: [MailboxController, MailboxCallbackController],
+  controllers: [MailboxController],
   providers: [MailboxService],
   exports: [MailboxService],
 })

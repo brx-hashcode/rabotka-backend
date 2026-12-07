@@ -27,7 +27,7 @@ import {
 import { ProfileType, PaymentRequestType } from '@prisma/client';
 import { PrismaService } from '../../common/services/prisma/prisma.service';
 import { ProfileAuthGuard } from '../auth/guards/profile-auth.guard';
-import { KycVerifiedGuard } from '../auth/guards/kyc-verified.guard';
+import { WorkAllowedGuard } from '../auth/guards/work-allowed.guard';
 import { ActiveProfileGuard } from '../auth/guards/active-profile.guard';
 import type { ProfileAuthenticatedRequest } from '../auth/guards/jwt-auth.guard';
 import { ApplicationService } from '../application/application.service';
@@ -98,7 +98,7 @@ export class MobileApplicationController {
   }
 
   @Post(':id/accept')
-  @UseGuards(ActiveProfileGuard, KycVerifiedGuard)
+  @UseGuards(ActiveProfileGuard, WorkAllowedGuard)
   @ApiOperation({
     summary: '[Mobile/EMPLOYER] Accept a candidate (→ WAITING_PAYMENT)',
   })
@@ -145,7 +145,7 @@ export class MobileApplicationController {
    * them from applying to the offer again.
    */
   @Post(':id/cancel')
-  @UseGuards(ActiveProfileGuard, KycVerifiedGuard)
+  @UseGuards(ActiveProfileGuard, WorkAllowedGuard)
   @ApiOperation({
     summary: '[Mobile/EMPLOYER] Cancel an accepted candidate (→ CANCELLED)',
     description:
@@ -198,7 +198,7 @@ export class MobileApplicationController {
   }
 
   @Post(':id/unlock/pay-wallet')
-  @UseGuards(ActiveProfileGuard, KycVerifiedGuard)
+  @UseGuards(ActiveProfileGuard, WorkAllowedGuard)
   @ApiOperation({
     summary: '[Mobile/EMPLOYER] Pay the contact-unlock fee with wallet credit',
   })
@@ -223,7 +223,7 @@ export class MobileApplicationController {
   }
 
   @Post(':id/unlock/pay-mobile')
-  @UseGuards(ActiveProfileGuard, KycVerifiedGuard)
+  @UseGuards(ActiveProfileGuard, WorkAllowedGuard)
   @ApiOperation({
     summary:
       '[Mobile/EMPLOYER] Create a mobile-money payment for the contact unlock',

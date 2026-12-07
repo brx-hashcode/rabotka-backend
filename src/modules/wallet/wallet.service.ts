@@ -2,9 +2,12 @@ import {
   AdminCacheService,
   ADMIN_LIST_TTL_SECONDS,
 } from '../../common/services/cache/admin-cache.service';
+import { welcomeCreditFor } from '../system-config/welcome-credits';
+import { createHash } from 'node:crypto';
 import {
   Injectable,
   BadRequestException,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../../common/services/prisma/prisma.service';
@@ -179,6 +182,8 @@ export type AdminPaymentItem = {
 
 @Injectable()
 export class WalletService {
+  private readonly logger = new Logger(WalletService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly systemConfig: SystemConfigService,
@@ -393,13 +398,25 @@ export class WalletService {
     return this.systemConfig.getWelcomeCredits();
   }
 
+  /**
+   * The welcome credit, in XAF: the amount set for the profile's country
+   * (`fees.welcome_credits_by_country`), once per person and once per phone
+   * number ever. A country that is not configured gets nothing, and nothing is
+   * claimed, so a later trigger (verification, activation) pays it once the
+   * admin has configured the country.
+   */
   async grantWelcomeCredit(
     profileId: string,
     profileType: ProfileType,
   ): Promise<number> {
     const profile = await this.prisma.profile.findUnique({
       where: { id: profileId },
-      select: { whatsapp_activation_bonus_granted: true, is_business: true },
+      select: {
+        whatsapp_activation_bonus_granted: true,
+        is_business: true,
+        country_code: true,
+        person: { select: { phone: true } },
+      },
     });
     if (!profile) throw new NotFoundException('Profil introuvable');
     if (profile.whatsapp_activation_bonus_granted) return 0;
@@ -408,11 +425,18 @@ export class WalletService {
     // every caller (sign-up, approval, activation, bot) is covered at once.
     if (profile.is_business) return 0;
 
-    const credits = await this.systemConfig.getWelcomeCredits();
-    const amount =
-      profileType === ProfileType.WORKER
-        ? credits.workerCreditFcfa
-        : credits.employerCreditFcfa;
+    const amount = welcomeCreditFor(
+      await this.systemConfig.getWelcomeCredits(),
+      profile.country_code,
+      profileType === ProfileType.WORKER ? 'worker' : 'employer',
+    );
+    if (amount === null) {
+      this.logger.warn(
+        `No welcome credit for profile=${profileId}: country ${profile.country_code ?? '(none)'} is not configured in fees.welcome_credits_by_country`,
+      );
+      return 0;
+    }
+    if (amount <= 0) return 0;
 
     const wallet = await this.getOrCreateProfileWallet(profileId);
 
@@ -436,6 +460,13 @@ export class WalletService {
         data: { welcome_credit_granted_at: new Date() },
       });
       if (personClaim.count === 0) return false;
+      // And once per number, ever: the person row goes with a purge, this
+      // record does not, so a number signed up again is not paid again.
+      const numberClaim = await tx.welcomeCreditClaim.createMany({
+        data: [{ phone_sha256: phoneSha256(profile.person.phone) }],
+        skipDuplicates: true,
+      });
+      if (numberClaim.count === 0) return false;
 
       await tx.walletTransaction.create({
         data: {
@@ -1627,4 +1658,9 @@ export class WalletService {
       limit,
     };
   }
+}
+
+/** The key a number's welcome credit is recorded under (see the migration). */
+export function phoneSha256(phone: string): string {
+  return createHash('sha256').update(phone, 'utf8').digest('hex');
 }

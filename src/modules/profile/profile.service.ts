@@ -33,6 +33,7 @@ import {
 } from '../../common/services/storage/kyc-key';
 import { DownloadResult } from '../../common/services/storage/types/storage.types';
 import { SystemConfigService } from '../system-config/system-config.service';
+import { canWork } from '../auth/work-access/work-access';
 import { WhatsAppDocumentService } from '../whatsapp/documents/whatsapp-document.service';
 import {
   NotificationDispatcher,
@@ -53,6 +54,11 @@ import { AdminNotificationEvent } from '../../common/events/admin-notification.e
 import Redis from 'ioredis';
 import { PrismaService } from '../../common/services/prisma/prisma.service';
 import { FileService } from '../file/file.service';
+import sharp from 'sharp';
+import {
+  illustratedAvatarSvg,
+  type IllustratedAvatar,
+} from './illustrated-avatar';
 import { WhatsAppService } from '../whatsapp/whatsapp.service';
 import { verificationLinkMessage } from '../whatsapp/templates';
 import {
@@ -145,6 +151,7 @@ import {
   type BusinessVerifiedPayload,
 } from '../business/subscription/subscription.events';
 import type { AdminProfileKind } from './dto/admin-list-profiles.dto';
+import { countryOfPhone } from '../geo/dial-codes';
 import {
   canonicalPhone,
   profileIdForPhone,
@@ -177,6 +184,14 @@ export type ProfileMeResponse = {
   profileType: string;
   status: string;
   verificationStatus: string;
+  /**
+   * Whether this profile may apply, publish and reach contacts before (or
+   * without) a checked identity: VERIFIED, or unverified while the admin
+   * switch `profiles.unverified_can_work` is on (`canWork`). The apps gate
+   * on this, not on `verificationStatus`, so the rule lives here only.
+   * Account standing (`status`) is separate and still applies.
+   */
+  canWork: boolean;
   /**
    * The admin's own words on a refusal and a suspension.
    *
@@ -804,6 +819,9 @@ export class ProfileService {
       profileType: profile.profile_type,
       status: profile.status,
       verificationStatus: profile.verification_status,
+      canWork: this.systemConfig
+        ? await canWork(this.systemConfig, profile)
+        : profile.verification_status === VerificationStatus.VERIFIED,
       rejectionReason: profile.rejection_reason,
       suspensionReason: profile.suspension_reason,
       reliabilityScore: profile.reliability_score,
@@ -916,6 +934,11 @@ export class ProfileService {
     }
 
     const verified = source.verification_status === VerificationStatus.VERIFIED;
+    // Usable at once when the identity is verified, or while unverified
+    // profiles may work (admin switch).
+    const usable =
+      verified ||
+      (await this.activatesAtSignup(false, source.verification_status));
     let created: { id: string };
     try {
       created = await this.prisma.$transaction(async (tx) => {
@@ -951,8 +974,7 @@ export class ProfileService {
             description: dto.description?.trim() || '',
             profile_type: dto.profileType,
             category_id: null,
-            // Usable at once when the identity is already verified.
-            status: verified
+            status: usable
               ? AccountStatus.ACTIVE
               : AccountStatus.PENDING_ACTIVATION,
             verification_status: source.verification_status,
@@ -1000,7 +1022,7 @@ export class ProfileService {
           this.logger.warn(`Portfolio slug not minted for ${created.id}`, err),
         );
     }
-    if (verified) {
+    if (usable) {
       // Once per person: none when the first account already had it.
       void this.walletService
         .grantWelcomeCredit(created.id, dto.profileType)
@@ -1052,6 +1074,7 @@ export class ProfileService {
         address: true,
         email: true,
         is_business: true,
+        country_code: true,
       },
     });
 
@@ -1072,7 +1095,10 @@ export class ProfileService {
       );
     }
 
-    const dataToUpdate = this.buildProfileUpdateData(updateProfileDto);
+    const dataToUpdate = this.buildProfileUpdateData(
+      updateProfileDto,
+      existingProfile.country_code,
+    );
 
     try {
       await this.prisma.$transaction(async (tx) => {
@@ -1170,6 +1196,7 @@ export class ProfileService {
 
   private buildProfileUpdateData(
     dto: UpdateProfileDto,
+    previousCountry: string | null,
   ): Prisma.ProfileUpdateInput {
     const data: Prisma.ProfileUpdateInput = {};
     if (dto.firstName !== undefined) data.first_name = dto.firstName;
@@ -1189,8 +1216,30 @@ export class ProfileService {
     if (dto.email !== undefined) {
       data.email = dto.email;
     }
-    Object.assign(data, this.geo.resolveLocation(dto));
+    Object.assign(data, this.locationUpdate(dto, previousCountry));
     return data;
+  }
+
+  /**
+   * The location columns to write. A new country also drops a city the
+   * request did not replace (it belongs to the old country), and clears the
+   * index stamp, so the scan re-indexes the profile with its new country even
+   * when the immediate re-index below fails.
+   */
+  private locationUpdate(
+    dto: { countryCode?: string; city?: string },
+    previousCountry: string | null,
+  ): Prisma.ProfileUpdateInput {
+    const location: Prisma.ProfileUpdateInput = this.geo.resolveLocation(dto);
+    const moved =
+      location.country_code !== undefined &&
+      location.country_code !== previousCountry;
+    if (!moved) return location;
+    return {
+      ...location,
+      ...(dto.city === undefined ? { city: null } : {}),
+      vector_indexed_at: null,
+    };
   }
 
   /**
@@ -1271,6 +1320,43 @@ export class ProfileService {
   }
 
   /**
+   * An illustrated avatar as the profile photo: drawn, stored as a PNG like
+   * an uploaded photo (so WhatsApp, e-mails and the admin show it as any
+   * other), and set as `avatar_url`.
+   */
+  async setIllustratedAvatar(
+    id: string,
+    avatar: IllustratedAvatar,
+  ): Promise<{ avatarUrl: string }> {
+    const existingProfile = await this.prisma.profile.findUnique({
+      where: { id },
+      select: { id: true },
+    });
+    if (!existingProfile) {
+      throw new NotFoundException('Profil non trouvé');
+    }
+    const buffer = await sharp(Buffer.from(illustratedAvatarSvg(avatar)))
+      .png()
+      .toBuffer();
+    const uploadResult = await this.fileService.uploadToStorage(
+      {
+        fieldname: 'avatar',
+        originalname: 'avatar.png',
+        encoding: '7bit',
+        mimetype: 'image/png',
+        size: buffer.length,
+        buffer,
+      } as Express.Multer.File,
+      { folder: 'avatars', access: 'public' },
+    );
+    await this.prisma.profile.update({
+      where: { id },
+      data: { avatar_url: uploadResult.url },
+    });
+    return { avatarUrl: uploadResult.url };
+  }
+
+  /**
    * The photo of the person's OTHER account, from the account in use: the
    * « Ajouter un compte » form uploads it right after creating the account,
    * before switching to it. Only that person's live sibling.
@@ -1283,7 +1369,7 @@ export class ProfileService {
   ): Promise<{ avatarUrl: string }> {
     if (memberId) {
       throw new ForbiddenException(
-        "Seul le titulaire du compte peut modifier ses comptes.",
+        'Seul le titulaire du compte peut modifier ses comptes.',
       );
     }
     const sibling = await this.prisma.profile.findFirst({
@@ -2118,6 +2204,7 @@ export class ProfileService {
         last_name: true,
         profile_type: true,
         is_business: true,
+        country_code: true,
       },
     });
     if (!profile) {
@@ -2148,7 +2235,7 @@ export class ProfileService {
       await this.prisma.$transaction(async (tx) => {
         const { person_id } = await tx.profile.update({
           where: { id: profileId },
-          data: this.buildAdminProfileUpdateData(dto),
+          data: this.buildAdminProfileUpdateData(dto, profile.country_code),
           select: { person_id: true },
         });
         // The address too: the person's and their other profile's copy.
@@ -2250,6 +2337,7 @@ export class ProfileService {
 
   private buildAdminProfileUpdateData(
     dto: AdminUpdateProfileDto,
+    previousCountry: string | null,
   ): Prisma.ProfileUpdateInput {
     const data: Prisma.ProfileUpdateInput = {};
     if (dto.firstName !== undefined) data.first_name = dto.firstName;
@@ -2268,7 +2356,7 @@ export class ProfileService {
     }
     if (dto.email !== undefined) data.email = dto.email;
     if (dto.profileType !== undefined) data.profile_type = dto.profileType;
-    Object.assign(data, this.geo.resolveLocation(dto));
+    Object.assign(data, this.locationUpdate(dto, previousCountry));
     return data;
   }
 
@@ -2598,6 +2686,7 @@ export class ProfileService {
     profileId: string;
     profileType: ProfileType;
     creditedBalance: number;
+    active: boolean;
   }> {
     try {
       const profile = await this.createProfileWithDocuments(
@@ -2745,6 +2834,8 @@ export class ProfileService {
         profileId: profile.id,
         profileType: createProfileDto.profileType,
         creditedBalance,
+        // Open at once (unverified profiles may work), or waiting on review.
+        active: profile.status === AccountStatus.ACTIVE,
       };
     } catch (error: any) {
       this.handleCreateProfileError(error);
@@ -3174,6 +3265,33 @@ export class ProfileService {
             },
           }),
           ...(reopened ? [this.reopenProfileReview(profileId)] : []),
+          // The owner profile mirrors the business's country: the matching,
+          // its offers' inherited country and the welcome credit all read
+          // the profile. Re-indexed by the next scan (`vector_indexed_at`),
+          // with the offers that inherit the country.
+          ...(location.country_code !== undefined
+            ? [
+                this.prisma.profile.update({
+                  where: { id: profileId },
+                  data: {
+                    country_code: location.country_code,
+                    country_name: location.country_name,
+                    ...(location.country_code !== business.country_code
+                      ? { vector_indexed_at: null }
+                      : {}),
+                  },
+                }),
+              ]
+            : []),
+          ...(location.country_code !== undefined &&
+          location.country_code !== business.country_code
+            ? [
+                this.prisma.jobOffer.updateMany({
+                  where: { employer_id: profileId, country_code: null },
+                  data: { vector_indexed_at: null },
+                }),
+              ]
+            : []),
         ]);
         break;
       } catch (err) {
@@ -4015,6 +4133,21 @@ export class ProfileService {
     }
   }
 
+  /**
+   * Whether a new account opens ACTIVE rather than waiting on its KYC review:
+   * never a business, otherwise whatever the admin switch says (`canWork`).
+   */
+  private async activatesAtSignup(
+    isBusiness: boolean,
+    verificationStatus: VerificationStatus,
+  ): Promise<boolean> {
+    if (!this.systemConfig) return false;
+    return canWork(this.systemConfig, {
+      verification_status: verificationStatus,
+      is_business: isBusiness,
+    });
+  }
+
   private async createProfileRecord(
     tx: PrismaTransactionClient,
     createProfileDto: CreateProfileDto,
@@ -4022,7 +4155,15 @@ export class ProfileService {
       isBusiness = false,
       verificationStatus = VerificationStatus.PENDING,
     }: { isBusiness?: boolean; verificationStatus?: VerificationStatus } = {},
-  ): Promise<{ id: string }> {
+  ): Promise<{ id: string; status: AccountStatus }> {
+    // Usable from the first minute while unverified profiles may work (admin
+    // switch `profiles.unverified_can_work`): the documents are reviewed
+    // afterwards and only add the « vérifié » badge. A business still waits
+    // for its organisation to be approved.
+    const activeNow = await this.activatesAtSignup(
+      isBusiness,
+      verificationStatus,
+    );
     // The person behind the number first (people): this sign-up's own, the
     // number refused if a person already holds it.
     const id = randomUUID();
@@ -4053,11 +4194,23 @@ export class ProfileService {
         phone_verified_at: new Date(),
         direct_phone: createProfileDto.directPhone ?? null,
         address: createProfileDto.address,
-        ...this.geo.resolveLocation(createProfileDto),
+        // No country sent (an older app, an API client): the WhatsApp
+        // number's calling code says it — the number is proven, so it is
+        // the most reliable country there is. Every list is scoped by it.
+        ...this.geo.resolveLocation({
+          ...createProfileDto,
+          countryCode:
+            createProfileDto.countryCode ??
+            countryOfPhone(canonicalPhone(createProfileDto.phone)) ??
+            undefined,
+        }),
         description: createProfileDto.description || '',
         profile_type: createProfileDto.profileType,
         category_id: null,
-        status: 'PENDING_ACTIVATION',
+        status: activeNow
+          ? AccountStatus.ACTIVE
+          : AccountStatus.PENDING_ACTIVATION,
+        ...(activeNow ? { activated_at: new Date() } : {}),
         verification_status: verificationStatus,
         reliability_score: 100,
         read_and_approved_policies: true,
@@ -4067,9 +4220,9 @@ export class ProfileService {
         // left new profiles unreachable by anything that targets connected
         // numbers (ad dispatch, reminders) until they happened to reply.
         //
-        // This does NOT activate the account — `status` stays
-        // PENDING_ACTIVATION until KYC passes. The bot's pre-activation gate
-        // keys on `status`, not on this flag, so the KYC wall still holds.
+        // This does NOT activate the account — `status` (above) does: at once
+        // while unverified profiles may work, else once KYC passes. The bot's
+        // pre-activation gate keys on `status`, not on this flag.
         //
         // A business proved its email, not its phone: the number is required
         // but unverified, so nothing that targets connected numbers may treat
@@ -4079,6 +4232,7 @@ export class ProfileService {
       },
       select: {
         id: true,
+        status: true,
       },
     });
   }

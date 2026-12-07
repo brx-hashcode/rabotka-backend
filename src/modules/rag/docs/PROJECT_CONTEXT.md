@@ -98,9 +98,13 @@ deliberately (commit *"unify the work vocabulary on mission"*):
 1. Registers on the web app: identity, city/country, categories, description.
    A **welcome credit** is granted `[RUNTIME]`.
 2. Uploads KYC — ID document **and** a selfie — reviewed by an admin.
-   `VerificationStatus PENDING → APPROVED/REJECTED`, `AccountStatus
-   PENDING_ACTIVATION → ACTIVE`.
-3. Receives a WhatsApp activation message; sending `/` opens the menu.
+   `VerificationStatus PENDING → VERIFIED/REJECTED`. While unverified
+   profiles may work (admin switch `profiles.unverified_can_work`, on by
+   default) the account is `ACTIVE` from signup, and the review only adds the
+   « vérifié » badge, which ranks the profile first for employers. Switched
+   off, the account waits: `AccountStatus PENDING_ACTIVATION → ACTIVE` once
+   KYC passes.
+3. Receives a WhatsApp message; sending `/` opens the menu.
 4. Browses missions, receives recommendations, or opens a specific offer by its
    **reference** (`JobOffer.reference`, unique, user-quotable).
 5. Applies → employer accepts → **both sides pay to unlock contact** → performs
@@ -164,8 +168,8 @@ rather than promising actions the platform will refuse:
 
 | State | What the user can do |
 |---|---|
-| `PENDING_ACTIVATION` | KYC pending — browsing and transacting are gated. Answer: what's missing, and that a human reviews it. |
-| `ACTIVE` | Full access. |
+| `PENDING_ACTIVATION` | Waiting on KYC (only while unverified profiles may not work, or a business) — browsing and transacting are gated. Answer: what's missing, and that a human reviews it. |
+| `ACTIVE` | Full access. Unverified (PENDING, REJECTED, NOT_SUBMITTED) still works while the admin switch is on; sending documents earns the « vérifié » badge. |
 | `SUSPENDED` | Everything answers with the **support card**, carrying the admin's `suspension_reason`. |
 | `BANNED` | Terminal. Escalate; do not negotiate. |
 | `BillingStatus.BLOCKED` | Unpaid penalties gate every feature until settled. The reply must name the way out (pay), never just refuse. |

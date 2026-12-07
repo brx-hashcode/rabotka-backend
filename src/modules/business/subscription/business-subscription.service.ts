@@ -231,6 +231,8 @@ export type BusinessEntitlements = {
   recruitersLimit: number | null;
   /** Évaluateurs the business may have. Null: unlimited; 0: none. */
   reviewersLimit: number | null;
+  /** Mailboxes the team may connect for CV import. Null: unlimited. */
+  mailboxesLimit: number | null;
   /** Administrateurs invited or active now, the holder aside. */
   admins: number;
   /** Recruteurs invited or active now. */
@@ -439,6 +441,7 @@ export class BusinessSubscriptionService implements OnModuleInit {
         adminsLimit: 0,
         recruitersLimit: 0,
         reviewersLimit: 0,
+        mailboxesLimit: 0,
         admins,
         recruiters,
         reviewers,
@@ -506,6 +509,7 @@ export class BusinessSubscriptionService implements OnModuleInit {
       adminsLimit: sub.plan.admins_limit,
       recruitersLimit: sub.plan.recruiters_limit,
       reviewersLimit: sub.plan.reviewers_limit,
+      mailboxesLimit: sub.plan.mailboxes_limit,
       admins,
       recruiters,
       reviewers,

@@ -20,6 +20,7 @@ import { PaymentRequestController } from './payment-request.controller';
 import { PaymentRequestPublicController } from './payment-request-public.controller';
 import { PollPaymentStatusProcessor } from './poll-payment-status.processor';
 import { PollPaymentStatusWorkerService } from './poll-payment-status.worker.service';
+import { LOCAL_MONEY } from './local-money.token';
 
 @Module({
   imports: [
@@ -45,7 +46,8 @@ import { PollPaymentStatusWorkerService } from './poll-payment-status.worker.ser
     PaymentRequestService,
     PollPaymentStatusProcessor,
     PollPaymentStatusWorkerService,
+    { provide: LOCAL_MONEY, useExisting: PaymentRequestService },
   ],
-  exports: [PaymentRequestService, PollPaymentStatusProcessor],
+  exports: [PaymentRequestService, PollPaymentStatusProcessor, LOCAL_MONEY],
 })
 export class PaymentRequestModule {}

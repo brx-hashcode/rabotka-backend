@@ -112,6 +112,43 @@ describe('les branches de vérification', () => {
   });
 });
 
+// Phase 3: un compte actif et non vérifié peut travailler tant que
+// l'administration le permet — la vérification n'ajoute que le badge.
+describe('un compte non vérifié qui peut travailler', () => {
+  const promptWith = (
+    verificationStatus: VerificationStatus,
+    unverifiedCanWork?: boolean,
+  ) => buildSystemPrompt({ ...base, verificationStatus, unverifiedCanWork });
+
+  it.each([
+    VerificationStatus.PENDING,
+    VerificationStatus.REJECTED,
+    VerificationStatus.NOT_SUBMITTED,
+  ])('dit à un compte %s qu’il peut déjà postuler et publier', (status) => {
+    const prompt = promptWith(status);
+    expect(prompt).toContain('postuler et publier des missions');
+    expect(prompt).toContain('badge « vérifié »');
+    expect(prompt).not.toContain('doit d’abord');
+    expect(prompt).not.toContain("doit d'abord");
+  });
+
+  it('remet le mur quand l’administration l’a coupé', () => {
+    const prompt = promptWith(VerificationStatus.NOT_SUBMITTED, false);
+    expect(prompt).toContain('Pour postuler ou publier une mission');
+    expect(prompt).not.toContain('badge « vérifié »');
+  });
+
+  it('ne parle pas de badge à un compte encore en attente', () => {
+    const prompt = buildSystemPrompt({
+      ...base,
+      accountStatus: AccountStatus.PENDING_ACTIVATION,
+      verificationStatus: VerificationStatus.PENDING,
+    });
+    expect(prompt).not.toContain('badge « vérifié »');
+    expect(prompt).toContain('carte à bouton');
+  });
+});
+
 describe('le ton humain', () => {
   it('autorise les emojis, avec un plafond explicite', () => {
     expect(verified).toContain('UN par message');

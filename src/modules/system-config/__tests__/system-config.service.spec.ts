@@ -696,11 +696,32 @@ describe('SystemConfigService', () => {
   });
 
   describe('getWelcomeCredits', () => {
-    it('returns worker and employer credits', async () => {
-      mockRedis.get.mockResolvedValue('200');
+    it('returns the per-country table', async () => {
+      mockRedis.get.mockResolvedValue(
+        JSON.stringify({ CG: { worker: 200, employer: 600 } }),
+      );
       const result = await service.getWelcomeCredits();
-      expect(result.workerCreditFcfa).toBe(200);
-      expect(result.employerCreditFcfa).toBe(200);
+      expect(result).toEqual({ CG: { worker: 200, employer: 600 } });
+    });
+
+    it('pays nobody when the stored table no longer parses', async () => {
+      mockRedis.get.mockResolvedValue('{not json');
+      expect(await service.getWelcomeCredits()).toEqual({});
+    });
+
+    it('refuses to save a malformed table', async () => {
+      await expect(
+        service.set(
+          'fees.welcome_credits_by_country',
+          JSON.stringify({ cg: { worker: 100, employer: 500 } }),
+        ),
+      ).rejects.toThrow('Code pays invalide');
+      await expect(
+        service.set(
+          'fees.welcome_credits_by_country',
+          JSON.stringify({ CG: { worker: -1, employer: 500 } }),
+        ),
+      ).rejects.toThrow('entier positif ou nul');
     });
   });
 

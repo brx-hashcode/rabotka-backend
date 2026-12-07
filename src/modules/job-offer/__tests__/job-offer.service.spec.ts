@@ -111,6 +111,8 @@ describe('JobOfferService', () => {
 
     const mockSystemConfigService = {
       getRaw: jest.fn().mockResolvedValue('0'),
+      // Unverified employers may publish (the default).
+      unverifiedCanWork: jest.fn().mockResolvedValue(true),
       getFees: jest.fn().mockResolvedValue({
         reliabilityScoreMin: 0,
         jobPostingFeeFcfa: 0,
@@ -315,9 +317,12 @@ describe('JobOfferService', () => {
       );
     });
 
-    it('refuses an employer whose KYC is not verified', async () => {
-      // Mirrors KycVerifiedGuard: enforced here too because the WhatsApp bot
+    it('refuses an unverified employer once unverified profiles may not work', async () => {
+      // Mirrors WorkAllowedGuard: enforced here too because the WhatsApp bot
       // reaches this service without passing through any HTTP guard.
+      (
+        systemConfigService.unverifiedCanWork as jest.Mock
+      ).mockResolvedValueOnce(false);
       (prisma.profile.findUnique as jest.Mock).mockResolvedValue({
         id: EMPLOYER_ID,
         status: 'ACTIVE',
@@ -914,7 +919,10 @@ describe('JobOfferService', () => {
       expect(prisma.jobOffer.update).not.toHaveBeenCalled();
     });
 
-    it('refuses an employer whose KYC is not verified', async () => {
+    it('refuses an unverified employer once unverified profiles may not work', async () => {
+      (
+        systemConfigService.unverifiedCanWork as jest.Mock
+      ).mockResolvedValueOnce(false);
       (prisma.profile.findUnique as jest.Mock).mockResolvedValue({
         verification_status: 'PENDING',
         status: 'ACTIVE',

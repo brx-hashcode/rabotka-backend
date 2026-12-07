@@ -26,6 +26,7 @@ import { ContactUnlockModule } from '../contact-unlock/contact-unlock.module';
 import { WhatsAppDocumentModule } from '../whatsapp/documents/whatsapp-document.module';
 import { OnboardingAttemptModule } from '../onboarding-attempt/onboarding-attempt.module';
 
+import { IllustratedAvatarController } from './illustrated-avatar.controller';
 @Module({
   imports: [
     AdminArchiveModule,
@@ -60,7 +61,11 @@ import { OnboardingAttemptModule } from '../onboarding-attempt/onboarding-attemp
     // For the agreement PDF delivered over WhatsApp on KYC approval.
     WhatsAppDocumentModule,
   ],
-  controllers: [ProfileController, AdminProfileController],
+  controllers: [
+    ProfileController,
+    AdminProfileController,
+    IllustratedAvatarController,
+  ],
   providers: [ProfileService, ProfileFilesService],
   exports: [ProfileService],
 })

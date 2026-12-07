@@ -168,6 +168,20 @@ describe('MobileRecommendationController — workerDetail()', () => {
     expect(rejected.worker.isVerified).toBe(false);
   });
 
+  it('says a LinkedIn was added, never what it is', async () => {
+    build(
+      workerRow({ linkedin_url: 'https://www.linkedin.com/in/marie' } as never),
+    );
+    const withLink = await controller.workerDetail(req as never, WORKER_ID);
+    expect(withLink.worker.hasLinkedin).toBe(true);
+    // The link goes with an application only.
+    expect(JSON.stringify(withLink)).not.toContain('linkedin.com');
+
+    build(workerRow({ linkedin_url: null } as never));
+    const without = await controller.workerDetail(req as never, WORKER_ID);
+    expect(without.worker.hasLinkedin).toBe(false);
+  });
+
   it('tells the worker their profile was viewed', async () => {
     build();
 

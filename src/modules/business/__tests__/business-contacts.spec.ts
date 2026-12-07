@@ -127,6 +127,8 @@ describe('BusinessContactsService', () => {
       worker?: boolean;
       applicant?: boolean;
       status?: string;
+      businessCountry?: string | null;
+      workerCountry?: string | null;
     }) => {
       const findMany = jest
         .fn()
@@ -139,10 +141,16 @@ describe('BusinessContactsService', () => {
           findUnique: jest.fn().mockResolvedValue({
             status: opts.status ?? 'ACTIVE',
             suspension_reason: null,
+            country_code: opts.businessCountry ?? null,
+            business: { country_code: opts.businessCountry ?? null },
           }),
           findFirst: jest
             .fn()
-            .mockResolvedValue(opts.worker === false ? null : { id: 'w1' }),
+            .mockResolvedValue(
+              opts.worker === false
+                ? null
+                : { id: 'w1', country_code: opts.workerCountry ?? null },
+            ),
         },
         application: {
           findMany: jest
@@ -230,6 +238,67 @@ describe('BusinessContactsService', () => {
     it('still gives a blocked business the contacts it already has', async () => {
       const { service } = setup({ existing: true, status: 'SUSPENDED' });
       expect(await service.unlock('biz', 'w1')).toMatchObject({ spent: false });
+    });
+
+    describe('country', () => {
+      it("reveals a worker of the business's own country", async () => {
+        const { service, create } = setup({
+          businessCountry: 'CG',
+          workerCountry: 'CG',
+        });
+        await service.unlock('biz', 'w1');
+        expect(create).toHaveBeenCalledTimes(1);
+      });
+
+      it('refuses a worker of another country by default, spending nothing', async () => {
+        const { service, create, subs } = setup({
+          businessCountry: 'CG',
+          workerCountry: 'CD',
+        });
+        await expect(service.unlock('biz', 'w1')).rejects.toThrow('autre pays');
+        expect(create).not.toHaveBeenCalled();
+        expect(subs.consumeDirectUnlock).not.toHaveBeenCalled();
+      });
+
+      it('reveals them once the business searched that country, explicitly', async () => {
+        for (const request of [{ countries: ['CD'] }, { allCountries: true }]) {
+          const { service, create } = setup({
+            businessCountry: 'CG',
+            workerCountry: 'CD',
+          });
+          await service.unlock('biz', 'w1', request);
+          expect(create).toHaveBeenCalledTimes(1);
+        }
+      });
+
+      it('still refuses when the filter names other countries than theirs', async () => {
+        const { service } = setup({
+          businessCountry: 'CG',
+          workerCountry: 'CD',
+        });
+        await expect(
+          service.unlock('biz', 'w1', { countries: ['CM'] }),
+        ).rejects.toThrow('autre pays');
+      });
+
+      it('reveals a worker with no country', async () => {
+        const { service, create } = setup({
+          businessCountry: 'CG',
+          workerCountry: null,
+        });
+        await service.unlock('biz', 'w1');
+        expect(create).toHaveBeenCalledTimes(1);
+      });
+
+      it('opens an applicant from another country: they came to it', async () => {
+        const { service, create } = setup({
+          businessCountry: 'CG',
+          workerCountry: 'CD',
+          applicant: true,
+        });
+        await service.unlock('biz', 'w1');
+        expect(create).toHaveBeenCalledTimes(1);
+      });
     });
 
     it('refuses past the quota, and an inactive worker', async () => {

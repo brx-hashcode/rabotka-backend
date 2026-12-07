@@ -510,6 +510,101 @@ describe('MatchingService', () => {
    * and `matching.recommendation_min_score` filtered against that squashed
    * range.
    */
+  describe('country scope of the legacy rankers', () => {
+    const CG_CLAUSE = { key: 'countryCode', match: { any: ['CG', ''] } };
+
+    it('sends a remote offer to workers of every country', async () => {
+      prisma.jobOffer.findUnique.mockResolvedValue({
+        id: 'jo-1',
+        title: 'Plombier',
+        description: null,
+        address: null,
+        country_code: null,
+        city: null,
+        is_remote: true,
+        category_id: 'cat-1',
+        category: { name: 'Plomberie', description: null },
+        employer: { country_code: 'CG', city: 'Brazzaville' },
+      });
+
+      await service.findMatchingWorkersForJob('jo-1');
+
+      expect(
+        qdrant.searchHybridWithFilter.mock.calls[0][2].must,
+      ).not.toContainEqual(expect.objectContaining({ key: 'countryCode' }));
+    });
+
+    it('indexes a remote offer with no place, so every country finds it', async () => {
+      prisma.jobOffer.findUnique.mockResolvedValue({
+        id: 'jo-1',
+        title: 'Développeur',
+        description: null,
+        address: null,
+        country_code: null,
+        city: null,
+        is_remote: true,
+        employer_id: 'emp-1',
+        employer: { country_code: 'CG', city: 'Brazzaville' },
+        category_id: 'cat-1',
+        amount: null,
+        payment_flow: 'DIRECT',
+        quantity: 1,
+        note: null,
+        status: 'ACTIVE',
+        created_at: new Date(),
+        category: { name: 'Informatique', description: null },
+      });
+
+      await service.indexJobOffer('jo-1');
+
+      const payload = qdrant.upsertHybrid.mock.calls.at(-1)[3];
+      expect(payload).toMatchObject({ countryCode: '', city: '' });
+    });
+
+    it("retrieves a CG worker's offers in CG (and those with no country)", async () => {
+      prisma.profile.findUnique.mockResolvedValue({
+        id: 'w-1',
+        first_name: 'Awa',
+        last_name: 'K.',
+        description: '',
+        address: '',
+        profile_type: 'WORKER',
+        reliability_score: 100,
+        country_code: 'CG',
+        categories: [],
+        applications: [],
+      });
+
+      await service.findMatchingJobsForWorker('w-1');
+
+      expect(qdrant.searchHybrid).not.toHaveBeenCalled();
+      expect(
+        qdrant.searchHybridWithFilter.mock.calls[0][2].must,
+      ).toContainEqual(CG_CLAUSE);
+    });
+
+    it("retrieves a CG business's workers in CG (and those with no country)", async () => {
+      prisma.profile.findUnique.mockResolvedValue({
+        id: 'emp-1',
+        first_name: 'Ets',
+        last_name: 'Congo',
+        description: '',
+        address: null,
+        profile_type: 'EMPLOYER',
+        country_code: 'CG',
+        business: { country_code: 'CG' },
+        categories: [],
+      });
+
+      await service.findMatchingWorkersForEmployerProfile('emp-1');
+
+      expect(qdrant.searchHybrid).not.toHaveBeenCalled();
+      expect(
+        qdrant.searchHybridWithFilter.mock.calls[0][2].must,
+      ).toContainEqual(CG_CLAUSE);
+    });
+  });
+
   describe('findMatchingWorkersForEmployerProfile() - category term', () => {
     const EMPLOYER = {
       id: 'emp-1',
@@ -1039,6 +1134,62 @@ describe('MatchingService', () => {
       it('does not re-record the version on an ordinary pass', async () => {
         await service.reindexPending();
         expect(systemConfig.setIndexSchemaVersion).not.toHaveBeenCalled();
+      });
+
+      // Once the version is recorded, a scan only looks for null stamps: a
+      // point that failed in the wide pass (a dropped connection) would keep
+      // its old payload for good. It is retried before the version moves.
+      it('retries what the wide pass missed, once, before recording', async () => {
+        systemConfig.getIndexSchemaVersion.mockResolvedValue(
+          INDEX_SCHEMA_VERSION - 1,
+        );
+        const index = jest
+          .spyOn(service, 'indexJobOffer')
+          .mockResolvedValue(undefined);
+        prisma.jobOffer.findMany
+          .mockResolvedValueOnce([{ id: 'jo-1' }, { id: 'jo-2' }]) // the pass
+          .mockResolvedValueOnce([{ id: 'jo-2' }]) // still stamped before it
+          .mockResolvedValueOnce([]); // after the retry
+
+        await service.reindexPending();
+
+        expect(index.mock.calls.map(([id]) => id)).toEqual([
+          'jo-1',
+          'jo-2',
+          'jo-2',
+        ]);
+        const missedWhere = prisma.jobOffer.findMany.mock.calls[1][0].where;
+        expect(missedWhere.OR).toEqual([
+          { vector_indexed_at: null },
+          { vector_indexed_at: { lt: expect.any(Date) } },
+        ]);
+        expect(systemConfig.setIndexSchemaVersion).toHaveBeenCalledWith(
+          INDEX_SCHEMA_VERSION,
+        );
+      });
+
+      it('names what still failed after the retry, and moves on', async () => {
+        systemConfig.getIndexSchemaVersion.mockResolvedValue(
+          INDEX_SCHEMA_VERSION - 1,
+        );
+        jest.spyOn(service, 'indexJobOffer').mockResolvedValue(undefined);
+        const warn = jest
+          .spyOn((service as any).logger, 'warn')
+          .mockImplementation(() => undefined);
+        prisma.jobOffer.findMany
+          .mockResolvedValueOnce([{ id: 'jo-1' }])
+          .mockResolvedValueOnce([{ id: 'jo-1' }])
+          .mockResolvedValueOnce([{ id: 'jo-1' }]);
+
+        await service.reindexPending();
+
+        expect(warn).toHaveBeenCalledWith(expect.stringContaining('jo-1'));
+        expect(systemConfig.setIndexSchemaVersion).toHaveBeenCalled();
+      });
+
+      it('does not look for misses on an ordinary pass', async () => {
+        await service.reindexPending();
+        expect(prisma.jobOffer.findMany).toHaveBeenCalledTimes(1);
       });
     });
 

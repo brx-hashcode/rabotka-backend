@@ -299,3 +299,60 @@ describe('runAcceptRefuseCandidateFlow()', () => {
     });
   });
 });
+
+describe('the unlock fee, said in the employer’s currency', () => {
+  function pendingUnlockCtx(
+    localMoney?: AcceptRefuseContext['localMoney'],
+  ): AcceptRefuseContext {
+    return makeCtx({
+      prisma: {
+        profile: {
+          findUnique: jest
+            .fn()
+            .mockResolvedValue({ first_name: 'Awa', last_name: 'K.' }),
+        },
+        jobOffer: {
+          findUnique: jest
+            .fn()
+            .mockResolvedValue({ quantity: 1, employer_unlock_paid: false }),
+        },
+      } as unknown as AcceptRefuseContext['prisma'],
+      contactUnlockService: {
+        getByApplicationId: jest.fn().mockResolvedValue({
+          worker_id: 'worker-1',
+          job_offer_id: 'offer-1',
+          application_id: APP_ID,
+        }),
+      } as unknown as AcceptRefuseContext['contactUnlockService'],
+      systemConfigService: {
+        getContactUnlockFees: jest
+          .fn()
+          .mockResolvedValue({ employerFeeFcfa: 500, workerFeeFcfa: 100 }),
+      } as unknown as AcceptRefuseContext['systemConfigService'],
+      localMoney,
+    });
+  }
+
+  it('in dollars for a DRC employer', async () => {
+    const localMoney = jest.fn().mockResolvedValue(() => '0,9 $');
+    const result = await runAcceptRefuseCandidateFlow(
+      makeState(APP_ID),
+      '1',
+      employerProfile,
+      pendingUnlockCtx(localMoney),
+    );
+    expect(localMoney).toHaveBeenCalledWith(EMPLOYER_ID, [500]);
+    expect(result.reply[0]).toContain('(*0,9 $*)');
+    expect(result.reply[0]).not.toContain('FCFA');
+  });
+
+  it('in FCFA when the currency cannot be worked out', async () => {
+    const result = await runAcceptRefuseCandidateFlow(
+      makeState(APP_ID),
+      '1',
+      employerProfile,
+      pendingUnlockCtx(jest.fn().mockResolvedValue(undefined)),
+    );
+    expect(result.reply[0]).toContain('(*500 FCFA*)');
+  });
+});

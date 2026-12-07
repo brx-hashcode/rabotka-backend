@@ -29,11 +29,13 @@ import {
   forwardRef,
 } from '@nestjs/common';
 import { AnswerFilesService } from '../answer-files/answer-files.service';
+import { ModuleRef } from '@nestjs/core';
+import { localMoney } from '../payment-request/local-money.token';
 import { EventEmitter2, OnEvent } from '@nestjs/event-emitter';
 import { jobLocationLabel } from '../../common/utils/job-location.util';
 import { AdminNotificationEvent } from '../../common/events/admin-notification.events';
 import { PrismaService } from '../../common/services/prisma/prisma.service';
-import { assertKycVerified } from '../../common/exceptions/kyc-not-verified.exception';
+import { assertCanWork } from '../auth/work-access/work-access';
 import { deletedAtFilter } from '../../common/utils/soft-delete.util';
 import {
   startOfBusinessDay,
@@ -373,6 +375,9 @@ export const APPLICANT_PUBLIC_SELECT = {
   last_name: true,
   avatar_url: true,
   reliability_score: true,
+  // The public LinkedIn profile the candidate pasted, sent with every
+  // application and shown at once (decided 2026-12-07).
+  linkedin_url: true,
 } as const satisfies Prisma.ProfileSelect;
 
 /** Applicants listed for one offer (the newest). */
@@ -396,6 +401,9 @@ export class ApplicationService {
     private readonly jobEvents: JobEventsGateway,
     // Optional: test modules that never apply with a file need not provide it.
     @Optional() private readonly answerFiles?: AnswerFilesService,
+    // Appended and optional, like answerFiles: says amounts in the worker's
+    // currency (`localMoney`), FCFA without it.
+    @Optional() private readonly moduleRef?: ModuleRef,
   ) {}
 
   /**
@@ -420,6 +428,7 @@ export class ApplicationService {
           status: true,
           profile_type: true,
           verification_status: true,
+          is_business: true,
           first_name: true,
           last_name: true,
           person_id: true,
@@ -445,10 +454,10 @@ export class ApplicationService {
         'Seuls les workers peuvent postuler aux offres',
       );
     }
-    // Also checked by KycVerifiedGuard on the HTTP route. Repeated here because
+    // Also checked by WorkAllowedGuard on the HTTP route. Repeated here because
     // the WhatsApp bot calls this service directly (apply-job.flow.ts), where no
     // guard runs.
-    assertKycVerified(worker.verification_status);
+    await assertCanWork(this.systemConfigService, worker);
     if (
       jobOffer.status !== JobOfferStatus.ACTIVE &&
       jobOffer.status !== JobOfferStatus.PARTIALLY_FILLED
@@ -1528,9 +1537,15 @@ export class ApplicationService {
             suspension_source: SuspensionSource.UNPAID_PENALTIES,
           },
         });
+        // The reason above is for the admin, in the books' francs; the
+        // worker reads the total in their own currency.
+        const money = await localMoney(this.moduleRef, workerId, [total]);
+        const said = money
+          ? money(total)
+          : `${total.toLocaleString('fr-FR')} FCFA`;
         await this.botNotification.sendMessage(
           workerProfile.phone,
-          `⚠️ Compte suspendu\n\nVotre compte Rabotka a été suspendu en raison de ${unpaidCount} pénalités impayées\n(total : ${total.toLocaleString('fr-FR')} FCFA).\n\nVous ne pouvez plus accéder aux fonctionnalités tant que vos pénalités ne sont pas réglées.\n\n1 – Régler mes pénalités\n2 – Annuler`,
+          `⚠️ Compte suspendu\n\nVotre compte Rabotka a été suspendu en raison de ${unpaidCount} pénalités impayées\n(total : ${said}).\n\nVous ne pouvez plus accéder aux fonctionnalités tant que vos pénalités ne sont pas réglées.\n\n1 – Régler mes pénalités\n2 – Annuler`,
         );
       }
     }

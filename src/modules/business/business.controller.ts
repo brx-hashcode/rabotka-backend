@@ -30,6 +30,7 @@ import {
 import type { Response } from 'express';
 import { ALLOWED_IMAGE_MIME_TYPES } from '../../common/constants/image-upload';
 import { sniffFileType } from '../../common/utils/file-signature.util';
+import { countryRequestFromQuery } from '../../common/queries/country-scope';
 import { ProfileAuthGuard } from '../auth/guards/profile-auth.guard';
 import { BusinessProfileGuard } from '../auth/guards/business-profile.guard';
 import { KycVerifiedGuard } from '../auth/guards/kyc-verified.guard';
@@ -203,8 +204,14 @@ export class BusinessController {
   unlockContact(
     @Req() req: ProfileAuthenticatedRequest,
     @Param('workerId', ParseUUIDPipe) workerId: string,
+    @Query('countries') countries?: string,
+    @Query('allCountries') allCountries?: string,
   ) {
-    return this.contacts.unlock(req.user.profileId, workerId);
+    return this.contacts.unlock(
+      req.user.profileId,
+      workerId,
+      countryRequestFromQuery({ countries, allCountries }),
+    );
   }
 
   @Get('me/talents')

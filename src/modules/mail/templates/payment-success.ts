@@ -1,10 +1,14 @@
 import { escapeHtml } from './layout';
+import { formatOfferMoney } from '../../../common/services/fx/offer-currency';
 import { signOff, type EmailAudience } from '../audience';
 
 export interface PaymentReceipt {
   /** What was paid for, in words: « Déblocage du contact - Saisie de factures ». */
   description: string;
+  /** In `currency`: what the payer's network was charged. */
   amount: number;
+  /** XAF (FCFA) when absent. */
+  currency?: string;
   paidAt: Date;
   /** « MTN Mobile Money », « Airtel Money », « Portefeuille Rabotka »… */
   method: string | null;
@@ -82,7 +86,7 @@ export function paymentReceiptEmail(
       <tr>
         <td style="padding:20px 20px 8px;">
           <div style="color:${MUTED};font-size:13px;">Montant payé</div>
-          <div style="font-size:26px;font-weight:600;line-height:1.3;margin-top:2px;">${r.amount.toLocaleString('fr-FR')} FCFA</div>
+          <div style="font-size:26px;font-weight:600;line-height:1.3;margin-top:2px;">${escapeHtml(formatOfferMoney(r.amount, r.currency ?? 'XAF'))}</div>
           <div style="font-size:14px;margin-top:4px;">${escapeHtml(plainDashes(r.description))}</div>
         </td>
       </tr>

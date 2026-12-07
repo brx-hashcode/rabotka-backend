@@ -1,7 +1,11 @@
 import { AdminCacheService } from '../../../common/services/cache/admin-cache.service';
 import { Test, TestingModule } from '@nestjs/testing';
 import { NotFoundException, BadRequestException } from '@nestjs/common';
-import { REVENUE_PAYMENT_TYPES, WalletService } from '../wallet.service';
+import {
+  REVENUE_PAYMENT_TYPES,
+  WalletService,
+  phoneSha256,
+} from '../wallet.service';
 import { PrismaService } from '../../../common/services/prisma/prisma.service';
 import { SystemConfigService } from '../../system-config/system-config.service';
 import { InvoiceService } from '../../invoice/invoice.service';
@@ -578,12 +582,27 @@ describe('WalletService', () => {
 
   describe('grantWelcomeCredit()', () => {
     let txMock: any;
+    const TABLE = {
+      CG: { worker: 100, employer: 500 },
+      CD: { worker: 300, employer: 900 },
+      KE: { worker: 0, employer: 0 },
+    };
+    const profileIn = (country: string | null, extra: object = {}) => ({
+      whatsapp_activation_bonus_granted: false,
+      is_business: false,
+      country_code: country,
+      person: { phone: '+242061234567' },
+      ...extra,
+    });
     beforeEach(() => {
       (prisma.wallet as any).upsert = jest
         .fn()
         .mockResolvedValue({ id: 'w1', balance: 0 });
       txMock = {
         person: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+        welcomeCreditClaim: {
+          createMany: jest.fn().mockResolvedValue({ count: 1 }),
+        },
         walletTransaction: { create: jest.fn().mockResolvedValue({}) },
         wallet: { update: jest.fn().mockResolvedValue({}) },
         profile: {
@@ -595,32 +614,66 @@ describe('WalletService', () => {
         if (typeof cb === 'function') return cb(txMock);
         return Promise.resolve();
       });
+      (service as any).systemConfig.getWelcomeCredits = jest
+        .fn()
+        .mockResolvedValue(TABLE);
     });
 
-    it('grants WORKER credit', async () => {
-      (prisma.profile.findUnique as jest.Mock).mockResolvedValue({
-        whatsapp_activation_bonus_granted: false,
-      });
-      // grantWelcomeCredit calls systemConfig.getWelcomeCredits — the mock has get() not getWelcomeCredits()
-      // so calling service will fail unless we stub it:
-      const sysConfig = (service as any).systemConfig;
-      sysConfig.getWelcomeCredits = jest
-        .fn()
-        .mockResolvedValue({ workerCreditFcfa: 500, employerCreditFcfa: 1000 });
-      const amount = await service.grantWelcomeCredit(
-        'profile-1',
-        'WORKER' as any,
+    it.each([
+      ['CG', 'WORKER', 100],
+      ['CG', 'EMPLOYER', 500],
+      ['CD', 'WORKER', 300],
+      ['CD', 'EMPLOYER', 900],
+    ])(
+      'grants the amount set for %s to a %s, in XAF',
+      async (country, type, expected) => {
+        (prisma.profile.findUnique as jest.Mock).mockResolvedValue(
+          profileIn(country),
+        );
+        const amount = await service.grantWelcomeCredit('p-1', type as any);
+        expect(amount).toBe(expected);
+        expect(txMock.walletTransaction.create).toHaveBeenCalledWith({
+          data: expect.objectContaining({
+            type: 'WELCOME_CREDIT',
+            amount: expected,
+          }),
+        });
+        expect(txMock.wallet.update).toHaveBeenCalledWith({
+          where: { id: 'w1' },
+          data: { balance: { increment: expected } },
+        });
+      },
+    );
+
+    it('gives nothing to a country that is not configured, and claims nothing', async () => {
+      (prisma.profile.findUnique as jest.Mock).mockResolvedValue(
+        profileIn('NG'),
       );
-      expect(amount).toBe(500);
+      expect(await service.grantWelcomeCredit('p-1', 'WORKER' as any)).toBe(0);
+      // Nothing claimed: once the admin configures NG, a later trigger pays.
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
+
+    it('gives nothing to a profile with no country', async () => {
+      (prisma.profile.findUnique as jest.Mock).mockResolvedValue(
+        profileIn(null),
+      );
+      expect(await service.grantWelcomeCredit('p-1', 'WORKER' as any)).toBe(0);
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
+
+    it('gives nothing where the amount is set to 0', async () => {
+      (prisma.profile.findUnique as jest.Mock).mockResolvedValue(
+        profileIn('KE'),
+      );
+      expect(await service.grantWelcomeCredit('p-1', 'WORKER' as any)).toBe(0);
+      expect(prisma.$transaction).not.toHaveBeenCalled();
     });
 
     it('claims the welcome credit once per person', async () => {
-      (prisma.profile.findUnique as jest.Mock).mockResolvedValue({
-        whatsapp_activation_bonus_granted: false,
-      });
-      (service as any).systemConfig.getWelcomeCredits = jest
-        .fn()
-        .mockResolvedValue({ workerCreditFcfa: 500, employerCreditFcfa: 1000 });
+      (prisma.profile.findUnique as jest.Mock).mockResolvedValue(
+        profileIn('CG'),
+      );
       await service.grantWelcomeCredit('profile-1', 'WORKER');
       expect(txMock.person.updateMany).toHaveBeenCalledWith({
         where: {
@@ -631,14 +684,32 @@ describe('WalletService', () => {
       });
     });
 
-    it('gives nothing when the person already had the credit on another account', async () => {
-      (prisma.profile.findUnique as jest.Mock).mockResolvedValue({
-        whatsapp_activation_bonus_granted: false,
-        is_business: false,
+    it('records the number it was paid to, hashed', async () => {
+      (prisma.profile.findUnique as jest.Mock).mockResolvedValue(
+        profileIn('CG'),
+      );
+      await service.grantWelcomeCredit('p-1', 'WORKER');
+      expect(txMock.welcomeCreditClaim.createMany).toHaveBeenCalledWith({
+        data: [{ phone_sha256: phoneSha256('+242061234567') }],
+        skipDuplicates: true,
       });
-      (service as any).systemConfig.getWelcomeCredits = jest
-        .fn()
-        .mockResolvedValue({ workerCreditFcfa: 500, employerCreditFcfa: 1000 });
+      expect(phoneSha256('+242061234567')).toMatch(/^[0-9a-f]{64}$/);
+    });
+
+    it('gives nothing to a number already credited (signed up again after a purge)', async () => {
+      (prisma.profile.findUnique as jest.Mock).mockResolvedValue(
+        profileIn('CG'),
+      );
+      txMock.welcomeCreditClaim.createMany.mockResolvedValue({ count: 0 });
+      expect(await service.grantWelcomeCredit('p-2', 'WORKER')).toBe(0);
+      expect(txMock.walletTransaction.create).not.toHaveBeenCalled();
+      expect(txMock.wallet.update).not.toHaveBeenCalled();
+    });
+
+    it('gives nothing when the person already had the credit on another account', async () => {
+      (prisma.profile.findUnique as jest.Mock).mockResolvedValue(
+        profileIn('CG'),
+      );
       txMock.person.updateMany.mockResolvedValue({ count: 0 });
       const amount = await service.grantWelcomeCredit('employer-2', 'EMPLOYER');
       expect(amount).toBe(0);
@@ -646,10 +717,25 @@ describe('WalletService', () => {
       expect(txMock.wallet.update).not.toHaveBeenCalled();
     });
 
+    it('pays once when two calls race: the loser finds nothing to claim', async () => {
+      (prisma.profile.findUnique as jest.Mock).mockResolvedValue(
+        profileIn('CG'),
+      );
+      txMock.profile.updateMany
+        .mockResolvedValueOnce({ count: 1 })
+        .mockResolvedValueOnce({ count: 0 });
+      const results = await Promise.all([
+        service.grantWelcomeCredit('p-1', 'WORKER'),
+        service.grantWelcomeCredit('p-1', 'WORKER'),
+      ]);
+      expect(results.sort()).toEqual([0, 100]);
+      expect(txMock.walletTransaction.create).toHaveBeenCalledTimes(1);
+    });
+
     it('returns 0 if bonus already granted', async () => {
-      (prisma.profile.findUnique as jest.Mock).mockResolvedValue({
-        whatsapp_activation_bonus_granted: true,
-      });
+      (prisma.profile.findUnique as jest.Mock).mockResolvedValue(
+        profileIn('CG', { whatsapp_activation_bonus_granted: true }),
+      );
       const amount = await service.grantWelcomeCredit(
         'profile-1',
         'WORKER' as any,
@@ -658,36 +744,15 @@ describe('WalletService', () => {
     });
 
     it('gives a business nothing: it gets a trial subscription instead', async () => {
-      (prisma.profile.findUnique as jest.Mock).mockResolvedValue({
-        whatsapp_activation_bonus_granted: false,
-        is_business: true,
-      });
-      const sysConfig = (service as any).systemConfig;
-      sysConfig.getWelcomeCredits = jest
-        .fn()
-        .mockResolvedValue({ workerCreditFcfa: 500, employerCreditFcfa: 1000 });
+      (prisma.profile.findUnique as jest.Mock).mockResolvedValue(
+        profileIn('CG', { is_business: true }),
+      );
       const amount = await service.grantWelcomeCredit(
         'business-1',
         'EMPLOYER' as any,
       );
       expect(amount).toBe(0);
       expect(prisma.$transaction).not.toHaveBeenCalled();
-    });
-
-    it('still credits a regular employer', async () => {
-      (prisma.profile.findUnique as jest.Mock).mockResolvedValue({
-        whatsapp_activation_bonus_granted: false,
-        is_business: false,
-      });
-      const sysConfig = (service as any).systemConfig;
-      sysConfig.getWelcomeCredits = jest
-        .fn()
-        .mockResolvedValue({ workerCreditFcfa: 500, employerCreditFcfa: 1000 });
-      const amount = await service.grantWelcomeCredit(
-        'employer-1',
-        'EMPLOYER' as any,
-      );
-      expect(amount).toBe(1000);
     });
 
     it('throws NotFoundException if profile not found', async () => {

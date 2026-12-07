@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { EventEmitter2, OnEvent } from '@nestjs/event-emitter';
 import { AccountStatus, ProfileType, VerificationStatus } from '@prisma/client';
 import {
@@ -6,6 +6,8 @@ import {
   type ApplicationAcceptedPayload,
 } from '../../common/events/application-accepted.event';
 import { PrismaService } from '../../common/services/prisma/prisma.service';
+import { SystemConfigService } from '../system-config/system-config.service';
+import { workerVerificationWhere } from '../auth/work-access/work-access';
 import { siblingProfileIds } from '../person/person';
 import { COLLECTIONS } from '../qdrant/qdrant.config';
 import { QdrantService } from '../qdrant/qdrant.service';
@@ -72,6 +74,7 @@ export class SimilarHireNudgeService {
     private readonly prisma: PrismaService,
     private readonly qdrant: QdrantService,
     private readonly events: EventEmitter2,
+    @Optional() private readonly systemConfig?: SystemConfigService,
   ) {}
 
   @OnEvent(APPLICATION_ACCEPTED_EVENT, { async: true })
@@ -96,6 +99,7 @@ export class SimilarHireNudgeService {
         country_code: true,
         employer_id: true,
         category: { select: { name: true } },
+        employer: { select: { country_code: true } },
       },
     });
     if (!offer?.category_id || !offer.category) return 0;
@@ -107,7 +111,10 @@ export class SimilarHireNudgeService {
       ...(own.length > 0 ? { NOT: { id: { in: own } } } : {}),
       profile_type: ProfileType.WORKER,
       status: AccountStatus.ACTIVE,
-      verification_status: VerificationStatus.VERIFIED,
+      // Unverified workers too while they may work (admin switch).
+      ...(this.systemConfig
+        ? await workerVerificationWhere(this.systemConfig)
+        : { verification_status: VerificationStatus.VERIFIED }),
       deleted_at: null,
       marketing_opt_out_at: null,
       categories: { some: { category_id: offer.category_id } },
@@ -119,18 +126,27 @@ export class SimilarHireNudgeService {
       _count: { select: { portfolio_items: true } },
     } as const;
 
-    // Same city first; the whole country when the city has nobody to tell.
+    // The offer's country, else its employer's (as every ranker reads it).
+    const country = offer.country_code ?? offer.employer?.country_code ?? null;
+
+    // Same city first — of the same country: Brazzaville is not the only
+    // city whose name two countries share — then the whole country when the
+    // city has nobody to tell.
     let pool: Candidate[] = offer.city
       ? await this.prisma.profile.findMany({
-          where: { ...base, city: offer.city },
+          where: {
+            ...base,
+            city: { equals: offer.city, mode: 'insensitive' },
+            ...(country ? { country_code: country } : {}),
+          },
           select,
           orderBy: { last_login_at: { sort: 'desc', nulls: 'last' } },
           take: CANDIDATE_POOL,
         })
       : [];
-    if (pool.length === 0 && offer.country_code) {
+    if (pool.length === 0 && country) {
       pool = await this.prisma.profile.findMany({
-        where: { ...base, country_code: offer.country_code },
+        where: { ...base, country_code: country },
         select,
         orderBy: { last_login_at: { sort: 'desc', nulls: 'last' } },
         take: CANDIDATE_POOL,

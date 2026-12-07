@@ -1,4 +1,5 @@
 import { PaymentRequestType } from '@prisma/client';
+import { formatOfferMoney } from '../../common/services/fx/offer-currency';
 import { joinFrench } from '../job-offer/utils/job-offer-changes.util';
 
 /**
@@ -132,8 +133,13 @@ export type NotificationInput =
     }
   | {
       type: 'PAYMENT_SUCCEEDED' | 'PAYMENT_FAILED';
+      /** In `currency`; XAF (the books) when there is none. */
       amount: number;
       kind: PaymentKind;
+      /** What the payer's network was charged in, when known. */
+      currency?: string | null;
+      /** `amount` as the recipient reads it (ProfileNotificationService). */
+      money?: string;
     }
   | { type: 'CLAIM_COMMENTED'; claimId: string; claimTitle: string }
   | {
@@ -220,7 +226,13 @@ export type NotificationInput =
     }
   | { type: 'KYC_REJECTED'; reason: string | null }
   | { type: 'ACCOUNT_SUSPENDED'; reason: string | null }
-  | { type: 'UNLOCK_CONVERTED_TO_CREDIT'; amount: number }
+  | {
+      type: 'UNLOCK_CONVERTED_TO_CREDIT';
+      /** XAF, credited to the wallet. */
+      amount: number;
+      /** `amount` in the recipient's currency (ProfileNotificationService). */
+      money?: string;
+    }
   | { type: 'BUSINESS_VERIFIED'; businessName: string }
   | { type: 'BUSINESS_REJECTED'; businessName: string; reason: string | null }
   | {
@@ -364,6 +376,14 @@ function fcfa(amount: number): string {
   return `${Math.round(amount)
     .toString()
     .replace(/\B(?=(\d{3})+(?!\d))/g, ' ')} FCFA`;
+}
+
+/**
+ * An amount in its own currency (« 1,5 $ », « 2 500 FCFA »), with plain
+ * spaces for the same reason as `fcfa`.
+ */
+export function notificationMoney(amount: number, currency: string): string {
+  return formatOfferMoney(amount, currency).replace(/\u202f|\u00a0/g, ' ');
 }
 
 /** The business space's candidatures, opened on one of them when known. */
@@ -550,14 +570,14 @@ export function renderNotification(
     case 'PAYMENT_SUCCEEDED':
       return {
         title: 'Paiement confirmé',
-        body: `Votre paiement de ${fcfa(input.amount)} pour ${PAYMENT_LABEL[input.kind]} a été confirmé.`,
+        body: `Votre paiement de ${input.money ?? fcfa(input.amount)} pour ${PAYMENT_LABEL[input.kind]} a été confirmé.`,
         link: paymentLink(input.kind, false),
       };
 
     case 'PAYMENT_FAILED':
       return {
         title: 'Paiement échoué',
-        body: `Votre paiement de ${fcfa(input.amount)} pour ${PAYMENT_LABEL[input.kind]} n’a pas abouti. Vous pouvez réessayer.`,
+        body: `Votre paiement de ${input.money ?? fcfa(input.amount)} pour ${PAYMENT_LABEL[input.kind]} n’a pas abouti. Vous pouvez réessayer.`,
         link: paymentLink(input.kind, true),
       };
 
@@ -853,7 +873,7 @@ export function renderNotification(
     case 'UNLOCK_CONVERTED_TO_CREDIT':
       return {
         title: 'Paiement converti en crédit',
-        body: `La mission n’a pas abouti dans les délais. ${fcfa(input.amount)} ont été crédités sur votre portefeuille.`,
+        body: `La mission n’a pas abouti dans les délais. ${input.money ?? fcfa(input.amount)} ont été crédités sur votre portefeuille.`,
         link: '/portefeuille',
       };
   }

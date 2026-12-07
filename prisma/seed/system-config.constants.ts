@@ -1,4 +1,8 @@
 import { ConfigCategory } from '@prisma/client';
+import {
+  DEFAULT_WELCOME_CREDITS,
+  WELCOME_CREDITS_KEY,
+} from '../../src/modules/system-config/welcome-credits';
 
 export interface ConfigDefault {
   key: string;
@@ -189,17 +193,10 @@ export const DEFAULT_SYSTEM_CONFIGS: ConfigDefault[] = [
     isSecret: false,
   },
   {
-    key: 'fees.welcome_credit_worker',
-    value: '100',
+    key: WELCOME_CREDITS_KEY,
+    value: JSON.stringify(DEFAULT_WELCOME_CREDITS),
     category: ConfigCategory.FEES,
-    label: 'Crédit de bienvenue – Travailleur (FCFA)',
-    isSecret: false,
-  },
-  {
-    key: 'fees.welcome_credit_employer',
-    value: '500',
-    category: ConfigCategory.FEES,
-    label: 'Crédit de bienvenue – Employeur (FCFA)',
+    label: 'Crédit de bienvenue par pays (XAF)',
     isSecret: false,
   },
   {
@@ -607,6 +604,15 @@ export const DEFAULT_SYSTEM_CONFIGS: ConfigDefault[] = [
     value: '5',
     category: ConfigCategory.MATCHING,
     label: 'Nombre max de travailleurs notifiés par offre',
+    isSecret: false,
+  },
+  {
+    // Phase 3 (AUDIT_PAYS.md): unverified profiles apply, publish and are
+    // suggested (verified first); « false » restores identity-first.
+    key: 'profiles.unverified_can_work',
+    value: 'true',
+    category: ConfigCategory.MATCHING,
+    label: 'Les profils non vérifiés peuvent travailler',
     isSecret: false,
   },
   {

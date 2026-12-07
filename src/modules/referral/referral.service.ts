@@ -1,5 +1,7 @@
 import { appUrlFor, audienceOf, productOf } from '../mail/audience';
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
+import { ModuleRef } from '@nestjs/core';
+import { localMoney } from '../payment-request/local-money.token';
 import { ConfigService } from '@nestjs/config';
 import {
   AccountStatus,
@@ -117,6 +119,8 @@ export class ReferralService {
     private readonly mail: MailService,
     private readonly layout: LayoutService,
     private readonly config: ConfigService,
+    // Appended and optional: the specs build this service positionally.
+    @Optional() private readonly moduleRef?: ModuleRef,
   ) {}
 
   // ── Codes ─────────────────────────────────────────────────────────────────
@@ -625,6 +629,7 @@ export class ReferralService {
       // Each product's own: a business parrain lands in its dashboard.
       const audience = audienceOf(referrer);
       const appUrl = appUrlFor(audience);
+      const money = await localMoney(this.moduleRef, referrerId, [amount]);
       await this.mail.sendMail({
         to: referrer.email,
         subject: 'Votre parrainage vous a rapporté un crédit',
@@ -632,6 +637,7 @@ export class ReferralService {
           referralRewardedEmail(referrer.first_name, {
             refereeName: referee.first_name,
             creditedAmount: amount,
+            creditedMoney: money?.(amount),
             appUrl,
             audience,
           }),

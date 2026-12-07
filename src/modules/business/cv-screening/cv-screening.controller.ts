@@ -36,7 +36,7 @@ import {
   type ChatReportInput,
 } from './cv-chat-report';
 import { CvScreeningService } from './cv-screening.service';
-import { MailboxService } from '../mailbox/mailbox.service';
+import { callerOf, MailboxService } from '../mailbox/mailbox.service';
 import { CvChatService, OffTopicError } from './cv-chat.service';
 import {
   CvCompareService,
@@ -96,7 +96,7 @@ export class CvScreeningController {
     const { mailAttachments, ...job } = dto;
     // Same checks as an upload: the plan's limits, the file types, the quota.
     const fromMail = await this.mailboxes.download(
-      req.user.profileId,
+      callerOf(req.user),
       mailAttachments ?? [],
     );
     return this.screenings.create(
@@ -130,7 +130,7 @@ export class CvScreeningController {
     @Body() dto: AddCvScreeningFilesDto,
   ) {
     const fromMail = await this.mailboxes.download(
-      req.user.profileId,
+      callerOf(req.user),
       dto.mailAttachments ?? [],
     );
     return this.screenings.addFiles(req.user.profileId, id, [

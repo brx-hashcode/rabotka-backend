@@ -21,6 +21,12 @@ import {
 } from '../recommendation-engine/pair-cancellation';
 import { ApplicationStatus, AssignmentStatus } from '@prisma/client';
 import { siblingProfileIds } from '../person/person';
+import {
+  type CountryScope,
+  qdrantCountryClause,
+  resolveCountryScope,
+  viewerCountry,
+} from '../../common/queries/country-scope';
 
 const COLLECTION_WORKERS = COLLECTIONS.WORKERS;
 const COLLECTION_JOBS = COLLECTIONS.JOBS;
@@ -953,6 +959,7 @@ export class MatchingService {
         status: true,
         created_at: true,
         category_id: true,
+        is_remote: true,
         category: { select: { name: true, description: true } },
         // Falls back to where the employer is when the offer names no place of
         // its own — the same precedence `toCandidate` applies in the v2 ranker.
@@ -998,10 +1005,17 @@ export class MatchingService {
         categoryDescription: job.category?.description ?? '',
         status: job.status,
         createdAt: job.created_at.toISOString(),
-        ...geoPayload({
-          country_code: job.country_code ?? job.employer?.country_code,
-          city: job.city ?? job.employer?.city,
-        }),
+        // A remote offer is done from anywhere, so it carries no place and
+        // matches every country's filter, as it does in Postgres
+        // (`offerCountryWhere`).
+        ...geoPayload(
+          job.is_remote
+            ? {}
+            : {
+                country_code: job.country_code ?? job.employer?.country_code,
+                city: job.city ?? job.employer?.city,
+              },
+        ),
       });
       await this.prisma.jobOffer.update({
         where: { id: jobOfferId },
@@ -1120,6 +1134,7 @@ export class MatchingService {
         city: true,
         category_id: true,
         employer_id: true,
+        is_remote: true,
         category: { select: { name: true, description: true } },
         employer: { select: { country_code: true, city: true } },
       },
@@ -1129,9 +1144,12 @@ export class MatchingService {
     try {
       await this.qdrant.ensureCollection(COLLECTION_WORKERS);
       const text = this.buildJobText(job);
-      const countryClause = await this.countryMustClause(
-        job.country_code ?? job.employer?.country_code,
-      );
+      // A remote offer is for every country; any other, for its own.
+      const countryClause = job.is_remote
+        ? []
+        : await this.countryMustClause(
+            resolveCountryScope(job.country_code ?? job.employer?.country_code),
+          );
 
       // Phase 2: only workers of the job's trades — its category, or the
       // trades its title names when it has none. No trade, no one: a text
@@ -1209,6 +1227,7 @@ export class MatchingService {
         address: true,
         profile_type: true,
         reliability_score: true,
+        country_code: true,
         categories: {
           select: {
             category_id: true,
@@ -1237,32 +1256,27 @@ export class MatchingService {
       const text = this.buildWorkerText(profile);
       const workerCategoryIds = profile.categories.map((pc) => pc.category_id);
 
-      // Phase 2: filter jobs to categories the worker has
-      let hits: ScoredHit[];
-      if (workerCategoryIds.length > 0) {
-        const filter = {
-          must: [
-            {
-              key: 'categoryId',
-              match: { any: workerCategoryIds },
-            },
-          ],
-        };
-        const results = await this.qdrant.searchHybridWithFilter(
-          COLLECTION_JOBS,
-          text,
-          filter,
-          topN * 3,
-        );
-        hits = mapSearchHitsToScoredIds(results, 'jobOfferId');
-      } else {
-        const results = await this.qdrant.searchHybrid(
-          COLLECTION_JOBS,
-          text,
-          topN * 3,
-        );
-        hits = mapSearchHitsToScoredIds(results, 'jobOfferId');
-      }
+      // Phase 2: filter jobs to categories the worker has, in its country
+      // (remote offers and offers with no country are indexed with `''`, so
+      // they stay in).
+      const must = [
+        ...(workerCategoryIds.length > 0
+          ? [{ key: 'categoryId', match: { any: workerCategoryIds } }]
+          : []),
+        ...(await this.countryMustClause(
+          resolveCountryScope(profile.country_code),
+        )),
+      ];
+      const results =
+        must.length > 0
+          ? await this.qdrant.searchHybridWithFilter(
+              COLLECTION_JOBS,
+              text,
+              { must },
+              topN * 3,
+            )
+          : await this.qdrant.searchHybrid(COLLECTION_JOBS, text, topN * 3);
+      const hits: ScoredHit[] = mapSearchHitsToScoredIds(results, 'jobOfferId');
 
       // Phase 3: re-rank with recency, category exact match, negative history
       const reRanked = await this.reRankJobs(
@@ -1339,11 +1353,22 @@ export class MatchingService {
     try {
       await this.qdrant.ensureCollection(COLLECTION_WORKERS);
       const text = this.buildEmployerText(profile);
-      const results = await this.qdrant.searchHybrid(
-        COLLECTION_WORKERS,
-        text,
-        topN * 2,
+      // The business's country only: other countries are an explicit search
+      // filter, never a suggestion.
+      const must = await this.countryMustClause(
+        resolveCountryScope(
+          await viewerCountry(this.prisma, employerProfileId),
+        ),
       );
+      const results =
+        must.length > 0
+          ? await this.qdrant.searchHybridWithFilter(
+              COLLECTION_WORKERS,
+              text,
+              { must },
+              topN * 2,
+            )
+          : await this.qdrant.searchHybrid(COLLECTION_WORKERS, text, topN * 2);
       // A person's own other account (people): never suggested to itself.
       const own = new Set(
         await siblingProfileIds(this.prisma, employerProfileId),
@@ -1391,9 +1416,9 @@ export class MatchingService {
    *   `must` clause on a key a point lacks excludes that point — so filtering a
    *   half-migrated index would silently return nothing rather than erroring.
    *   Better to keep today's country-blind behaviour until the rewrite lands.
-   * - The job has no country. Filtering on `''` would match only the other
-   *   ungeocoded workers, which is a narrower and more arbitrary pool than not
-   *   filtering at all.
+   * - There is no scope (the viewer has no country, or the offer is remote).
+   *   Filtering on `''` alone would match only the other ungeocoded points,
+   *   which is a narrower and more arbitrary pool than not filtering at all.
    *
    * Workers with no country of their own are deliberately let through
    * alongside the matching ones: a missing country is unknown, not elsewhere,
@@ -1401,10 +1426,9 @@ export class MatchingService {
    * where geocoding is patchy.
    */
   private async countryMustClause(
-    countryCode: string | null | undefined,
+    scope: CountryScope,
   ): Promise<Array<Record<string, unknown>>> {
-    const code = countryCode?.trim().toUpperCase();
-    if (!code) return [];
+    if (!scope) return [];
 
     const storedVersion = await this.systemConfig.getIndexSchemaVersion();
     if (storedVersion !== INDEX_SCHEMA_VERSION) {
@@ -1414,7 +1438,7 @@ export class MatchingService {
       return [];
     }
 
-    return [{ key: 'countryCode', match: { any: [code, ''] } }];
+    return qdrantCountryClause(scope);
   }
 
   // ── Pending re-index ────────────────────────────────────────────────────────
@@ -1448,28 +1472,26 @@ export class MatchingService {
       );
     }
 
-    const [jobs, workers, employers] = await Promise.all([
-      this.prisma.jobOffer.findMany({
-        where: { ...pending, status: { not: 'CANCELLED' } },
-        select: { id: true },
-      }),
-      this.prisma.profile.findMany({
-        where: {
-          ...pending,
-          profile_type: 'WORKER',
-          status: 'ACTIVE',
-        },
-        select: { id: true },
-      }),
-      this.prisma.profile.findMany({
-        where: {
-          ...pending,
-          profile_type: 'EMPLOYER',
-          status: 'ACTIVE',
-        },
-        select: { id: true },
-      }),
-    ]);
+    // The three sets the index holds, among the rows `stamp` selects.
+    const find = (stamp: Record<string, unknown>) =>
+      Promise.all([
+        this.prisma.jobOffer.findMany({
+          where: { ...stamp, status: { not: 'CANCELLED' } },
+          select: { id: true },
+        }),
+        this.prisma.profile.findMany({
+          where: { ...stamp, profile_type: 'WORKER', status: 'ACTIVE' },
+          select: { id: true },
+        }),
+        this.prisma.profile.findMany({
+          where: { ...stamp, profile_type: 'EMPLOYER', status: 'ACTIVE' },
+          select: { id: true },
+        }),
+      ]);
+    // Every successful index stamps the row; one still stamped before the
+    // pass began failed in it (a dropped connection, a Qdrant hiccup).
+    const passStartedAt = new Date();
+    const [jobs, workers, employers] = await find(pending);
 
     this.logger.log(
       `reindexPending: ${jobs.length} jobs, ${workers.length} workers, ${employers.length} employers` +
@@ -1488,16 +1510,43 @@ export class MatchingService {
       }
     };
 
-    await batchProcess(jobs, (id) => this.indexJobOffer(id));
-    await batchProcess(workers, (id) => this.indexWorkerProfile(id));
-    await batchProcess(employers, (id) => this.indexEmployerProfile(id));
+    const indexAll = async (
+      sets: [{ id: string }[], { id: string }[], { id: string }[]],
+    ) => {
+      await batchProcess(sets[0], (id) => this.indexJobOffer(id));
+      await batchProcess(sets[1], (id) => this.indexWorkerProfile(id));
+      await batchProcess(sets[2], (id) => this.indexEmployerProfile(id));
+    };
+    await indexAll([jobs, workers, employers]);
+
+    // The wide pass is the only one that rewrites a point stamped before it:
+    // once the version is recorded, a later scan looks for null stamps only.
+    // So what failed in it is retried now, once, rather than left behind
+    // with the old payload for good.
+    if (schemaChanged) {
+      const missedWhere = {
+        OR: [
+          { vector_indexed_at: null },
+          { vector_indexed_at: { lt: passStartedAt } },
+        ],
+      };
+      const missed = await find(missedWhere);
+      if (missed.some((set) => set.length > 0)) {
+        await indexAll(missed);
+        const still = (await find(missedWhere)).flat().map((r) => r.id);
+        if (still.length > 0) {
+          this.logger.warn(
+            `Index payload schema ${INDEX_SCHEMA_VERSION}: ${still.length} point(s) still on the old payload after a retry — ${still.slice(0, 20).join(', ')}`,
+          );
+        }
+      }
+    }
 
     await this.sweepOrphanedProfilePoints();
 
-    // Recorded only after the whole pass, and only when the pass was the wide
-    // one. Each `index*` call swallows its own errors, so a partial rewrite ends
-    // here looking successful — but the next scan re-picks whatever still has an
-    // old stamp, and marking the version early would cancel that safety net.
+    // Recorded only after the whole pass (and its retry), and only when the
+    // pass was the wide one: marking it early would turn the geo filters on
+    // while points still lack the fields they read.
     if (schemaChanged) {
       await this.systemConfig.setIndexSchemaVersion(INDEX_SCHEMA_VERSION);
       this.logger.log(

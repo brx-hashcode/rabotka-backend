@@ -3,7 +3,10 @@ import {
   Inject,
   Logger,
   BadRequestException,
+  Optional,
 } from '@nestjs/common';
+import { ModuleRef } from '@nestjs/core';
+import { localMoney } from '../payment-request/local-money.token';
 import { ConfigService } from '@nestjs/config';
 import Redis from 'ioredis';
 import {
@@ -44,6 +47,8 @@ import {
   type SendLogContext,
 } from './logging/whatsapp-message-log.service';
 import { profileIdForPhone, samePerson } from '../person/person';
+import { SystemConfigService } from '../system-config/system-config.service';
+import { canWork } from '../auth/work-access/work-access';
 
 const VERIFICATION_TOKEN_KEY_PREFIX = `${REDIS_KEY_PREFIX}wa:verify:`;
 
@@ -139,10 +144,27 @@ export class WhatsAppService {
     private readonly walletService: WalletService,
     private readonly idempotency: IdempotencyService,
     private readonly messageLog: WhatsappMessageLogService,
+    // Appended and optional: the specs build this service positionally.
+    // Resolves PaymentRequestService lazily — its module imports this one.
+    @Optional() private readonly moduleRef?: ModuleRef,
+    @Optional() private readonly systemConfig?: SystemConfigService,
   ) {}
 
   isConfigured(): boolean {
     return this.provider.isConfigured();
+  }
+
+  /**
+   * Says XAF amounts in the profile's currency, or undefined (FCFA) when it
+   * cannot: PaymentRequestService is resolved lazily (its module and its file
+   * import this one) and may not be registered in every process — `get`
+   * throws then.
+   */
+  private moneyFor(
+    profileId: string,
+    xafs: number[],
+  ): Promise<((xaf: number) => string) | undefined> {
+    return localMoney(this.moduleRef, profileId, xafs);
   }
 
   /** Which provider is actually sending. For logs and the admin status endpoint. */
@@ -983,6 +1005,7 @@ export class WhatsAppService {
         activated_at: true,
         status: true,
         verification_status: true,
+        is_business: true,
       },
     });
 
@@ -997,11 +1020,13 @@ export class WhatsAppService {
     // walked past the review.
     //
     // It may only finish an activation that is otherwise earned: an account
-    // that is merely pending, and whose KYC has already passed — the same rule
-    // `verifyProfileKyc` and the bot's Menu command apply.
+    // that is merely pending, and who may work: KYC passed, or unverified
+    // profiles allowed (admin switch) — the same rule `verifyProfileKyc` and
+    // the bot's Menu command apply.
     const activates =
       profile.status === AccountStatus.PENDING_ACTIVATION &&
-      profile.verification_status === VerificationStatus.VERIFIED;
+      (profile.verification_status === VerificationStatus.VERIFIED ||
+        (!!this.systemConfig && (await canWork(this.systemConfig, profile))));
 
     await this.prisma.profile.update({
       where: { id: profileId },
@@ -1014,6 +1039,9 @@ export class WhatsAppService {
               // a user who re-verifies later has not opened a second account.
               // This path issues no session, so `last_login_at` would be a lie.
               activated_at: profile.activated_at ?? new Date(),
+              // Back in the suggestions on the next index scan (the sweep
+              // drops a point that is not ACTIVE).
+              vector_indexed_at: null,
             }
           : {}),
       },
@@ -1039,11 +1067,14 @@ export class WhatsAppService {
         .getOrCreateProfileWallet(profileId)
         .catch(() => ({ balance: creditAmount }));
 
+      const balance = Number(wallet.balance);
+      const money = await this.moneyFor(profileId, [creditAmount, balance]);
       const message = welcomeActivationMessage(
         profile.first_name,
         creditAmount,
         profile.profile_type,
-        wallet.balance,
+        balance,
+        money,
       );
       await this.sendTextMessage(profile.phone, message, profileId);
     }

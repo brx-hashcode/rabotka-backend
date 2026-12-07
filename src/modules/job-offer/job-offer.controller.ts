@@ -18,7 +18,7 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import { ProfileAuthGuard } from '../auth/guards/profile-auth.guard';
-import { KycVerifiedGuard } from '../auth/guards/kyc-verified.guard';
+import { WorkAllowedGuard } from '../auth/guards/work-allowed.guard';
 import { ActiveProfileGuard } from '../auth/guards/active-profile.guard';
 import type { ProfileAuthenticatedRequest } from '../auth/guards/jwt-auth.guard';
 import { JobOfferService } from './job-offer.service';
@@ -29,12 +29,10 @@ import { RepublishJobOfferDto } from './dto/republish-job-offer.dto';
 @Controller('job-offers')
 @UseGuards(ProfileAuthGuard)
 export class JobOfferController {
-  constructor(
-    private readonly jobOfferService: JobOfferService,
-  ) {}
+  constructor(private readonly jobOfferService: JobOfferService) {}
 
   @Post()
-  @UseGuards(ActiveProfileGuard, KycVerifiedGuard)
+  @UseGuards(ActiveProfileGuard, WorkAllowedGuard)
   @ApiBearerAuth()
   @ApiCookieAuth()
   @ApiOperation({
@@ -59,7 +57,7 @@ export class JobOfferController {
     summary: "The currency and floor of the pay of this employer's next offer",
     description:
       "`country`: the job's country (its organisation's when omitted, for a " +
-      'remote job). `choices`: that country\'s currency and USD; `currency`: ' +
+      "remote job). `choices`: that country's currency and USD; `currency`: " +
       'the one picked (or the first), with the 1 000 FCFA floor (`min`) ' +
       'converted into it. There is no ceiling.',
   })
@@ -99,7 +97,7 @@ export class JobOfferController {
   }
 
   @Post(':id/republish')
-  @UseGuards(ActiveProfileGuard, KycVerifiedGuard)
+  @UseGuards(ActiveProfileGuard, WorkAllowedGuard)
   @ApiBearerAuth()
   @ApiCookieAuth()
   @ApiOperation({

@@ -2,6 +2,12 @@ import {
   BUSINESS_IDENTITY_SELECT,
   publicEmployerName,
 } from '../business/public-employer';
+import {
+  type CountryScope,
+  offerCountrySql,
+  resolveCountryScope,
+  viewerCountry,
+} from '../../common/queries/country-scope';
 import { takenSeats } from './utils/offer-seats';
 import {
   AdminCacheService,
@@ -24,7 +30,7 @@ import { REDIS_CONNECTION } from '../../common/services/redis/redis.constants';
 import { JobNotificationProcessor } from './notification/job-notification.processor';
 import { deletedAtFilter } from '../../common/utils/soft-delete.util';
 import { PrismaService } from '../../common/services/prisma/prisma.service';
-import { assertKycVerified } from '../../common/exceptions/kyc-not-verified.exception';
+import { assertCanWork } from '../auth/work-access/work-access';
 import {
   isWorkerHardBlocked,
   hardBlockMessage,
@@ -628,9 +634,9 @@ export class JobOfferService {
         "Seuls les employeurs peuvent publier des offres d'emploi",
       );
     }
-    // Mirrors KycVerifiedGuard for the WhatsApp path (publish-job.flow.ts),
+    // Mirrors WorkAllowedGuard for the WhatsApp path (publish-job.flow.ts),
     // which reaches this service without passing through any HTTP guard.
-    assertKycVerified(employer.verification_status);
+    await assertCanWork(this.systemConfigService, employer);
 
     const fees = await this.systemConfigService.getFees();
     const employerScore = employer.reliability_score ?? 100;
@@ -863,6 +869,7 @@ export class JobOfferService {
     cursor?: OpenSlotsCursor | null;
     excludeWorkerId?: string;
     minScheduledAt: Date;
+    countryScope?: CountryScope;
   }): Promise<
     Array<{
       id: string;
@@ -890,6 +897,7 @@ export class JobOfferService {
   > {
     const { take, cursor, excludeWorkerId, minScheduledAt } = params;
     const notOwn = await this.notOwnOffersSql(excludeWorkerId);
+    const inCountry = offerCountrySql(params.countryScope ?? null);
 
     // Keyset predicate must mirror `ORDER BY scheduled_at ASC, created_at DESC`
     // exactly. It is written out longhand rather than as a row comparison
@@ -986,6 +994,7 @@ export class JobOfferService {
             : Prisma.empty
         }
         ${notOwn}
+        ${inCountry}
       GROUP BY jo.id
       HAVING COUNT(a.id) FILTER (WHERE a.status = 'ACCEPTED') < jo.quantity
       ORDER BY jo.scheduled_at ASC NULLS LAST, jo.created_at DESC
@@ -993,6 +1002,14 @@ export class JobOfferService {
     `;
 
     return rows;
+  }
+
+  /** The country scope of a viewer, or none when no viewer is given. */
+  private async countryScopeOf(
+    profileId: string | null | undefined,
+  ): Promise<CountryScope> {
+    if (!profileId) return null;
+    return resolveCountryScope(await viewerCountry(this.prisma, profileId));
   }
 
   /**
@@ -1035,11 +1052,16 @@ export class JobOfferService {
     categoryId?: string | null;
     city?: string | null;
     excludeWorkerId?: string | null;
+    /** Only offers in this profile's country (and remote ones). */
+    inCountryOf?: string | null;
   }): Promise<number> {
     const { categoryId, city, excludeWorkerId } = params;
     // Shown until applications close: an urgent mission is open to the end.
     const minScheduledAt = new Date();
     const notOwn = await this.notOwnOffersSql(excludeWorkerId);
+    const inCountry = offerCountrySql(
+      await this.countryScopeOf(params.inCountryOf),
+    );
 
     const rows = await this.prisma.$queryRaw<Array<{ count: bigint }>>`
       SELECT COUNT(*)::bigint AS count FROM (
@@ -1065,6 +1087,7 @@ export class JobOfferService {
               : Prisma.empty
           }
           ${notOwn}
+          ${inCountry}
         GROUP BY jo.id
         HAVING COUNT(a.id) FILTER (WHERE a.status = 'ACCEPTED') < jo.quantity
       ) t
@@ -1079,6 +1102,8 @@ export class JobOfferService {
     excludeAppliedByWorkerId?: string,
     workerCoords?: Coordinates | null,
     workerCategoryIds?: string[],
+    /** Only offers in this profile's country (and remote ones). */
+    inCountryOf?: string | null,
   ): Promise<{
     data: JobOfferListItem[];
     nextCursor: string | null;
@@ -1092,6 +1117,7 @@ export class JobOfferService {
       cursor: decodeOpenSlotsCursor(cursor),
       excludeWorkerId: excludeAppliedByWorkerId,
       minScheduledAt,
+      countryScope: await this.countryScopeOf(inCountryOf),
     });
 
     const hasMore = rows.length > limit;
@@ -1466,7 +1492,7 @@ export class JobOfferService {
         'Le profil doit être actif pour publier des offres',
       );
     }
-    assertKycVerified(actor.verification_status);
+    await assertCanWork(this.systemConfigService, actor);
     // Expired, or closed by hand with posts still free (closing an offer with
     // a hire made it FILLED, and it could never recruit again).
     const seatsTaken =

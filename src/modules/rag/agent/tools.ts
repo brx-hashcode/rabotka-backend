@@ -289,6 +289,8 @@ export function buildTools(
             categoryId: category?.id ?? null,
             city: ville ?? null,
             excludeWorkerId: ctx.profileId,
+            // Their own country's offers, as every list they see.
+            inCountryOf: ctx.profileId,
           });
           return ok({
             domaine: category?.slug ?? null,
@@ -300,6 +302,9 @@ export function buildTools(
         // AUCUN critère : le parcours « je veux juste voir ce qui existe ».
         const { data } = await deps.jobOffers.findActive(
           10,
+          undefined,
+          ctx.profileId,
+          undefined,
           undefined,
           ctx.profileId,
         );

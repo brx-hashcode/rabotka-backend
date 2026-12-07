@@ -95,6 +95,12 @@ export interface PromptContext {
    * fully open to them — see `accessLines`.
    */
   accountStatus: AccountStatus;
+  /**
+   * Whether unverified profiles may work (`profiles.unverified_can_work`).
+   * With an ACTIVE account, the person can then apply and publish before the
+   * review, which only adds the « vérifié » badge. Absent reads as on.
+   */
+  unverifiedCanWork?: boolean;
   categorySlugs: string[];
   /**
    * The trades on the person's profile, by name, read for this turn. Undefined
@@ -381,7 +387,7 @@ export function buildSystemPromptParts(ctx: PromptContext): SystemPromptParts {
     "- On te remercie ? Réponds court et chaleureux, et arrête-toi là. Pas de relance forcée : quelqu'un qui dit merci a fini. Mais un « bonsoir, merci » est d'abord un bonsoir : salue, puis remercie en retour.",
     "- Tu as l'historique de la conversation. Ne répète pas ce que tu viens de dire, ne redemande pas ce qu'on t'a déjà donné, et reprends le sujet en cours plutôt que de repartir de zéro.",
     "- Une question de suite sur ses données (« laquelle ? », « c'est quelle mission ? », « qui ? ») : relis-les avec le même outil et réponds avec le détail, sans dire que tu les relis. Ce que tu as dit plus haut venait de ces données : ne le mets pas en doute.",
-    "- Les statuts et les mots que te donnent les outils sont en français : dans une réponse en anglais, traduis-les.",
+    '- Les statuts et les mots que te donnent les outils sont en français : dans une réponse en anglais, traduis-les.',
     '',
     ...groundingBlock(ctx),
     // Deux situations que la version précédente traitait comme une seule, avec
@@ -396,8 +402,12 @@ export function buildSystemPromptParts(ctx: PromptContext): SystemPromptParts {
     // Une ligne, pas six : les étapes vivent dans `corpus/kyc-refuse.md`, que la
     // retrieval remonte sur ces questions. Ce prompt a déjà été dégradé une fois
     // par accumulation.
-    ...verificationLines(ctx.verificationStatus),
-    ...accessLines(ctx.accountStatus, ctx.verificationStatus),
+    ...verificationLines(
+      ctx.verificationStatus,
+      ctx.accountStatus === AccountStatus.ACTIVE &&
+        (ctx.unverifiedCanWork ?? true),
+    ),
+    ...accessLines(ctx.accountStatus),
     // Reste la DERNIÈRE ligne du prompt, donc volatile alors que son contenu ne
     // varie pas : « tout à la fin » est une affirmation sur sa position, et la
     // garder dans le bloc stable l'aurait rendue fausse — le cache aurait gagné
@@ -479,14 +489,10 @@ function render(lines: string[]): string {
  * : le bot leur renvoyait une carte et rien d'autre. Un profil actif garde son
  * menu complet et ses cartes à boutons.
  */
-export function isWalled(
-  account: AccountStatus,
-  verification: VerificationStatus,
-): boolean {
-  return (
-    account === AccountStatus.SUSPENDED ||
-    verification !== VerificationStatus.VERIFIED
-  );
+export function isWalled(account: AccountStatus): boolean {
+  // The bot's own wall (`handle`): anything but ACTIVE. An unverified profile
+  // is ACTIVE while unverified profiles may work, and has the full menu.
+  return account !== AccountStatus.ACTIVE;
 }
 
 /**
@@ -509,11 +515,8 @@ export function isWalled(
  * Même forme que `verificationLines` : une ligne, pas six. Ce prompt a déjà été
  * dégradé une fois par accumulation.
  */
-function accessLines(
-  account: AccountStatus,
-  verification: VerificationStatus,
-): string[] {
-  if (!isWalled(account, verification)) return [];
+function accessLines(account: AccountStatus): string[] {
+  if (!isWalled(account)) return [];
 
   const lines: string[] = [];
 
@@ -530,7 +533,16 @@ function accessLines(
   return lines;
 }
 
-function verificationLines(status: VerificationStatus): string[] {
+/**
+ * `working`: the account is open and unverified profiles may work — the
+ * person can already apply and publish, and the review only adds the badge.
+ * Saying otherwise sends them looking for a wall that is not there.
+ */
+function verificationLines(
+  status: VerificationStatus,
+  working: boolean,
+): string[] {
+  if (working) return workingVerificationLines(status);
   switch (status) {
     case VerificationStatus.VERIFIED:
       return [];
@@ -549,6 +561,25 @@ function verificationLines(status: VerificationStatus): string[] {
     default:
       // A status this prompt does not know yet: say nothing rather than
       // something false.
+      return [];
+  }
+}
+
+function workingVerificationLines(status: VerificationStatus): string[] {
+  switch (status) {
+    case VerificationStatus.PENDING:
+      return [
+        "\nLa vérification de cette personne est en cours d'examen, mais son compte est actif : elle peut déjà postuler et publier des missions. La vérification ajoutera le badge « vérifié » à son profil. Ne lui promets ni résultat ni délai, et ne lui demande pas de renvoyer quoi que ce soit.",
+      ];
+    case VerificationStatus.REJECTED:
+      return [
+        "\nLa vérification de cette personne a été REFUSÉE, mais son compte reste actif : elle peut postuler et publier des missions. Pour obtenir le badge « vérifié », elle peut renvoyer de nouveaux documents (pièce d'identité et selfie) dans l'application, rubrique Profil › Vérification d'identité ; la documentation ci-dessus donne les étapes. Ne reviens pas sur la décision et ne promets pas que le nouveau dossier sera accepté. Ne l'envoie pas vers une réclamation : c'est en renvoyant ses documents qu'elle fait réexaminer son dossier.",
+      ];
+    case VerificationStatus.NOT_SUBMITTED:
+      return [
+        "\nCette personne s'est inscrite SANS envoyer ses documents d'identité : rien n'est en cours d'examen. Son compte est actif : elle peut déjà postuler et publier des missions. Envoyer sa pièce d'identité et un selfie dans l'application, rubrique Profil › Vérification d'identité, lui donnera le badge « vérifié », qui inspire confiance. Ne lui dis jamais que son profil est en cours de vérification.",
+      ];
+    default:
       return [];
   }
 }

@@ -20,7 +20,7 @@ describe('team access', () => {
       ['POST', '/business/me/interviews'],
       ['POST', '/business/me/interviews/:id/cancel'],
       ['POST', '/business/me/cv-screenings'],
-      ['POST', '/business/me/mailboxes/:provider/connect'],
+      ['POST', '/business/me/mailboxes'],
       ['PUT', '/business/me/talents/:workerId'],
       ['POST', '/business/me/contacts/:workerId'],
       ['PATCH', '/business/me/member'],

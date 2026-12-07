@@ -5,23 +5,30 @@ import {
   ApiResponse,
   ApiTags,
 } from '@nestjs/swagger';
-import { IsInt, Max, Min } from 'class-validator';
-import { PaymentRequestType } from '@prisma/client';
+import {
+  IsNumber,
+  IsOptional,
+  IsPositive,
+  IsString,
+  Length,
+} from 'class-validator';
 import { ProfileAuthGuard } from '../auth/guards/profile-auth.guard';
 import { UnblockedProfileGuard } from '../auth/guards/unblocked-profile.guard';
 import type { ProfileAuthenticatedRequest } from '../auth/guards/jwt-auth.guard';
 import { WalletService } from '../wallet/wallet.service';
 import { PaymentRequestService } from '../payment-request/payment-request.service';
 
-// Matches the WhatsApp credit-wallet flow bounds (credit-wallet.flow.ts).
-const MIN_TOP_UP = 500;
-const MAX_TOP_UP = 500_000;
-
 export class WalletTopUpDto {
-  @IsInt()
-  @Min(MIN_TOP_UP)
-  @Max(MAX_TOP_UP)
+  /** In `currency`; the bounds are checked against GET top-up-options. */
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @IsPositive()
   amount!: number;
+
+  /** The profile's own currency (« USD » in the DRC); XAF when absent. */
+  @IsOptional()
+  @IsString()
+  @Length(3, 3)
+  currency?: string;
 }
 
 /**
@@ -41,13 +48,39 @@ export class MobileWalletController {
   ) {}
 
   @Get('balance')
-  @ApiOperation({ summary: '[Mobile] Current wallet balance (FCFA)' })
+  @ApiOperation({
+    summary: '[Mobile] Current wallet balance',
+    description:
+      "`balance` is XAF, as the books keep it (`currency`). `local` is the same balance in the profile's country currency, converted by the backend as checkout would: what the apps show.",
+  })
   @ApiResponse({ status: 200, description: 'Wallet balance' })
   async balance(@Req() req: ProfileAuthenticatedRequest) {
     const balance = await this.wallet.getProfileWalletBalance(
       req.user.profileId,
     );
-    return { balance };
+    const local = await this.paymentRequest.localPricesForProfile(
+      req.user.profileId,
+      [balance],
+    );
+    return {
+      balance,
+      currency: 'XAF',
+      local: {
+        currency: local.currency,
+        amount: local.prices[0]?.amount ?? balance,
+      },
+    };
+  }
+
+  @Get('top-up-options')
+  @ApiOperation({
+    summary: '[Mobile] How to top the wallet up, in the profile currency',
+    description:
+      'The currency the profile tops up and pays in, its bounds and round preset amounts (« 2 $, 5 $, 10 $ » in the DRC). Francs in the CFA zone.',
+  })
+  @ApiResponse({ status: 200, description: 'Top-up options' })
+  topUpOptions(@Req() req: ProfileAuthenticatedRequest) {
+    return this.paymentRequest.topUpOptionsForProfile(req.user.profileId);
   }
 
   @Post('top-up')
@@ -55,7 +88,7 @@ export class MobileWalletController {
   @ApiOperation({
     summary: '[Mobile] Start a mobile-money wallet top-up',
     description:
-      'Creates a WALLET_TOP_UP payment request and returns its token for the /pay/:token screen.',
+      "Creates a WALLET_TOP_UP payment request and returns its token for the /pay/:token screen. An amount in the profile's own currency is charged as is and credits its XAF value.",
   })
   @ApiResponse({ status: 200, description: 'Payment token' })
   @ApiResponse({ status: 400, description: 'Amount out of range' })
@@ -63,16 +96,11 @@ export class MobileWalletController {
     @Req() req: ProfileAuthenticatedRequest,
     @Body() dto: WalletTopUpDto,
   ) {
-    const description = `Recharge du portefeuille — ${dto.amount.toLocaleString(
-      'fr-FR',
-    )} FCFA`;
-    const url = await this.paymentRequest.createPaymentUrl(
+    const token = await this.paymentRequest.createWalletTopUp(
       req.user.profileId,
       dto.amount,
-      description,
-      PaymentRequestType.WALLET_TOP_UP,
+      dto.currency,
     );
-    const token = url.split('/pay/')[1] ?? '';
     return { token };
   }
 }
