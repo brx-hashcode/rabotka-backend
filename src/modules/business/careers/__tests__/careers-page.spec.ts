@@ -21,6 +21,7 @@ const business = {
   photos: ['a.jpg', 'b.jpg'],
   benefits: [],
   profile: { avatar_url: 'https://cdn/logo.png' },
+  _count: { careers_alerts: 0 },
 };
 
 function make(overrides: Record<string, unknown> = {}) {
