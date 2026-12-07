@@ -76,4 +76,37 @@ describe('expandQuery', () => {
     expect(expandQuery('bonjour')).toBe('bonjour');
     expect(expandQuery('')).toBe('');
   });
+
+  // VoVa told a company « Rabotka n'est pas un ATS »: nothing in the query
+  // reached Rabotka Business.
+  it.each([
+    ['Rabotka est un ATS ?', 'rabotka business'],
+    ['vous avez un logiciel de recrutement ?', 'rabotka business'],
+    ['je recrute un comptable en CDI', 'rabotka business'],
+    ['un agent Rabotka m a appelé', 'agents rabotka'],
+    ['c est quoi le parrainage', 'code de parrainage'],
+    ['comment faire STOP', 'arreter les annonces'],
+    ['mon message a été masqué', 'masquage'],
+    ['vous payez en dollars ?', 'monnaie'],
+    ['où est mon contrat', 'contrat de mission'],
+    ['je veux deux comptes', 'changer de compte'],
+    ['j ai un entretien demain', 'creneau'],
+    ['je peux mettre mon CV ?', 'curriculum'],
+    ['je souhaite une demo', 'demander une demo'],
+  ])('reaches the new articles: %s', (query, expected) => {
+    expect(expandQuery(query)).toContain(expected);
+  });
+
+  // Short triggers match whole words only.
+  it.each([
+    ['les résultats de ma recherche', 'rabotka business'],
+    ['un achat sur le portefeuille', 'discussion'],
+    ['mon argent', 'agents rabotka'],
+    ['je stoppe la mission', 'arreter les annonces'],
+  ])(
+    'does not find a short trigger inside another word: %s',
+    (query, absent) => {
+      expect(expandQuery(query)).not.toContain(absent);
+    },
+  );
 });

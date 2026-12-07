@@ -84,6 +84,9 @@ describe('the screen cards', () => {
     'job-offers/new',
     'missions',
     'dashboard',
+    'profile/ajouter-compte',
+    'profile/cv',
+    'discussions',
   ])('keeps the %s button under WhatsApp’s 20 characters', (screen) => {
     expect(
       [...(card(screenCardMessage(screen)).buttonText as string)].length,

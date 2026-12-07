@@ -14,9 +14,25 @@ import { offersNavigation } from './offer';
  *
  * The value is the URL suffix the approved card appends to its frozen base.
  */
+/** A second account on the same number — the worker or the employer one. */
+const ACCOUNT_TERMS = [
+  'ajouter un compte',
+  'deux comptes',
+  'autre compte',
+  'aussi recruter',
+  'aussi travailler',
+];
+
+/** The in-app chat with the other side of an application. */
+const CHAT_TERMS = ['discussion', 'message masque', 'messages masques'];
+
 const WORKER_ROUTES: ReadonlyArray<readonly [suffix: string, terms: string[]]> =
   [
     ['penalites/paiement', ['penalite', 'amende', 'sanction', 'bloque']],
+    // Ahead of 'profile' and 'jobs', whose broader words they contain.
+    ['profile/ajouter-compte', ACCOUNT_TERMS],
+    ['profile/cv', ['mon cv', 'ajouter mon cv', 'mettre mon cv', 'curriculum']],
+    ['discussions', CHAT_TERMS],
     ['portefeuille', ['portefeuille', 'solde', 'credit', 'recharge', 'argent']],
     [
       'profile/portfolio',
@@ -33,6 +49,8 @@ const EMPLOYER_ROUTES: ReadonlyArray<
   readonly [suffix: string, terms: string[]]
 > = [
   ['portefeuille', ['portefeuille', 'solde', 'credit', 'recharge']],
+  ['profile/ajouter-compte', ACCOUNT_TERMS],
+  ['discussions', CHAT_TERMS],
   ['claims/new', ['reclamation', 'litige', 'arnaque', 'probleme', 'plainte']],
   ['candidatures', ['candidature', 'candidat', 'postulant']],
   ['profils-contactes', ['contact debloque', 'profils contactes']],

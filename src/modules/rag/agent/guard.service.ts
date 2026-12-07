@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { foldText } from '../shared/text';
+import { BUSINESS_ADDRESS, BUSINESS_DEMO_PATH } from './business';
 import { classifyIdentityQuery, refusalIdFor } from './identity';
 import { refusal, type RefusalId } from './refusals';
 
@@ -658,6 +659,32 @@ export function capLength(text: string, max = REPLY_MAX_CHARS): string {
   return `${window.slice(0, cut).trim()}…`;
 }
 
+/** The Business address in any dress: scheme, `www.`, trailing path. */
+const BUSINESS_LINK =
+  /(?<![\p{L}\p{N}_./-])(?:https?:\/\/)?(?:www\.)?business\.rabotka\.work(?![\p{L}\p{N}_-])(\/[^\s)>\]]*)?/giu;
+/** Stand-ins no link pattern can match, put back once the others are gone. */
+const BUSINESS_SLOT = '\u0000business\u0000';
+const BUSINESS_DEMO_SLOT = '\u0000business-demo\u0000';
+
+/**
+ * The address, bare — or with the demo path, the only one kept. Punctuation
+ * that ends the sentence is not part of the path and is put back after it.
+ */
+function keepBusinessLink(_match: string, path?: string): string {
+  if (!path) return BUSINESS_SLOT;
+  const end = /[.,;:!?…]+$/u.exec(path)?.[0] ?? '';
+  const bare = path.slice(0, path.length - end.length).replace(/\/$/u, '');
+  return bare.toLowerCase() === BUSINESS_DEMO_PATH
+    ? BUSINESS_DEMO_SLOT + end
+    : BUSINESS_SLOT + end;
+}
+
+function restoreBusinessLinks(text: string): string {
+  return text
+    .replaceAll(BUSINESS_DEMO_SLOT, `${BUSINESS_ADDRESS}${BUSINESS_DEMO_PATH}`)
+    .replaceAll(BUSINESS_SLOT, BUSINESS_ADDRESS);
+}
+
 /**
  * Removes every URL from a reply.
  *
@@ -667,9 +694,16 @@ export function capLength(text: string, max = REPLY_MAX_CHARS): string {
  * URL and lands them signed in, still inside WhatsApp. So the bot sends cards,
  * never links, and this is what makes that true regardless of what the model
  * decided to write.
+ *
+ * One address survives: Rabotka Business (`BUSINESS_ADDRESS`). It is a site of
+ * its own, with e-mail accounts, so the webview argument does not apply and
+ * there is no card to send instead. It is kept bare — any scheme, `www.` or
+ * path the model added is dropped, since none of them is ours to vouch for —
+ * except the demo form (`BUSINESS_DEMO_PATH`).
  */
 export function stripUrls(text: string): string {
-  const without = text
+  const kept = text.replace(BUSINESS_LINK, keepBusinessLink);
+  const without = kept
     .replace(/\b(?:https?:\/\/|www\.)\S+/gi, '')
     // Whole: « paiement.Comment » is a missing space, not a .com.
     .replace(
@@ -677,8 +711,8 @@ export function stripUrls(text: string): string {
       '',
     );
   // The tidying is for the hole a link leaves; French puts a space before « : ».
-  if (without === text) return text;
-  return without
+  if (without === kept) return restoreBusinessLinks(kept);
+  return restoreBusinessLinks(without)
     .replace(/[ \t]{2,}/g, ' ')
     .replace(/[ \t]+([.,;:!?])/g, '$1')
     .replace(/\n{3,}/g, '\n\n')

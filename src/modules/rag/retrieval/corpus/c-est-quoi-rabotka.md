@@ -41,8 +41,8 @@ entreprise.
    travailleur ou recruteur.
 2. Vous envoyez votre pièce d'identité et un selfie. Une personne de l'équipe
    vérifie votre identité.
-3. Une fois validé, vous recevez un message WhatsApp. Envoyez « / » pour ouvrir
-   le menu.
+3. Une fois validé, vous recevez un message WhatsApp, avec le bouton qui
+   ouvre l'application.
 4. Le travailleur postule aux missions, le recruteur choisit un profil.
 5. Quand la candidature est acceptée, chacun débloque le contact de l'autre.
 6. La mission se fait, puis chacun note l'autre.
@@ -61,4 +61,10 @@ contact, et une pénalité le cas échéant.
 Parce que c'est l'application que vous avez déjà. Pas de téléchargement, pas de
 compte de plus à retenir, et ça marche sur un téléphone simple.
 
-Envoyez « / » à tout moment pour revenir au menu.
+Envoyez « / » à tout moment : vous recevez le bouton qui ouvre l'application.
+
+## Et pour les organisations
+
+Pour recruter du personnel (CDI, CDD, stage), les organisations ont Rabotka
+Business, sur business.rabotka.work. Pour une mission ponctuelle,
+l'application suffit.

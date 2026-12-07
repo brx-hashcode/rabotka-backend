@@ -17,6 +17,7 @@ import {
   wantsToJoin,
 } from './agent/offer';
 import { VovaOfferStore } from './agent/offer.store';
+import { pointsToBusiness } from './agent/business';
 import { VovaAnonymousStore } from './agent/anonymous.store';
 import { VovaMemoryService } from './agent/memory.service';
 import { withTimeout } from './llm/llm.service';
@@ -282,10 +283,15 @@ export class VovaService {
       // The greeting above stays `false` deliberately. It ends with a question
       // and hands the turn back; a card stapled to « bonjour » answers a
       // question nobody asked yet.
+      //
+      // Never under a reply that sends the person to Rabotka Business: the card
+      // opens a worker or employer account, and a company's account is made on
+      // the Business site, by e-mail — the card would be the wrong door.
       const offerAccount =
-        history.length === 0 ||
-        wantsToJoin(text) ||
-        mentionsMissingAccount(reply.text);
+        !pointsToBusiness(reply.text) &&
+        (history.length === 0 ||
+          wantsToJoin(text) ||
+          mentionsMissingAccount(reply.text));
       return { text: reply.text, offerAccount };
     } catch (err) {
       this.report(err, `anonymous ${phone} — falling back to the signup card`);
@@ -547,7 +553,9 @@ export class VovaService {
       // The card goes out now only if the person asked to go somewhere.
       // Otherwise the reply stands on its own and the destination is
       // remembered, so a following « oui » opens it.
-      if (isNavigationRequest(text)) {
+      // Not under a reply that points to Rabotka Business, which is outside
+      // the app: the card would open a screen that has nothing to do with it.
+      if (isNavigationRequest(text) && !pointsToBusiness(reply.text)) {
         return toReply([answer, this.card(reply.destination)]);
       }
 
