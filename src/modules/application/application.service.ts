@@ -375,6 +375,9 @@ export const APPLICANT_PUBLIC_SELECT = {
   last_name: true,
   avatar_url: true,
   reliability_score: true,
+  // The public LinkedIn profile the candidate pasted, sent with every
+  // application and shown at once (decided 2026-12-07).
+  linkedin_url: true,
 } as const satisfies Prisma.ProfileSelect;
 
 /** Applicants listed for one offer (the newest). */

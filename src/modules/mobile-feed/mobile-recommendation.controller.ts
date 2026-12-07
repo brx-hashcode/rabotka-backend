@@ -92,6 +92,9 @@ const WORKER_SELECT = {
   country_name: true,
   city: true,
   verification_status: true,
+  // Read for `hasLinkedin` only: the link itself goes with an application,
+  // never into a search result.
+  linkedin_url: true,
   // No `take: 1`: an employer choosing between workers needs every domain, and
   // truncating to one made a multi-skilled worker look like a specialist.
   categories: {
@@ -136,6 +139,11 @@ type RecommendedWorker = {
    * workers are listed first.
    */
   isVerified: boolean;
+  /**
+   * The worker pasted a LinkedIn profile: a badge only. The link goes to the
+   * employers of the jobs they apply to, not to everyone searching.
+   */
+  hasLinkedin: boolean;
   completedMissions: number;
   /**
    * How many times an employer paid to reach this worker, split by route.
@@ -758,6 +766,7 @@ export class MobileRecommendationController {
       country_name?: string | null;
       city?: string | null;
       verification_status?: string | null;
+      linkedin_url?: string | null;
       categories: { category: { name: string } | null }[];
     },
     completedMissions: number,
@@ -783,6 +792,7 @@ export class MobileRecommendationController {
       countryName: p.country_name ?? null,
       city: p.city ?? null,
       isVerified: p.verification_status === VerificationStatus.VERIFIED,
+      hasLinkedin: Boolean(p.linkedin_url),
       completedMissions,
       timesContacted,
       portfolioSlug: p.portfolio_slug,
