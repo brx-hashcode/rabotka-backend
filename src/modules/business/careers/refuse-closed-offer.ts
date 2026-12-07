@@ -8,6 +8,7 @@ import {
   externalApplicationSubject,
   offerLanguage,
 } from '../../mail/templates/external-application';
+import { statusUrl } from './status-link';
 
 /** Also how `apply` knows the candidate may try again on a republished offer. */
 export const CLOSED_OFFER_REFUSAL = 'Cette offre est maintenant fermée.';
@@ -28,6 +29,7 @@ export async function refuseOutsideCandidates(
     where: { ...where, status: ExternalApplicationStatus.PENDING },
     select: {
       id: true,
+      origin: true,
       email: true,
       first_name: true,
       job_offer: {
@@ -70,6 +72,7 @@ export async function refuseOutsideCandidates(
             name,
             application.job_offer.title,
             language,
+            statusUrl(application),
           ),
           { previewText: subject, product: 'business', language },
         ),

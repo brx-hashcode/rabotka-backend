@@ -139,6 +139,7 @@ export class MailProcessor implements OnModuleInit {
       ...(text !== undefined && { text }),
       ...(html !== undefined && { html }),
       ...(attachments.length > 0 && { attachments }),
+      ...(data.headers && { headers: data.headers }),
     };
 
     if (fromFormatted !== undefined) {

@@ -53,6 +53,8 @@ export type SendMailOptions = {
   from?: string;
   fromName?: string;
   attachments?: MailAttachment[];
+  /** Extra headers, e.g. List-Unsubscribe on a digest. */
+  headers?: Record<string, string>;
 };
 
 @Injectable()
@@ -101,6 +103,7 @@ export class MailService {
       ...(options.from !== undefined && { from: options.from }),
       ...(options.fromName !== undefined && { fromName: options.fromName }),
       ...(attachments.length && { attachments }),
+      ...(options.headers && { headers: options.headers }),
     });
 
     return { jobId: jobId ?? '' };

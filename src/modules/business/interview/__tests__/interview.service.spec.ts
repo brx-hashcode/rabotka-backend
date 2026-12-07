@@ -421,7 +421,15 @@ describe('InterviewService', () => {
       const { where } = prisma.interview.findMany.mock.calls[0][0];
       expect(where.OR).toEqual([
         { application: expect.anything() },
-        { cv_resume: { external_application: { status: 'REFUSED' } } },
+        {
+          cv_resume: {
+            external_application: {
+              status: { in: ['REFUSED', 'WITHDRAWN'] },
+            },
+          },
+        },
+        // An outside applicant's interview proposed from the application itself.
+        { external_application: { status: { in: ['REFUSED', 'WITHDRAWN'] } } },
       ]);
       expect(where).not.toHaveProperty('offer');
     });

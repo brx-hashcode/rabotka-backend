@@ -46,7 +46,13 @@ export class CareersPageService {
 
   async page(profileId: string) {
     const b = await this.business(profileId);
-    return { coverUrl: b.cover_url, photos: b.photos, benefits: b.benefits };
+    return {
+      coverUrl: b.cover_url,
+      photos: b.photos,
+      benefits: b.benefits,
+      // « Recevoir les nouvelles offres »: who confirmed (never who).
+      alertSubscribers: b._count.careers_alerts,
+    };
   }
 
   async setBenefits(profileId: string, benefits: string[]) {
@@ -235,6 +241,11 @@ export class CareersPageService {
         photos: true,
         benefits: true,
         profile: { select: { avatar_url: true } },
+        _count: {
+          select: {
+            careers_alerts: { where: { confirmed_at: { not: null } } },
+          },
+        },
       },
     });
     if (!b) throw new NotFoundException('Organisation introuvable.');

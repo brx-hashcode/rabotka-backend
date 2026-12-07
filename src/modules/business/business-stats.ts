@@ -380,9 +380,12 @@ export function externalAsStats(a: {
       ? ApplicationStatus.REJECTED
       : a.status === ExternalApplicationStatus.RETAINED
         ? ApplicationStatus.ACCEPTED
-        : a.viewed_at
-          ? ApplicationStatus.VIEWED
-          : ApplicationStatus.PENDING;
+        : // Withdrawn by the candidate, as a worker cancels theirs.
+          a.status === ExternalApplicationStatus.WITHDRAWN
+          ? ApplicationStatus.CANCELLED
+          : a.viewed_at
+            ? ApplicationStatus.VIEWED
+            : ApplicationStatus.PENDING;
   return {
     job_offer_id: a.job_offer_id,
     status,

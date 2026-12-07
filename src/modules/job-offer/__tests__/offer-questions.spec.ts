@@ -161,6 +161,7 @@ describe('checkAnswers', () => {
     expect(checkAnswers(QUESTIONS, undefined)).toEqual({
       rows: [],
       knockedOut: false,
+      answersScore: null,
     });
   });
 
@@ -178,6 +179,8 @@ describe('checkAnswers', () => {
         kind: 'YES_NO',
         value: 'yes',
         passed: true,
+        points: null,
+        max_points: null,
       },
       {
         question_id: 'q2',
@@ -185,6 +188,8 @@ describe('checkAnswers', () => {
         kind: 'CHOICE',
         value: 'Immédiate',
         passed: true,
+        points: null,
+        max_points: null,
       },
       {
         question_id: 'q3',
@@ -192,6 +197,8 @@ describe('checkAnswers', () => {
         kind: 'SHORT_TEXT',
         value: 'J’aime conduire',
         passed: null,
+        points: null,
+        max_points: null,
       },
     ]);
   });

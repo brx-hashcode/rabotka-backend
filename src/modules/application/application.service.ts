@@ -596,6 +596,7 @@ export class ApplicationService {
           worker_id: workerId,
           status: ApplicationStatus.PENDING,
           knocked_out: answered.knockedOut,
+          answers_score: answered.answersScore,
           profile_cv_id: profileCvId,
           ...(options.agentId ? { agent_id: options.agentId } : {}),
           ...(answered.rows.length > 0
@@ -881,7 +882,14 @@ export class ApplicationService {
         contract: { select: { id: true } },
         assignment: { select: { id: true } },
         answers: {
-          select: { label: true, kind: true, value: true, passed: true },
+          select: {
+            label: true,
+            kind: true,
+            value: true,
+            passed: true,
+            points: true,
+            max_points: true,
+          },
           orderBy: { created_at: 'asc' },
         },
         profile_cv: {
@@ -984,7 +992,11 @@ export class ApplicationService {
       // « Questions aux candidats »: what this candidate answered, and
       // whether an « éliminatoire » answer set them aside.
       knockedOut: a.knocked_out,
+      /** Its answers' points out of 100; null when no question is scored. */
+      answersScore: a.answers_score,
       answers: (a.answers ?? []).map((x) => ({
+        points: x.points,
+        maxPoints: x.max_points,
         label: x.label,
         kind: x.kind,
         value: answerText(x),

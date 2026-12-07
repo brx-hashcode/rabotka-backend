@@ -7,6 +7,9 @@ import {
   NotFoundException,
   Optional,
 } from '@nestjs/common';
+import { AssignmentStatus } from '@prisma/client';
+import { SystemConfigService } from '../../system-config/system-config.service';
+import { RULES_DEFAULTS, rulesScore, type RulesScore } from './rules-score';
 import { AnswerFilesService } from '../../answer-files/answer-files.service';
 import { answerSnippet } from '../cv-screening/lenient-answer';
 import { OnEvent } from '@nestjs/event-emitter';
@@ -97,6 +100,8 @@ export class ApplicantScoreService {
     @Optional() private readonly answerFiles?: AnswerFilesService,
     // Optional: the specs build it without; profiles then score as before.
     @Optional() private readonly grids?: CvGridService,
+    // Optional: the specs build it without; the Score Rabotka then uses its defaults.
+    @Optional() private readonly systemConfig?: SystemConfigService,
   ) {}
 
   /** Scores the applications that have none yet; returns how many were scored. */
@@ -729,13 +734,36 @@ export class ApplicantScoreService {
     }
     const offer = await this.prisma.jobOffer.findFirst({
       where: { id: offerId, employer_id: profileId, deleted_at: null },
-      select: { id: true },
+      select: {
+        id: true,
+        category_id: true,
+        is_remote: true,
+        country_code: true,
+        city: true,
+        latitude: true,
+        longitude: true,
+      },
     });
     if (!offer) throw new NotFoundException('Offre introuvable.');
     const apps = await this.prisma.application.findMany({
       where: { job_offer_id: offer.id },
       select: {
         id: true,
+        worker_id: true,
+        answers_score: true,
+        worker: {
+          select: {
+            category_id: true,
+            categories: { select: { category_id: true } },
+            country_code: true,
+            city: true,
+            latitude: true,
+            longitude: true,
+            reliability_score: true,
+            rating_avg: true,
+            rating_count: true,
+          },
+        },
         assessment: {
           include: {
             grid: { select: { id: true, version: true, items: true } },
@@ -743,7 +771,10 @@ export class ApplicantScoreService {
         },
       },
     });
+    const rules = await this.rulesFor(offer, apps);
     return {
+      /** The Score Rabotka of every application: no model, never waited for. */
+      rules,
       assessments: apps
         .filter((a) => a.assessment && !a.assessment.failed)
         .map((a) => ({
@@ -759,6 +790,96 @@ export class ApplicantScoreService {
       /** Applications still waiting for their score (a sweep runs every 2 minutes). */
       pending: apps.filter((a) => !a.assessment).length,
     };
+  }
+
+  /**
+   * The Score Rabotka of an offer's applications, from what Rabotka knows:
+   * one query for the missions they completed, the rest already loaded.
+   */
+  private async rulesFor(
+    offer: {
+      category_id: string | null;
+      is_remote: boolean;
+      country_code: string | null;
+      city: string | null;
+      latitude: number | null;
+      longitude: number | null;
+    },
+    apps: {
+      id: string;
+      worker_id: string;
+      answers_score: number | null;
+      worker: {
+        category_id: string | null;
+        categories: { category_id: string }[];
+        country_code: string | null;
+        city: string | null;
+        latitude: number | null;
+        longitude: number | null;
+        reliability_score: number | null;
+        rating_avg: number | null;
+        rating_count: number;
+      };
+    }[],
+  ): Promise<({ applicationId: string } & RulesScore)[]> {
+    if (apps.length === 0) return [];
+    const [settings, missions] = await Promise.all([
+      this.systemConfig?.getRulesScoreSettings() ?? RULES_DEFAULTS,
+      this.prisma.assignment.findMany({
+        where: {
+          worker_id: { in: [...new Set(apps.map((a) => a.worker_id))] },
+          status: AssignmentStatus.COMPLETED,
+        },
+        select: {
+          worker_id: true,
+          job_offer: { select: { category_id: true } },
+        },
+      }),
+    ]);
+    const done = new Map<string, (string | null)[]>();
+    for (const m of missions) {
+      done.set(m.worker_id, [
+        ...(done.get(m.worker_id) ?? []),
+        m.job_offer.category_id,
+      ]);
+    }
+    const forOffer = {
+      categoryId: offer.category_id,
+      isRemote: offer.is_remote,
+      countryCode: offer.country_code,
+      city: offer.city,
+      latitude: offer.latitude,
+      longitude: offer.longitude,
+    };
+    return apps.map((a) => {
+      const w = a.worker;
+      return {
+        applicationId: a.id,
+        ...rulesScore(
+          forOffer,
+          {
+            categoryIds: [
+              ...new Set(
+                [
+                  w.category_id,
+                  ...w.categories.map((c) => c.category_id),
+                ].filter((c): c is string => !!c),
+              ),
+            ],
+            countryCode: w.country_code,
+            city: w.city,
+            latitude: w.latitude,
+            longitude: w.longitude,
+            reliabilityScore: w.reliability_score,
+            ratingAvg: w.rating_avg,
+            ratingCount: w.rating_count,
+            completedMissions: done.get(a.worker_id) ?? [],
+            answersScore: a.answers_score,
+          },
+          settings,
+        ),
+      };
+    });
   }
 
   private async ask(

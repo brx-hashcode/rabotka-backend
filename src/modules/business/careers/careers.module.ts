@@ -11,6 +11,10 @@ import {
   ExternalApplicationsController,
 } from './careers.controller';
 import { CareersService } from './careers.service';
+import { CandidateStatusService } from './candidate-status.service';
+import { CareersAlertsController } from './careers-alerts.controller';
+import { CareersAlertsScheduler } from './careers-alerts.scheduler';
+import { CareersAlertsService } from './careers-alerts.service';
 import { CareersPageController } from './careers-page.controller';
 import { CareersPageService } from './careers-page.service';
 import { FileModule } from '../../file/file.module';
@@ -35,11 +39,18 @@ import { AdminExternalApplicationsController } from './admin-external-applicatio
   ],
   controllers: [
     CareersController,
+    CareersAlertsController,
     ExternalApplicationsController,
     CareersPageController,
     AdminExternalApplicationsController,
   ],
-  providers: [CareersService, CareersPageService],
+  providers: [
+    CareersService,
+    CareersPageService,
+    CandidateStatusService,
+    CareersAlertsService,
+    CareersAlertsScheduler,
+  ],
   // For rabotka-admin's view of a business (AdminBusinessService).
   // CareersService for the CV analysis queue (applicant-score).
   exports: [CareersPageService, CareersService],

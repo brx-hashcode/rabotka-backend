@@ -33,6 +33,7 @@ import { BusinessProfileGuard } from '../../auth/guards/business-profile.guard';
 import { KycVerifiedGuard } from '../../auth/guards/kyc-verified.guard';
 import { ProfileAuthGuard } from '../../auth/guards/profile-auth.guard';
 import { CareersService } from './careers.service';
+import { CandidateStatusService } from './candidate-status.service';
 import { callerOf, MailboxService } from '../mailbox/mailbox.service';
 import {
   AnalyseExternalDto,
@@ -50,7 +51,10 @@ const MAX_IMPORTED_FILES = 20;
 @ApiTags('Public')
 @Controller('public/careers')
 export class CareersController {
-  constructor(private readonly careers: CareersService) {}
+  constructor(
+    private readonly careers: CareersService,
+    private readonly status_: CandidateStatusService,
+  ) {}
 
   @Public()
   @Get()
@@ -90,6 +94,30 @@ export class CareersController {
   })
   withdrawFromPool(@Param('token') token: string) {
     return this.careers.withdrawFromPool(token);
+  }
+
+  // Before `:slug`: « status » is a reserved slug.
+  @Public()
+  @Get('status/:token')
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  @ApiOperation({
+    summary: 'An outside candidate’s status page, from the link in each e-mail',
+  })
+  status(@Param('token') token: string) {
+    return this.status_.view(token);
+  }
+
+  @Public()
+  @Post('status/:token/withdraw')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @ApiOperation({
+    summary: '« Retirer ma candidature », while nobody has decided',
+    description:
+      'The team keeps it as « Retirée » and is told; upcoming interviews are cancelled.',
+  })
+  withdraw(@Param('token') token: string) {
+    return this.status_.withdraw(token);
   }
 
   // Before `:slug` too; « partners » is a reserved slug.

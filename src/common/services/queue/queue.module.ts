@@ -51,6 +51,8 @@ export const INTERVIEW_QUEUE = 'interview-queue';
 export const INTERVIEW_REPORT_QUEUE = 'interview-report-queue';
 /** An offer posted on a team member's LinkedIn (linkedin.service.ts). */
 export const LINKEDIN_POST_QUEUE = 'linkedin-post-queue';
+/** « Recevoir les nouvelles offres »: the daily digest of a careers page's new offers. */
+export const CAREERS_ALERT_QUEUE = 'careers-alert-queue';
 
 @Module({})
 export class QueueModule {

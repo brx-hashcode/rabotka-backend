@@ -561,6 +561,8 @@ describe('ApplicationService', () => {
             kind: 'YES_NO',
             value: 'no',
             passed: false,
+            points: null,
+            max_points: null,
           },
         ],
       });
