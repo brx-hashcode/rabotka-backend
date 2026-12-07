@@ -193,6 +193,8 @@ describe('ApplicationService', () => {
         {
           provide: SystemConfigService,
           useValue: {
+            // Unverified workers may apply (the default).
+            unverifiedCanWork: jest.fn().mockResolvedValue(true),
             getFees: jest.fn().mockResolvedValue({
               contactUnlockFee: 500,
               cancellationThresholdHours: 4,
@@ -620,9 +622,12 @@ describe('ApplicationService', () => {
       );
     });
 
-    it('refuses a worker whose KYC is not verified', async () => {
-      // Mirrors KycVerifiedGuard: enforced here too because the WhatsApp bot
+    it('refuses an unverified worker once unverified profiles may not work', async () => {
+      // Mirrors WorkAllowedGuard: enforced here too because the WhatsApp bot
       // reaches this service without passing through any HTTP guard.
+      (
+        testingModule.get(SystemConfigService).unverifiedCanWork as jest.Mock
+      ).mockResolvedValueOnce(false);
       (prisma.profile.findUnique as jest.Mock).mockResolvedValue({
         ...mockWorker,
         verification_status: 'PENDING',

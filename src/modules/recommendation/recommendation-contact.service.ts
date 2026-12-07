@@ -35,7 +35,7 @@ import { WhatsAppFeedbackService } from '../whatsapp/feedback/whatsapp-feedback.
 import { generatePaymentReference } from '../../common/utils/payment-reference';
 import { InteractionEventService } from '../recommendation-engine/interaction-event.service';
 import { assertAccountActive } from '../../common/exceptions/account-not-active.exception';
-import { CONTACTABLE_WORKER } from './contactable-worker';
+import { contactableWorker } from './contactable-worker';
 import { samePerson } from '../person/person';
 import {
   type CountryRequest,
@@ -274,7 +274,7 @@ export class RecommendationContactService {
     const worker = await this.prisma.profile.findFirst({
       where: {
         id: workerId,
-        ...CONTACTABLE_WORKER,
+        ...(await contactableWorker(this.systemConfig)),
         // Never their own worker account (one number, both accounts).
         NOT: samePerson(employerId),
       },

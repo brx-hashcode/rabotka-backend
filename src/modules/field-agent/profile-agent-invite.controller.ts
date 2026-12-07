@@ -11,7 +11,7 @@ import {
 import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { ActiveProfileGuard } from '../auth/guards/active-profile.guard';
 import type { ProfileAuthenticatedRequest } from '../auth/guards/jwt-auth.guard';
-import { KycVerifiedGuard } from '../auth/guards/kyc-verified.guard';
+import { WorkAllowedGuard } from '../auth/guards/work-allowed.guard';
 import { ProfileAuthGuard } from '../auth/guards/profile-auth.guard';
 import { AgentInviteService } from './agent-invite.service';
 
@@ -34,7 +34,7 @@ export class ProfileAgentInviteController {
 
   @Post(':token/accept')
   @HttpCode(HttpStatus.OK)
-  @UseGuards(ActiveProfileGuard, KycVerifiedGuard)
+  @UseGuards(ActiveProfileGuard, WorkAllowedGuard)
   @ApiOperation({
     summary: 'Apply to the job through this invitation',
     description:

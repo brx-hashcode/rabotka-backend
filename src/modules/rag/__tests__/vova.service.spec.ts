@@ -541,10 +541,24 @@ describe('la limite des comptes bloqués', () => {
     'vova.rollout_percent': '100',
   };
 
+  // Le mur est celui du bot : tout compte qui n'est pas ACTIVE. Un profil
+  // non vérifié mais actif (les non vérifiés peuvent travailler) a son menu.
   const walled = [
     ['suspendu', { status: AccountStatus.SUSPENDED }],
-    ['KYC en cours', { verification_status: VerificationStatus.PENDING }],
-    ['KYC refusé', { verification_status: VerificationStatus.REJECTED }],
+    [
+      'en attente, KYC en cours',
+      {
+        status: AccountStatus.PENDING_ACTIVATION,
+        verification_status: VerificationStatus.PENDING,
+      },
+    ],
+    [
+      'en attente, KYC refusé',
+      {
+        status: AccountStatus.PENDING_ACTIVATION,
+        verification_status: VerificationStatus.REJECTED,
+      },
+    ],
   ] as const;
 
   it.each(walled)('décompte un profil %s', async (_label, over) => {
@@ -554,6 +568,18 @@ describe('la limite des comptes bloqués', () => {
     await service.handle({ ...PROFILE, ...over }, 'pourquoi ?');
 
     expect(anonymous.consumeWalled).toHaveBeenCalledWith('p-1', 10);
+  });
+
+  it('ne décompte pas un profil actif dont le KYC est en cours', async () => {
+    const anonymous = makeAnonymous();
+    const service = build(makeAgent(), LIVE, makeOffers(), anonymous);
+
+    await service.handle(
+      { ...PROFILE, verification_status: VerificationStatus.PENDING },
+      'une question',
+    );
+
+    expect(anonymous.consumeWalled).not.toHaveBeenCalled();
   });
 
   it('ne décompte pas un profil actif et vérifié', async () => {

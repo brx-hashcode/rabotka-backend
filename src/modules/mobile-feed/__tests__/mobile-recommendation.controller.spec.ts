@@ -53,7 +53,11 @@ describe('MobileRecommendationController — worker-feed tiers', () => {
     paymentRequest: { findMany: jest.Mock };
   };
   let matching: { findMatchingWorkersForEmployerProfile: jest.Mock };
-  let systemConfig: { getFees: jest.Mock; isSimilarityEnabled: jest.Mock };
+  let systemConfig: {
+    getFees: jest.Mock;
+    isSimilarityEnabled: jest.Mock;
+    unverifiedCanWork: jest.Mock;
+  };
   let interactionEvents: { record: jest.Mock; recordImpressions: jest.Mock };
   let rollout: { versionFor: jest.Mock };
   let engine: { recommendWorkersForEmployer: jest.Mock };
@@ -119,6 +123,9 @@ describe('MobileRecommendationController — worker-feed tiers', () => {
     };
     systemConfig = {
       getFees: jest.fn().mockResolvedValue({ reliabilityScoreMin: 50 }),
+      // Off here, so the tier tests below see one query per tier; the
+      // « unverified profiles may work » block turns it on.
+      unverifiedCanWork: jest.fn().mockResolvedValue(false),
       // On by default so the tier-1 tests below actually reach a ranker. The
       // controller now short-circuits to `engine: 'disabled'` when this is
       // false, which is the prod case the `engine reporting` block covers.
@@ -440,18 +447,20 @@ describe('MobileRecommendationController — worker-feed tiers', () => {
 
     it('searches the CG business’s own country by default', async () => {
       inCongo();
+      // Nobody to list: the count still carries the search's `where`.
       prisma.profile.count = jest.fn().mockResolvedValue(0);
 
       const result = await controller.workerSearch(reqFor('e1') as never);
 
       expect(
-        prisma.profile.findMany.mock.calls.at(-1)[0].where.AND,
+        prisma.profile.count.mock.calls.at(-1)[0].where.AND,
       ).toContainEqual(CONGO_OR_UNKNOWN);
       expect(result.countries).toEqual(['CG']);
     });
 
     it('searches other countries only when asked to', async () => {
       inCongo();
+      // Nobody to list: the count still carries the search's `where`.
       prisma.profile.count = jest.fn().mockResolvedValue(0);
       const search = (countries?: string, allCountries?: string) =>
         controller.workerSearch(
@@ -469,7 +478,7 @@ describe('MobileRecommendationController — worker-feed tiers', () => {
 
       const cd = await search('cd');
       expect(
-        prisma.profile.findMany.mock.calls.at(-1)[0].where.AND,
+        prisma.profile.count.mock.calls.at(-1)[0].where.AND,
       ).toContainEqual({
         OR: [{ country_code: { in: ['CD'] } }, { country_code: null }],
       });
@@ -477,7 +486,7 @@ describe('MobileRecommendationController — worker-feed tiers', () => {
 
       const all = await search(undefined, 'true');
       expect(
-        prisma.profile.findMany.mock.calls.at(-1)[0].where.AND,
+        prisma.profile.count.mock.calls.at(-1)[0].where.AND,
       ).toBeUndefined();
       expect(all.countries).toBeNull();
     });
@@ -552,8 +561,9 @@ describe('MobileRecommendationController — worker-feed tiers', () => {
       prisma.profile.count = jest.fn().mockResolvedValue(0);
       await controller.workerSearch(reqFor('e1') as never, '   ');
       expect(prisma.$queryRaw).not.toHaveBeenCalled();
-      expect(searchWhere().id).toBeUndefined();
-      expect(searchWhere().NOT).toBeUndefined();
+      const where = prisma.profile.count.mock.calls.at(-1)[0].where;
+      expect(where.id).toBeUndefined();
+      expect(where.NOT).toBeUndefined();
     });
 
     it("never lists the employer's own worker account", async () => {
@@ -573,6 +583,72 @@ describe('MobileRecommendationController — worker-feed tiers', () => {
       expect(prisma.profile.count.mock.calls[0][0].where.NOT).toEqual({
         id: { in: ['own-worker'] },
       });
+    });
+  });
+
+  // Phase 3: unverified profiles may work (`profiles.unverified_can_work`).
+  describe('unverified profiles may work', () => {
+    beforeEach(() => systemConfig.unverifiedCanWork.mockResolvedValue(true));
+
+    it('suggests unverified workers too, the verified ones first', async () => {
+      mockType(ProfileType.EMPLOYER);
+      mockProfileQueries({
+        eligible: (where: { verification_status?: unknown }) =>
+          where.verification_status === 'VERIFIED'
+            ? [{ id: 'w-ok' }]
+            : [{ id: 'w-new' }],
+        // Hydrated in another order: the badge still ranks first.
+        hydrated: [
+          workerRow('w-new', { verification_status: 'PENDING' }),
+          workerRow('w-ok', { verification_status: 'VERIFIED' }),
+        ],
+      });
+
+      const result = await controller.workerFeed(reqFor('e1') as never);
+
+      expect(eligibilityWheres().map((w) => w.verification_status)).toEqual([
+        'VERIFIED',
+        { not: 'VERIFIED' },
+      ]);
+      expect(result.map((w) => [w.id, w.isVerified])).toEqual([
+        ['w-ok', true],
+        ['w-new', false],
+      ]);
+    });
+
+    it('searches unverified workers too, the verified ones first', async () => {
+      mockType(ProfileType.EMPLOYER);
+      prisma.profile.count = jest.fn().mockResolvedValue(1);
+      prisma.$queryRaw = raw([], [{ id: 'w1', direct: true }]);
+
+      await controller.workerSearch(reqFor('e1') as never, 'Mabialla');
+
+      const wheres = prisma.profile.findMany.mock.calls.map(
+        (c: any[]) => c[0].where,
+      );
+      expect(wheres.map((w) => w.verification_status)).toEqual([
+        'VERIFIED',
+        { not: 'VERIFIED' },
+      ]);
+      expect(wheres[0].id).toEqual({ in: ['w1'] });
+      // The search query no longer asks for the badge.
+      expect(JSON.stringify(prisma.$queryRaw.mock.calls.at(-1))).not.toContain(
+        "verification_status = 'VERIFIED'",
+      );
+    });
+
+    it('keeps unverified workers out once the switch is off', async () => {
+      systemConfig.unverifiedCanWork.mockResolvedValue(false);
+      mockType(ProfileType.EMPLOYER);
+      prisma.profile.count = jest.fn().mockResolvedValue(0);
+
+      await controller.workerSearch(reqFor('e1') as never);
+
+      const wheres = prisma.profile.count.mock.calls.map(
+        (c: any[]) => c[0].where,
+      );
+      expect(wheres).toHaveLength(1);
+      expect(wheres[0].verification_status).toBe('VERIFIED');
     });
   });
 });

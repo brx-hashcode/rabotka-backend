@@ -4,6 +4,7 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { ApplicationStatus, JobOfferStatus } from '@prisma/client';
@@ -15,7 +16,8 @@ import {
   notificationDedupeKey,
   notifyProfile,
 } from '../profile-notification/profile-notification.events';
-import { CONTACTABLE_WORKER } from '../recommendation/contactable-worker';
+import { contactableWorker } from '../recommendation/contactable-worker';
+import { SystemConfigService } from '../system-config/system-config.service';
 import { writtenIn } from './output-language';
 import { BusinessSubscriptionService } from './subscription/business-subscription.service';
 import {
@@ -112,6 +114,8 @@ export class BusinessTalentService {
     private readonly mail: MailService,
     private readonly layout: LayoutService,
     private readonly idempotency: IdempotencyService,
+    // Appended and optional: the specs build this service positionally.
+    @Optional() private readonly systemConfig?: SystemConfigService,
   ) {}
 
   async list(profileId: string) {
@@ -168,6 +172,10 @@ export class BusinessTalentService {
       }
     }
 
+    // Unverified workers may be reached too while the admin switch is on.
+    const anyVerification = this.systemConfig
+      ? await this.systemConfig.unverifiedCanWork()
+      : false;
     const row = (
       workerId: string,
       w: WorkerRow,
@@ -186,10 +194,11 @@ export class BusinessTalentService {
         reliabilityScore: w.reliability_score,
         ratingAvg: w.rating_avg,
         ratingCount: w.rating_count,
-        /** Still on Rabotka, active and verified: may be invited or reached. */
+        /** Still on Rabotka, active (and verified unless the switch lets anyone
+         *  work): may be invited or reached. */
         available:
           w.status === 'ACTIVE' &&
-          w.verification_status === 'VERIFIED' &&
+          (anyVerification || w.verification_status === 'VERIFIED') &&
           w.deleted_at === null,
         saved: !!keep,
         note: keep?.note ?? null,
@@ -228,7 +237,10 @@ export class BusinessTalentService {
   ) {
     // The workers search shows and invitations reach: active and verified.
     const worker = await this.prisma.profile.findFirst({
-      where: { id: workerId, ...CONTACTABLE_WORKER },
+      where: {
+        id: workerId,
+        ...(await contactableWorker(this.systemConfig)),
+      },
       select: { id: true },
     });
     if (!worker) {
@@ -281,7 +293,10 @@ export class BusinessTalentService {
         },
       }),
       this.prisma.profile.findFirst({
-        where: { id: workerId, ...CONTACTABLE_WORKER },
+        where: {
+          id: workerId,
+          ...(await contactableWorker(this.systemConfig)),
+        },
         select: { id: true, first_name: true, email: true },
       }),
       this.prisma.business.findUnique({

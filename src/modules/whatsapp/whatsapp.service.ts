@@ -47,6 +47,8 @@ import {
   type SendLogContext,
 } from './logging/whatsapp-message-log.service';
 import { profileIdForPhone, samePerson } from '../person/person';
+import { SystemConfigService } from '../system-config/system-config.service';
+import { canWork } from '../auth/work-access/work-access';
 
 const VERIFICATION_TOKEN_KEY_PREFIX = `${REDIS_KEY_PREFIX}wa:verify:`;
 
@@ -145,6 +147,7 @@ export class WhatsAppService {
     // Appended and optional: the specs build this service positionally.
     // Resolves PaymentRequestService lazily — its module imports this one.
     @Optional() private readonly moduleRef?: ModuleRef,
+    @Optional() private readonly systemConfig?: SystemConfigService,
   ) {}
 
   isConfigured(): boolean {
@@ -1002,6 +1005,7 @@ export class WhatsAppService {
         activated_at: true,
         status: true,
         verification_status: true,
+        is_business: true,
       },
     });
 
@@ -1016,11 +1020,13 @@ export class WhatsAppService {
     // walked past the review.
     //
     // It may only finish an activation that is otherwise earned: an account
-    // that is merely pending, and whose KYC has already passed — the same rule
-    // `verifyProfileKyc` and the bot's Menu command apply.
+    // that is merely pending, and who may work: KYC passed, or unverified
+    // profiles allowed (admin switch) — the same rule `verifyProfileKyc` and
+    // the bot's Menu command apply.
     const activates =
       profile.status === AccountStatus.PENDING_ACTIVATION &&
-      profile.verification_status === VerificationStatus.VERIFIED;
+      (profile.verification_status === VerificationStatus.VERIFIED ||
+        (!!this.systemConfig && (await canWork(this.systemConfig, profile))));
 
     await this.prisma.profile.update({
       where: { id: profileId },
@@ -1033,6 +1039,9 @@ export class WhatsAppService {
               // a user who re-verifies later has not opened a second account.
               // This path issues no session, so `last_login_at` would be a lie.
               activated_at: profile.activated_at ?? new Date(),
+              // Back in the suggestions on the next index scan (the sweep
+              // drops a point that is not ACTIVE).
+              vector_indexed_at: null,
             }
           : {}),
       },

@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { EventEmitter2, OnEvent } from '@nestjs/event-emitter';
 import { AccountStatus, ProfileType, VerificationStatus } from '@prisma/client';
 import {
@@ -6,6 +6,8 @@ import {
   type ApplicationAcceptedPayload,
 } from '../../common/events/application-accepted.event';
 import { PrismaService } from '../../common/services/prisma/prisma.service';
+import { SystemConfigService } from '../system-config/system-config.service';
+import { workerVerificationWhere } from '../auth/work-access/work-access';
 import { siblingProfileIds } from '../person/person';
 import { COLLECTIONS } from '../qdrant/qdrant.config';
 import { QdrantService } from '../qdrant/qdrant.service';
@@ -72,6 +74,7 @@ export class SimilarHireNudgeService {
     private readonly prisma: PrismaService,
     private readonly qdrant: QdrantService,
     private readonly events: EventEmitter2,
+    @Optional() private readonly systemConfig?: SystemConfigService,
   ) {}
 
   @OnEvent(APPLICATION_ACCEPTED_EVENT, { async: true })
@@ -108,7 +111,10 @@ export class SimilarHireNudgeService {
       ...(own.length > 0 ? { NOT: { id: { in: own } } } : {}),
       profile_type: ProfileType.WORKER,
       status: AccountStatus.ACTIVE,
-      verification_status: VerificationStatus.VERIFIED,
+      // Unverified workers too while they may work (admin switch).
+      ...(this.systemConfig
+        ? await workerVerificationWhere(this.systemConfig)
+        : { verification_status: VerificationStatus.VERIFIED }),
       deleted_at: null,
       marketing_opt_out_at: null,
       categories: { some: { category_id: offer.category_id } },

@@ -1740,6 +1740,46 @@ describe('ProfileService', () => {
       );
     });
 
+    // Phase 3: while unverified profiles may work, nothing waits on the review.
+    it('opens the account at once while unverified profiles may work', async () => {
+      (service as any).systemConfig = {
+        // Nothing stored: settings fall back to the environment.
+        get: jest.fn().mockResolvedValue(''),
+        unverifiedCanWork: jest.fn().mockResolvedValue(true),
+      };
+      const txPrisma = makePrisma();
+      txPrisma.profile.create.mockResolvedValue({ id: 'new-p-1' });
+      prisma.$transaction.mockImplementation((fn: any) => fn(txPrisma));
+
+      await service.createProfile(dto);
+
+      expect(txPrisma.profile.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            status: 'ACTIVE',
+            activated_at: expect.any(Date),
+          }),
+        }),
+      );
+    });
+
+    it('keeps the account waiting on KYC once the switch is off', async () => {
+      (service as any).systemConfig = {
+        // Nothing stored: settings fall back to the environment.
+        get: jest.fn().mockResolvedValue(''),
+        unverifiedCanWork: jest.fn().mockResolvedValue(false),
+      };
+      const txPrisma = makePrisma();
+      txPrisma.profile.create.mockResolvedValue({ id: 'new-p-1' });
+      prisma.$transaction.mockImplementation((fn: any) => fn(txPrisma));
+
+      await service.createProfile(dto);
+
+      const data = txPrisma.profile.create.mock.calls[0][0].data;
+      expect(data.status).toBe('PENDING_ACTIVATION');
+      expect(data.activated_at).toBeUndefined();
+    });
+
     it('does not re-upload files (urls already uploaded)', async () => {
       const txPrisma = makePrisma();
       txPrisma.profile.create.mockResolvedValue({ id: 'new-p-1' });

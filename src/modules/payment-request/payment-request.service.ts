@@ -73,7 +73,7 @@ import { POLL_PAYMENT_STATUS_QUEUE } from '../../common/services/queue/queue.mod
 import type { PollPaymentStatusJobData } from './poll-payment-status.processor';
 import { ListPaymentRequestsDto } from './dto/list-payment-requests.dto';
 import { SubmitPaymentDto } from './dto/submit-payment.dto';
-import { CONTACTABLE_WORKER } from '../recommendation/contactable-worker';
+import { contactableWorker } from '../recommendation/contactable-worker';
 import { paymentFailureMessage } from '../../common/services/payment/payment-failure';
 import { ExchangeRateService } from '../../common/services/fx/exchange-rate.service';
 import { isCfa, toLocalAmount } from '../../common/services/fx/local-price';
@@ -1654,7 +1654,10 @@ export class PaymentRequestService {
       // refused or archived since (pentest A2-F18, #874).
       const [worker, employerOk] = await Promise.all([
         this.prisma.profile.findFirst({
-          where: { id: context.recommendationWorkerId, ...CONTACTABLE_WORKER },
+          where: {
+            id: context.recommendationWorkerId,
+            ...(await contactableWorker(this.systemConfig)),
+          },
           select: {
             first_name: true,
             last_name: true,

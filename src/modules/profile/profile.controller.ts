@@ -61,6 +61,7 @@ import {
   businessWelcomeEmail,
   sendWelcomeEmail,
   WELCOME_EMAIL_PREVIEW,
+  WELCOME_EMAIL_PREVIEW_ACTIVE,
   WELCOME_EMAIL_PREVIEW_NO_DOCUMENTS,
 } from '../mail/templates';
 import { businessOrganisationUrl } from '../mail/audience';
@@ -254,6 +255,7 @@ export class ProfileController {
             appUrl: this.frontendUrl(),
             creditedBalance: result.creditedBalance,
             documentsSent,
+            active: result.active,
             money:
               result.creditedBalance > 0
                 ? await this.paymentRequests
@@ -264,9 +266,11 @@ export class ProfileController {
                 : undefined,
           }),
           {
-            previewText: documentsSent
-              ? WELCOME_EMAIL_PREVIEW
-              : WELCOME_EMAIL_PREVIEW_NO_DOCUMENTS,
+            previewText: result.active
+              ? WELCOME_EMAIL_PREVIEW_ACTIVE
+              : documentsSent
+                ? WELCOME_EMAIL_PREVIEW
+                : WELCOME_EMAIL_PREVIEW_NO_DOCUMENTS,
           },
         ),
       });
@@ -406,6 +410,11 @@ export class ProfileController {
         verificationStatus: {
           type: 'string',
           enum: ['NOT_SUBMITTED', 'PENDING', 'VERIFIED', 'REJECTED'],
+        },
+        canWork: {
+          type: 'boolean',
+          description:
+            'May apply, publish and reach contacts: verified, or unverified while the admin allows it. Gate on this, not on verificationStatus.',
         },
         reliabilityScore: { type: 'number', nullable: true },
         whatsappConnected: { type: 'boolean' },

@@ -33,6 +33,7 @@ import {
 } from '../../common/services/storage/kyc-key';
 import { DownloadResult } from '../../common/services/storage/types/storage.types';
 import { SystemConfigService } from '../system-config/system-config.service';
+import { canWork } from '../auth/work-access/work-access';
 import { WhatsAppDocumentService } from '../whatsapp/documents/whatsapp-document.service';
 import {
   NotificationDispatcher,
@@ -183,6 +184,14 @@ export type ProfileMeResponse = {
   profileType: string;
   status: string;
   verificationStatus: string;
+  /**
+   * Whether this profile may apply, publish and reach contacts before (or
+   * without) a checked identity: VERIFIED, or unverified while the admin
+   * switch `profiles.unverified_can_work` is on (`canWork`). The apps gate
+   * on this, not on `verificationStatus`, so the rule lives here only.
+   * Account standing (`status`) is separate and still applies.
+   */
+  canWork: boolean;
   /**
    * The admin's own words on a refusal and a suspension.
    *
@@ -810,6 +819,9 @@ export class ProfileService {
       profileType: profile.profile_type,
       status: profile.status,
       verificationStatus: profile.verification_status,
+      canWork: this.systemConfig
+        ? await canWork(this.systemConfig, profile)
+        : profile.verification_status === VerificationStatus.VERIFIED,
       rejectionReason: profile.rejection_reason,
       suspensionReason: profile.suspension_reason,
       reliabilityScore: profile.reliability_score,
@@ -922,6 +934,11 @@ export class ProfileService {
     }
 
     const verified = source.verification_status === VerificationStatus.VERIFIED;
+    // Usable at once when the identity is verified, or while unverified
+    // profiles may work (admin switch).
+    const usable =
+      verified ||
+      (await this.activatesAtSignup(false, source.verification_status));
     let created: { id: string };
     try {
       created = await this.prisma.$transaction(async (tx) => {
@@ -957,8 +974,7 @@ export class ProfileService {
             description: dto.description?.trim() || '',
             profile_type: dto.profileType,
             category_id: null,
-            // Usable at once when the identity is already verified.
-            status: verified
+            status: usable
               ? AccountStatus.ACTIVE
               : AccountStatus.PENDING_ACTIVATION,
             verification_status: source.verification_status,
@@ -1006,7 +1022,7 @@ export class ProfileService {
           this.logger.warn(`Portfolio slug not minted for ${created.id}`, err),
         );
     }
-    if (verified) {
+    if (usable) {
       // Once per person: none when the first account already had it.
       void this.walletService
         .grantWelcomeCredit(created.id, dto.profileType)
@@ -1353,7 +1369,7 @@ export class ProfileService {
   ): Promise<{ avatarUrl: string }> {
     if (memberId) {
       throw new ForbiddenException(
-        "Seul le titulaire du compte peut modifier ses comptes.",
+        'Seul le titulaire du compte peut modifier ses comptes.',
       );
     }
     const sibling = await this.prisma.profile.findFirst({
@@ -2670,6 +2686,7 @@ export class ProfileService {
     profileId: string;
     profileType: ProfileType;
     creditedBalance: number;
+    active: boolean;
   }> {
     try {
       const profile = await this.createProfileWithDocuments(
@@ -2817,6 +2834,8 @@ export class ProfileService {
         profileId: profile.id,
         profileType: createProfileDto.profileType,
         creditedBalance,
+        // Open at once (unverified profiles may work), or waiting on review.
+        active: profile.status === AccountStatus.ACTIVE,
       };
     } catch (error: any) {
       this.handleCreateProfileError(error);
@@ -4114,6 +4133,21 @@ export class ProfileService {
     }
   }
 
+  /**
+   * Whether a new account opens ACTIVE rather than waiting on its KYC review:
+   * never a business, otherwise whatever the admin switch says (`canWork`).
+   */
+  private async activatesAtSignup(
+    isBusiness: boolean,
+    verificationStatus: VerificationStatus,
+  ): Promise<boolean> {
+    if (!this.systemConfig) return false;
+    return canWork(this.systemConfig, {
+      verification_status: verificationStatus,
+      is_business: isBusiness,
+    });
+  }
+
   private async createProfileRecord(
     tx: PrismaTransactionClient,
     createProfileDto: CreateProfileDto,
@@ -4121,7 +4155,15 @@ export class ProfileService {
       isBusiness = false,
       verificationStatus = VerificationStatus.PENDING,
     }: { isBusiness?: boolean; verificationStatus?: VerificationStatus } = {},
-  ): Promise<{ id: string }> {
+  ): Promise<{ id: string; status: AccountStatus }> {
+    // Usable from the first minute while unverified profiles may work (admin
+    // switch `profiles.unverified_can_work`): the documents are reviewed
+    // afterwards and only add the « vérifié » badge. A business still waits
+    // for its organisation to be approved.
+    const activeNow = await this.activatesAtSignup(
+      isBusiness,
+      verificationStatus,
+    );
     // The person behind the number first (people): this sign-up's own, the
     // number refused if a person already holds it.
     const id = randomUUID();
@@ -4165,7 +4207,10 @@ export class ProfileService {
         description: createProfileDto.description || '',
         profile_type: createProfileDto.profileType,
         category_id: null,
-        status: 'PENDING_ACTIVATION',
+        status: activeNow
+          ? AccountStatus.ACTIVE
+          : AccountStatus.PENDING_ACTIVATION,
+        ...(activeNow ? { activated_at: new Date() } : {}),
         verification_status: verificationStatus,
         reliability_score: 100,
         read_and_approved_policies: true,
@@ -4175,9 +4220,9 @@ export class ProfileService {
         // left new profiles unreachable by anything that targets connected
         // numbers (ad dispatch, reminders) until they happened to reply.
         //
-        // This does NOT activate the account — `status` stays
-        // PENDING_ACTIVATION until KYC passes. The bot's pre-activation gate
-        // keys on `status`, not on this flag, so the KYC wall still holds.
+        // This does NOT activate the account — `status` (above) does: at once
+        // while unverified profiles may work, else once KYC passes. The bot's
+        // pre-activation gate keys on `status`, not on this flag.
         //
         // A business proved its email, not its phone: the number is required
         // but unverified, so nothing that targets connected numbers may treat
@@ -4187,6 +4232,7 @@ export class ProfileService {
       },
       select: {
         id: true,
+        status: true,
       },
     });
   }

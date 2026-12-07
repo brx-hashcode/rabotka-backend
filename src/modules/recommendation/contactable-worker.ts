@@ -1,13 +1,13 @@
+import { AccountStatus, type Prisma, ProfileType } from '@prisma/client';
 import {
-  AccountStatus,
-  type Prisma,
-  ProfileType,
-  VerificationStatus,
-} from '@prisma/client';
+  workerVerificationWhere,
+  type WorkSwitch,
+} from '../auth/work-access/work-access';
 
 /**
  * Who an employer may pay to reach through a recommendation: an active,
- * verified, non-archived WORKER.
+ * non-archived WORKER — verified or not while unverified profiles work
+ * (`contactableWorker` adds the verification clause when they may not).
  *
  * One predicate for both ends of the purchase — the wallet path and the
  * mobile-money link check it before charging, and the mobile-money settlement
@@ -19,9 +19,22 @@ import {
 export const CONTACTABLE_WORKER: Prisma.ProfileWhereInput = {
   profile_type: ProfileType.WORKER,
   status: AccountStatus.ACTIVE,
-  verification_status: VerificationStatus.VERIFIED,
   deleted_at: null,
 };
+
+/**
+ * `CONTACTABLE_WORKER` under the admin's switch: verified only once
+ * `profiles.unverified_can_work` is off. Without settings (specs), the
+ * switch's default — unverified workers may be reached.
+ */
+export async function contactableWorker(
+  settings?: WorkSwitch,
+): Promise<Prisma.ProfileWhereInput> {
+  return {
+    ...CONTACTABLE_WORKER,
+    ...(settings ? await workerVerificationWhere(settings) : {}),
+  };
+}
 
 /**
  * A worker whose contact an employer that holds it may still read: not

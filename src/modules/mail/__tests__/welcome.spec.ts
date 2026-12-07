@@ -70,6 +70,25 @@ describe('sendWelcomeEmail', () => {
     });
   });
 
+  // Phase 3: while unverified profiles may work, the account opens at once
+  // and the review only adds the badge.
+  describe('an account open at once', () => {
+    it.each([true, false])(
+      'says it is active and promises no activation (documents sent: %s)',
+      (documentsSent) => {
+        const html = sendWelcomeEmail('Jean', {
+          ...OPTS,
+          documentsSent,
+          active: true,
+        });
+
+        expect(html).toContain('Votre compte est déjà actif');
+        expect(html).toContain('« vérifié »');
+        expect(html).not.toContain('sera activé');
+      },
+    );
+  });
+
   it('escapes the name', () => {
     const html = sendWelcomeEmail('<script>alert(1)</script>', OPTS);
 

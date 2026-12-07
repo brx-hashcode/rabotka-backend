@@ -667,6 +667,17 @@ export const DEFAULT_SYSTEM_CONFIGS: ConfigDefault[] = [
     isSecret: false,
   },
   {
+    // On: a profile works (applies, publishes, is suggested and reached)
+    // before its identity is checked — the « vérifié » badge is the trust
+    // signal. Off: the old rule, identity verified first. Businesses keep
+    // their organisation review either way.
+    key: 'profiles.unverified_can_work',
+    value: 'true',
+    category: ConfigCategory.MATCHING,
+    label: 'Les profils non vérifiés peuvent travailler',
+    isSecret: false,
+  },
+  {
     key: 'matching.notify_require_verified',
     value: 'false',
     category: ConfigCategory.MATCHING,

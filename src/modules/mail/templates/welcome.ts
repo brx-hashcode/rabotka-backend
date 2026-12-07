@@ -16,6 +16,12 @@ export type WelcomeEmailOptions = {
    */
   documentsSent?: boolean;
   /**
+   * Whether the account opened at once (unverified profiles may work). The
+   * review then only adds the « vérifié » badge, and the email says so
+   * instead of promising an activation. Absent means waiting, as before.
+   */
+  active?: boolean;
+  /**
    * Says an XAF amount in the person's currency
    * (`PaymentRequestService.moneyFormatterForProfile`). FCFA when absent.
    */
@@ -25,6 +31,10 @@ export type WelcomeEmailOptions = {
 /** The preview line for a sign-up without documents. */
 export const WELCOME_EMAIL_PREVIEW_NO_DOCUMENTS =
   "Votre compte est créé. Envoyez votre pièce d'identité pour commencer.";
+
+/** The preview line for an account open at once. */
+export const WELCOME_EMAIL_PREVIEW_ACTIVE =
+  'Votre compte est actif : vous pouvez commencer dès maintenant.';
 
 /** Shown by the client on the same event, so both channels read alike. */
 export const WELCOME_EMAIL_PREVIEW =
@@ -48,6 +58,7 @@ export function sendWelcomeEmail(
   {
     creditedBalance,
     documentsSent = true,
+    active = false,
     money = (xaf) => `${xaf.toLocaleString('fr-FR')} FCFA`,
   }: WelcomeEmailOptions,
 ): string {
@@ -69,13 +80,30 @@ export function sendWelcomeEmail(
     <p>Votre profil a été créé avec succès 🎉</p>
 
 ${
-  documentsSent
-    ? `
+  active
+    ? documentsSent
+      ? `
+    <p>
+      Votre compte est déjà actif : vous pouvez postuler aux offres ou publier
+      une mission dès maintenant. Un agent Rabotka vérifie les documents que
+      vous avez transmis ; une fois validés, votre profil portera le badge
+      « vérifié ».
+    </p>`
+      : `
+    <p>
+      Votre compte est déjà actif : vous pouvez postuler aux offres ou publier
+      une mission dès maintenant. Envoyez votre pièce d'identité et un selfie
+      depuis l'application, rubrique
+      <strong>Profil › Vérification d'identité</strong>, pour obtenir le badge
+      « vérifié ».
+    </p>`
+    : documentsSent
+      ? `
     <p>
       Une fois vos informations vérifiées, votre compte sera activé.
       Un agent Rabotka examine actuellement les documents que vous avez transmis.
     </p>`
-    : `
+      : `
     <p>
       Pour postuler ou publier une mission, il reste une étape : envoyer votre
       pièce d'identité et un selfie depuis l'application, rubrique
@@ -85,7 +113,12 @@ ${
 }
 ${creditBlock}
 
-    <p>Vous recevrez un message sur WhatsApp dès que votre compte sera activé.</p>
+${
+  active
+    ? ''
+    : `
+    <p>Vous recevrez un message sur WhatsApp dès que votre compte sera activé.</p>`
+}
 
     <p>
       Pour toute question, notre équipe reste à votre disposition.

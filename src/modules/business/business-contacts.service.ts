@@ -2,14 +2,16 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { ContactRecordOrigin } from '@prisma/client';
 import { PrismaService } from '../../common/services/prisma/prisma.service';
 import {
-  CONTACTABLE_WORKER,
+  contactableWorker,
   KEPT_CONTACT,
 } from '../recommendation/contactable-worker';
+import { SystemConfigService } from '../system-config/system-config.service';
 import {
   openApplicants,
   openApplications,
@@ -35,6 +37,8 @@ export class BusinessContactsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly subscriptions: BusinessSubscriptionService,
+    // Appended and optional: the specs build this service positionally.
+    @Optional() private readonly systemConfig?: SystemConfigService,
   ) {}
 
   async list(profileId: string, workerId?: string) {
@@ -134,7 +138,10 @@ export class BusinessContactsService {
     await this.subscriptions.assertFeature(profileId, 'preselection');
 
     const worker = await this.prisma.profile.findFirst({
-      where: { id: workerId, ...CONTACTABLE_WORKER },
+      where: {
+        id: workerId,
+        ...(await contactableWorker(this.systemConfig)),
+      },
       select: { id: true, country_code: true },
     });
     if (!worker) {

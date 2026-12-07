@@ -607,6 +607,15 @@ export const DEFAULT_SYSTEM_CONFIGS: ConfigDefault[] = [
     isSecret: false,
   },
   {
+    // Phase 3 (AUDIT_PAYS.md): unverified profiles apply, publish and are
+    // suggested (verified first); « false » restores identity-first.
+    key: 'profiles.unverified_can_work',
+    value: 'true',
+    category: ConfigCategory.MATCHING,
+    label: 'Les profils non vérifiés peuvent travailler',
+    isSecret: false,
+  },
+  {
     key: 'matching.notify_require_verified',
     value: 'false',
     category: ConfigCategory.MATCHING,

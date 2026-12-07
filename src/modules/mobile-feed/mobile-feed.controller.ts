@@ -63,7 +63,7 @@ import { PrismaService } from '../../common/services/prisma/prisma.service';
 import { candidateQuestion } from '../job-offer/offer-questions';
 import { ApplyToJobDto } from './dto/apply-to-job.dto';
 import { ProfileAuthGuard } from '../auth/guards/profile-auth.guard';
-import { KycVerifiedGuard } from '../auth/guards/kyc-verified.guard';
+import { WorkAllowedGuard } from '../auth/guards/work-allowed.guard';
 import { ActiveProfileGuard } from '../auth/guards/active-profile.guard';
 import type { ProfileAuthenticatedRequest } from '../auth/guards/jwt-auth.guard';
 import { JobOfferService } from '../job-offer/job-offer.service';
@@ -594,7 +594,7 @@ export class MobileFeedController {
   }
 
   @Post('jobs/:jobOfferId/apply')
-  @UseGuards(ActiveProfileGuard, KycVerifiedGuard)
+  @UseGuards(ActiveProfileGuard, WorkAllowedGuard)
   @ApiOperation({
     summary: '[Mobile/WORKER] Apply to a job offer',
     description:
