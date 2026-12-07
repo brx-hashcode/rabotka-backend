@@ -117,3 +117,29 @@ describe('emails to a careers-page applicant', () => {
     ).toBe('en');
   });
 });
+
+describe('the status page link', () => {
+  const url = 'https://business.rabotka.work/carrieres/suivi/x.y';
+
+  it('is a button in the receipt, a line under each decision', () => {
+    expect(
+      applicationReceivedEmail('Awa', 'KAMOA', 'Caissière', null, 'fr', url),
+    ).toContain('Suivre ma candidature');
+    expect(
+      applicationRefusedEmail('Awa', 'KAMOA', 'Cashier', null, 'en', url),
+    ).toContain('Follow my application');
+    for (const html of [
+      applicationClosedEmail('Awa', 'KAMOA', 'Caissière', 'fr', url),
+      applicationRetainedEmail('Awa', 'KAMOA', 'Caissière', 'fr', url),
+      applicationRetainCancelledEmail('Awa', 'KAMOA', 'Caissière', 'fr', url),
+    ]) {
+      expect(html).toContain(url);
+    }
+  });
+
+  it('is left out when there is none', () => {
+    expect(applicationRetainedEmail('Awa', 'KAMOA', 'Caissière')).not.toContain(
+      'Suivre ma candidature',
+    );
+  });
+});

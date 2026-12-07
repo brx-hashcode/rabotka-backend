@@ -2,7 +2,17 @@ import type { Prisma } from '@prisma/client';
 
 const MAX_LENGTH = 60;
 /** Paths of the careers API that a slug would shadow. */
-const RESERVED = new Set(['sitemap', 'feed', 'offers', 'partners', 'pool', 'retrait']);
+const RESERVED = new Set([
+  'sitemap',
+  'feed',
+  'offers',
+  'partners',
+  'pool',
+  'retrait',
+  // The candidate's status page: `public/careers/status`, `/carrieres/suivi`.
+  'status',
+  'suivi',
+]);
 
 /** « Café du Port & Fils » becomes `cafe-du-port-fils`. */
 export function slugBase(name: string): string {

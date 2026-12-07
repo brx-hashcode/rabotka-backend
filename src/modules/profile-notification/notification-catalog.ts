@@ -108,6 +108,14 @@ export type NotificationInput =
       workerName: string;
     }
   | {
+      /** An outside candidate withdrew their application (status page). */
+      type: 'APPLICATION_WITHDRAWN';
+      applicationId: string;
+      jobOfferId: string;
+      jobTitle: string;
+      workerName: string;
+    }
+  | {
       type: 'APPLICATION_CANCELLED';
       jobOfferId: string;
       /** Lets the business space open the candidature itself. */
@@ -528,6 +536,14 @@ export function renderNotification(
         link: input.jobOfferId
           ? `/candidatures/${input.applicationId}?offre=${input.jobOfferId}`
           : `/candidatures/${input.applicationId}`,
+      };
+
+    case 'APPLICATION_WITHDRAWN':
+      return {
+        title: 'Candidature retirée',
+        body: `${input.workerName} a retiré sa candidature à votre offre${quoted(input.jobTitle)}.`,
+        // The business space reads `offre` and opens that offer on it.
+        link: `/candidatures/${input.applicationId}?offre=${input.jobOfferId}`,
       };
 
     case 'APPLICATION_CANCELLED':

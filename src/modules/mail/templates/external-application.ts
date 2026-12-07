@@ -15,6 +15,14 @@ export function offerLanguage(offer: {
   );
 }
 
+/** The candidate's status page, under a decision: a plain line. */
+function statusLine(url: string | null, language: MailLanguage): string {
+  if (!url) return '';
+  return language === 'en'
+    ? `<p style="color:#6b7570;font-size:14px;"><a href="${escapeHtml(url)}">Follow my application</a></p>`
+    : `<p style="color:#6b7570;font-size:14px;"><a href="${escapeHtml(url)}">Suivre ma candidature</a></p>`;
+}
+
 /** Emails around an application from a business's public careers page. */
 export function applicationReceivedEmail(
   firstName: string,
@@ -23,6 +31,8 @@ export function applicationReceivedEmail(
   /** They agreed to be kept for other posts: until when, and how to take it back. */
   pool: { until: Date; withdrawUrl: string } | null = null,
   language: MailLanguage = 'fr',
+  /** Their status page: where it stands, and « Retirer ma candidature ». */
+  statusUrl: string | null = null,
 ): string {
   if (language === 'en') {
     const untilEn = pool?.until.toLocaleDateString('en-GB', {
@@ -38,6 +48,7 @@ export function applicationReceivedEmail(
       sent to <strong>${escapeHtml(businessName)}</strong>.
     </p>
     <p>The recruiter will get back to you directly if your profile is hired.</p>
+    ${statusUrl ? emailButton(statusUrl, 'Follow my application') : ''}
     ${
       pool
         ? `<p style="color:#6b7570;font-size:14px;">
@@ -62,6 +73,7 @@ export function applicationReceivedEmail(
       été envoyée à <strong>${escapeHtml(businessName)}</strong>.
     </p>
     <p>Le recruteur revient vers vous directement si votre profil est retenu.</p>
+    ${statusUrl ? emailButton(statusUrl, 'Suivre ma candidature') : ''}
     ${
       pool
         ? `<p style="color:#6b7570;font-size:14px;">
@@ -80,6 +92,7 @@ export function applicationRefusedEmail(
   jobTitle: string,
   message: string | null,
   language: MailLanguage = 'fr',
+  statusUrl: string | null = null,
 ): string {
   if (language === 'en') {
     return `
@@ -90,6 +103,7 @@ export function applicationRefusedEmail(
     </p>
     ${message ? `<p>${escapeHtml(message)}</p>` : ''}
     <p>Thank you for your interest, and all the best.</p>
+    ${statusLine(statusUrl, 'en')}
   `;
   }
   return `
@@ -100,6 +114,7 @@ export function applicationRefusedEmail(
     </p>
     ${message ? `<p>${escapeHtml(message)}</p>` : ''}
     <p>Merci de votre intérêt, et bonne continuation.</p>
+    ${statusLine(statusUrl, 'fr')}
   `;
 }
 
@@ -109,6 +124,7 @@ export function applicationClosedEmail(
   businessName: string,
   jobTitle: string,
   language: MailLanguage = 'fr',
+  statusUrl: string | null = null,
 ): string {
   if (language === 'en') {
     return `
@@ -119,6 +135,7 @@ export function applicationClosedEmail(
       therefore not go through.
     </p>
     <p>Thank you for your interest, and all the best.</p>
+    ${statusLine(statusUrl, 'en')}
   `;
   }
   return `
@@ -129,6 +146,7 @@ export function applicationClosedEmail(
       n'a donc pas pu aboutir.
     </p>
     <p>Merci de votre intérêt, et bonne continuation.</p>
+    ${statusLine(statusUrl, 'fr')}
   `;
 }
 
@@ -137,6 +155,7 @@ export function applicationRetainedEmail(
   businessName: string,
   jobTitle: string,
   language: MailLanguage = 'fr',
+  statusUrl: string | null = null,
 ): string {
   if (language === 'en') {
     return `
@@ -146,6 +165,7 @@ export function applicationRetainedEmail(
       <strong>${escapeHtml(jobTitle)}</strong>.
     </p>
     <p>The recruiter will contact you directly for the next steps.</p>
+    ${statusLine(statusUrl, 'en')}
   `;
   }
   return `
@@ -155,6 +175,7 @@ export function applicationRetainedEmail(
       pour <strong>${escapeHtml(jobTitle)}</strong>.
     </p>
     <p>Le recruteur vous contacte directement pour la suite.</p>
+    ${statusLine(statusUrl, 'fr')}
   `;
 }
 
@@ -164,6 +185,7 @@ export function applicationRetainCancelledEmail(
   businessName: string,
   jobTitle: string,
   language: MailLanguage = 'fr',
+  statusUrl: string | null = null,
 ): string {
   if (language === 'en') {
     return `
@@ -174,6 +196,7 @@ export function applicationRetainCancelledEmail(
       now, but your application is still under review.
     </p>
     <p>The recruiter will contact you again if it goes ahead.</p>
+    ${statusLine(statusUrl, 'en')}
   `;
   }
   return `
@@ -184,6 +207,7 @@ export function applicationRetainCancelledEmail(
       retenue pour le moment, mais elle reste à l'étude.
     </p>
     <p>Le recruteur vous recontacte s'il donne suite.</p>
+    ${statusLine(statusUrl, 'fr')}
   `;
 }
 

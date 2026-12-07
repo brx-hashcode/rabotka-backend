@@ -388,6 +388,7 @@ export class CandidateNotesService {
         shortlisted_at: true,
         retained_at: true,
         refused_at: true,
+        withdrawn_at: true,
         origin: true,
         cv_resume: { select: scoredSelect },
       },
@@ -400,8 +401,9 @@ export class CandidateNotesService {
       shortlisted: a.shortlisted_at,
       retained: a.retained_at,
       refused: a.refused_at,
-      withdrawn: null,
-      cancelledBy: null,
+      // From their status page: the candidate's own withdrawal.
+      withdrawn: a.withdrawn_at,
+      cancelledBy: a.withdrawn_at ? ('WORKER' as const) : null,
     };
   }
 
