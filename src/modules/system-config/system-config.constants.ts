@@ -263,6 +263,54 @@ export const DEFAULT_SYSTEM_CONFIGS: ConfigDefault[] = [
       "Entreprises – Noter les candidats sur les critères de l'offre (true/false)",
     isSecret: false,
   },
+  // The « Score Rabotka » of Rabotka applicants (rules-score.ts): no model,
+  // the same facts always give the same score. Weights are relative.
+  {
+    key: 'business.rules_weight_trade',
+    value: '40',
+    category: ConfigCategory.FEES,
+    label: 'Entreprises – Score Rabotka : poids du métier (0 à 100)',
+    isSecret: false,
+  },
+  {
+    key: 'business.rules_weight_experience',
+    value: '30',
+    category: ConfigCategory.FEES,
+    label:
+      'Entreprises – Score Rabotka : poids des missions menées sur Rabotka (0 à 100)',
+    isSecret: false,
+  },
+  {
+    key: 'business.rules_weight_location',
+    value: '15',
+    category: ConfigCategory.FEES,
+    label: 'Entreprises – Score Rabotka : poids de la proximité (0 à 100)',
+    isSecret: false,
+  },
+  {
+    key: 'business.rules_weight_reliability',
+    value: '15',
+    category: ConfigCategory.FEES,
+    label:
+      'Entreprises – Score Rabotka : poids de la fiabilité et des avis (0 à 100)',
+    isSecret: false,
+  },
+  {
+    key: 'business.rules_half_life_km',
+    value: '15',
+    category: ConfigCategory.FEES,
+    label:
+      'Entreprises – Score Rabotka : distance à laquelle la proximité vaut la moitié (km, 1 à 500)',
+    isSecret: false,
+  },
+  {
+    key: 'business.rules_missions_saturation',
+    value: '3',
+    category: ConfigCategory.FEES,
+    label:
+      'Entreprises – Score Rabotka : missions dans le métier pour une expérience à 63/100 (1 à 50)',
+    isSecret: false,
+  },
   // A new reading of every CV of an offer costs a model call each.
   {
     key: 'business.cv_rescore_limit',
