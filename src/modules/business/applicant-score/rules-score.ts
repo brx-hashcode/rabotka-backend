@@ -42,6 +42,8 @@ export type RulesApplicant = {
   ratingCount: number;
   /** The trade of each mission they completed on Rabotka (null: none set). */
   completedMissions: (string | null)[];
+  /** Their answers' points out of 100; null when no question is scored. */
+  answersScore?: number | null;
 };
 
 export type RulesPlace = 'SAME_CITY' | 'SAME_COUNTRY' | 'OTHER_COUNTRY';
@@ -71,6 +73,11 @@ export type RulesPart =
       km: number | null;
       /** The declared places, when there are no coordinates. */
       place: RulesPlace | null;
+    }
+  | {
+      key: 'answers';
+      mark: number | null;
+      weight: number;
     }
   | {
       key: 'reliability';
@@ -203,6 +210,14 @@ export function rulesScore(
     experiencePart(offer, applicant, w.experience, settings.missionsSaturation),
     locationPart(offer, applicant, w.location, settings.halfLifeKm),
     reliabilityPart(applicant, w.reliability),
+    {
+      key: 'answers',
+      mark:
+        typeof applicant.answersScore === 'number'
+          ? clamp(applicant.answersScore)
+          : null,
+      weight: w.answers,
+    },
   ];
   let sum = 0;
   let weights = 0;

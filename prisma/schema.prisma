@@ -1529,6 +1529,9 @@ model Application {
   /// A wrong answer to one of the offer's « éliminatoire » questions: the
   /// application is kept, flagged, and listed after the others.
   knocked_out         Boolean                 @default(false)
+  /// The points its answers got, out of 100; null when the offer scores none
+  /// of its questions or no answers were given (an agent applying).
+  answers_score         Int?
   /// The worker's own CV sent with this application; null when it went with
   /// the Rabotka CV. Kept even after the worker replaces it.
   profile_cv_id       String?                 @db.Uuid
@@ -4543,10 +4546,12 @@ model ExternalApplication {
   phone           String?
   origin          ExternalApplicationOrigin @default(CAREERS)
   status          ExternalApplicationStatus @default(PENDING)
-  /// The questions as they were asked: { label, kind, value, passed }[].
+  /// The questions as they were asked: { label, kind, value, passed, points?, max? }[].
   answers         Json                      @default("[]")
   /// A wrong answer to an « éliminatoire » question: kept, listed after the others.
   knocked_out     Boolean                   @default(false)
+  /// The points its answers got, out of 100; null when no question is scored.
+  answers_score   Int?
   /// Where they came from: google, jooble, qr, whatsapp… Null before tracking.
   /// For an import: device or gmail.
   source          String?
@@ -4659,6 +4664,11 @@ model OfferQuestion {
   knockout     Boolean           @default(false)
   /// YES_NO: ["yes"] or ["no"]; CHOICE: some of `options`. Never shown to candidates.
   accepted     String[]          @default([])
+  /// Points each answer is worth (0–10), set by the business; null: not scored.
+  /// CHOICE {points: number[]} (one per option), YES_NO {yes, no}, NUMBER
+  /// {steps: {min, points}[]}, DATE {steps: {until, points}[]}. Never shown to
+  /// candidates. Feeds the answers score (offer-questions.ts).
+  scoring      Json?
 
   job_offer JobOffer            @relation(fields: [job_offer_id], references: [id], onDelete: Cascade)
   answers   ApplicationAnswer[]
@@ -4679,6 +4689,10 @@ model ApplicationAnswer {
   value          String
   /// For an « éliminatoire » question: whether the answer is accepted.
   passed         Boolean?
+  /// For a scored question: the points this answer got, and the most it could.
+  /// Derived, not answered: re-scored when the business changes the points.
+  points         Int?
+  max_points     Int?
 
   application Application    @relation(fields: [application_id], references: [id], onDelete: Cascade)
   question    OfferQuestion? @relation(fields: [question_id], references: [id], onDelete: SetNull)

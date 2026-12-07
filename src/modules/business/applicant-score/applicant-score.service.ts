@@ -750,6 +750,7 @@ export class ApplicantScoreService {
       select: {
         id: true,
         worker_id: true,
+        answers_score: true,
         worker: {
           select: {
             category_id: true,
@@ -807,6 +808,7 @@ export class ApplicantScoreService {
     apps: {
       id: string;
       worker_id: string;
+      answers_score: number | null;
       worker: {
         category_id: string | null;
         categories: { category_id: string }[];
@@ -872,6 +874,7 @@ export class ApplicantScoreService {
             ratingAvg: w.rating_avg,
             ratingCount: w.rating_count,
             completedMissions: done.get(a.worker_id) ?? [],
+            answersScore: a.answers_score,
           },
           settings,
         ),

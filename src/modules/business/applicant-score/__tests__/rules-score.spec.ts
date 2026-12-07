@@ -35,6 +35,20 @@ const part = <K extends RulesPart['key']>(
   parts.find((p) => p.key === key) as Extract<RulesPart, { key: K }>;
 
 describe('rulesScore', () => {
+  it('counts the answers’ points when the offer scores its questions, and leaves them out otherwise', () => {
+    const withAnswers = rulesScore(offer, applicant({ answersScore: 40 }));
+    expect(part(withAnswers.parts, 'answers')).toMatchObject({
+      mark: 40,
+      weight: 30,
+    });
+    expect(
+      part(rulesScore(offer, applicant()).parts, 'answers').mark,
+    ).toBeNull();
+    expect(withAnswers.score!).toBeLessThan(
+      rulesScore(offer, applicant()).score!,
+    );
+  });
+
   it('gives the same score for the same facts, with no model', () => {
     expect(rulesScore(offer, applicant())).toEqual(
       rulesScore(offer, applicant()),
