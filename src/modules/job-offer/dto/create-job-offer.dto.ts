@@ -7,6 +7,7 @@ import {
   IsOptional,
   IsDateString,
   IsBoolean,
+  IsObject,
   Min,
   Max,
   MinLength,
@@ -68,6 +69,14 @@ export class OfferQuestionDto {
   @ArrayMaxSize(6)
   @IsString({ each: true })
   accepted?: string[];
+
+  @ApiPropertyOptional({
+    description:
+      'Points per answer, 0–10 (never shown to candidates). CHOICE {points: number[]} one per option; YES_NO {yes, no}; NUMBER {steps: {min, points}[]}; DATE {steps: {until: "YYYY-MM-DD", points}[]}. Checked in offer-questions.ts.',
+  })
+  @IsOptional()
+  @IsObject()
+  scoring?: Record<string, unknown> | null;
 }
 
 export class CreateJobOfferDto extends LocationDto {

@@ -24,6 +24,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import { normalizeQuestions, ownerQuestion } from './offer-questions';
+import { rescoreAnswers } from './answer-rescore';
 import { BusinessSubscriptionService } from '../business/subscription/business-subscription.service';
 import Redis from 'ioredis';
 import { REDIS_CONNECTION } from '../../common/services/redis/redis.constants';
@@ -2738,6 +2739,15 @@ export class JobOfferService {
       }
       return row;
     });
+    // The points may have changed: the answers already given follow.
+    if (questions) {
+      await rescoreAnswers(this.prisma, id).catch((err: unknown) =>
+        this.logger.warn(
+          `[updateByEmployer] rescoring answers failed for ${id}:`,
+          err,
+        ),
+      );
+    }
 
     await this.afterJobOfferEdited(id, updated.title, "l'employeur");
 

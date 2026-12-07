@@ -1,7 +1,7 @@
 /** The « Score Rabotka » settings, read from SystemConfig (rules-score.ts). */
 
 export type RulesCriterion =
-  'trade' | 'experience' | 'location' | 'reliability';
+  'trade' | 'experience' | 'location' | 'reliability' | 'answers';
 
 export type RulesWeights = Record<RulesCriterion, number>;
 
@@ -13,9 +13,16 @@ export type RulesSettings = {
   missionsSaturation: number;
 };
 
-/** The seeded defaults: the AI profile score's own weights. */
+/** The seeded defaults: the AI profile score's own weights, plus the answers. */
 export const RULES_DEFAULTS: RulesSettings = {
-  weights: { trade: 40, experience: 30, location: 15, reliability: 15 },
+  weights: {
+    trade: 40,
+    experience: 30,
+    location: 15,
+    reliability: 15,
+    // The points on the offer's questions: the recruiter's own say.
+    answers: 30,
+  },
   halfLifeKm: 15,
   missionsSaturation: 3,
 };

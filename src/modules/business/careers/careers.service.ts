@@ -452,7 +452,10 @@ export class CareersService {
       fileIndex.set(q.id, Number(m[1]));
       return { ...a, value: fileAnswerValue(NO_FILE_YET, `#${m[1]}`) };
     });
-    const { rows, knockedOut } = checkAnswers(offer.questions, answers);
+    const { rows, knockedOut, answersScore } = checkAnswers(
+      offer.questions,
+      answers,
+    );
     for (const row of rows) {
       const i = fileIndex.get(row.question_id);
       if (i === undefined) continue;
@@ -494,8 +497,12 @@ export class CareersService {
             kind: r.kind,
             value: r.value,
             passed: r.passed,
+            ...(r.points !== null
+              ? { points: r.points, max: r.max_points }
+              : {}),
           })),
           knocked_out: knockedOut,
+          answers_score: answersScore,
           source: dto.source ?? null,
           consented_at: new Date(),
           ...(pool
@@ -804,15 +811,24 @@ export class CareersService {
       status: a.status,
       // As the business reads them: « Oui », a date in words.
       answers: (Array.isArray(a.answers)
-        ? (a.answers as { kind: OfferQuestionKind; value: string }[])
+        ? (a.answers as {
+            kind: OfferQuestionKind;
+            value: string;
+            points?: number;
+            max?: number;
+          }[])
         : []
-      ).map((x) => ({
+      ).map(({ points, max, ...x }) => ({
         ...x,
         value: answerText(x),
         // « Fichier »: business/me/answer-files/:fileId opens it.
         fileId: answerFileId(x),
+        points: points ?? null,
+        maxPoints: max ?? null,
       })),
       knockedOut: a.knocked_out,
+      /** Its answers' points out of 100; null when no question is scored. */
+      answersScore: a.answers_score,
       source: a.source,
       origin: a.origin,
       hasCv: a.cv_storage_key !== null && !a.cv_removed_at,

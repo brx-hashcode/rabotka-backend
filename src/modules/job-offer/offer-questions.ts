@@ -1,5 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
-import { OfferQuestionKind } from '@prisma/client';
+import { OfferQuestionKind, Prisma } from '@prisma/client';
 import { detectContacts } from '../profile-chat/moderation/detect';
 
 /**
@@ -15,6 +15,25 @@ export const ANSWER_MAX = 300;
 export const LONG_ANSWER_MAX = 3000;
 export const YES = 'yes';
 export const NO = 'no';
+/** The most points one answer can be worth. */
+export const MAX_POINTS = 10;
+/** Steps a NUMBER or DATE question can be scored on. */
+export const MAX_STEPS = 4;
+
+/**
+ * Points each answer is worth, set by the business (0–10), never shown to the
+ * candidate. They make the answers score: what the answers got out of the
+ * most they could, out of 100 — no model, the same answers always score alike.
+ */
+export type QuestionScoring =
+  /** CHOICE: one per option, in order. */
+  | { points: number[] }
+  /** YES_NO. */
+  | { yes: number; no: number }
+  /** NUMBER: the best step whose minimum the answer reaches. */
+  | { steps: { min: number; points: number }[] }
+  /** DATE: the best step whose date the answer is on or before. */
+  | { steps: { until: string; points: number }[] };
 
 export type QuestionInput = {
   kind: OfferQuestionKind;
@@ -23,6 +42,7 @@ export type QuestionInput = {
   required?: boolean;
   knockout?: boolean;
   accepted?: string[];
+  scoring?: unknown;
 };
 
 export type QuestionRow = {
@@ -32,10 +52,16 @@ export type QuestionRow = {
   required: boolean;
   knockout: boolean;
   accepted: string[];
+  /** Prisma.DbNull when the question is not scored. */
+  scoring: QuestionScoring | typeof Prisma.DbNull;
   position: number;
 };
 
-type StoredQuestion = QuestionRow & { id: string };
+/** A question as read back: `scoring` is whatever JSON the column holds. */
+type StoredQuestion = Omit<QuestionRow, 'scoring'> & {
+  id: string;
+  scoring?: Prisma.JsonValue | QuestionScoring | null;
+};
 
 const bad = (message: string) => new BadRequestException(message);
 
@@ -108,6 +134,7 @@ export function normalizeQuestions(input: QuestionInput[]): QuestionRow[] {
       throw bad('Une réponse libre ne peut pas être éliminatoire.');
     }
 
+    const scoring = normalizeScoring(q.kind, label, options, q.scoring);
     return {
       kind: q.kind,
       label,
@@ -116,6 +143,7 @@ export function normalizeQuestions(input: QuestionInput[]): QuestionRow[] {
       required: knockout ? true : q.required !== false,
       knockout,
       accepted,
+      scoring: scoring ?? Prisma.DbNull,
       position,
     };
   });
@@ -138,7 +166,158 @@ export function ownerQuestion(q: StoredQuestion) {
     ...candidateQuestion(q),
     knockout: q.knockout,
     accepted: q.accepted,
+    scoring: readScoring(q),
   };
+}
+
+const isPoints = (n: unknown): n is number =>
+  typeof n === 'number' && Number.isInteger(n) && n >= 0 && n <= MAX_POINTS;
+
+/**
+ * The points a business set on a question, checked; null when it set none
+ * (or only zeros: a question worth nothing is not scored).
+ */
+function normalizeScoring(
+  kind: OfferQuestionKind,
+  label: string,
+  options: string[],
+  raw: unknown,
+): QuestionScoring | null {
+  if (raw === undefined || raw === null) return null;
+  const wrong = () =>
+    bad(`« ${label} » : les points vont de 0 à ${MAX_POINTS} par réponse.`);
+  if (typeof raw !== 'object') throw wrong();
+  const r = raw as Record<string, unknown>;
+  let scoring: QuestionScoring;
+  if (kind === OfferQuestionKind.CHOICE) {
+    const points = r['points'];
+    if (!Array.isArray(points) || points.length !== options.length) {
+      throw bad(`« ${label} » : donnez des points à chaque réponse proposée.`);
+    }
+    if (!points.every(isPoints)) throw wrong();
+    scoring = { points: points as number[] };
+  } else if (kind === OfferQuestionKind.YES_NO) {
+    if (!isPoints(r['yes']) || !isPoints(r['no'])) throw wrong();
+    scoring = { yes: r['yes'], no: r['no'] };
+  } else if (
+    kind === OfferQuestionKind.NUMBER ||
+    kind === OfferQuestionKind.DATE
+  ) {
+    const steps = r['steps'];
+    if (!Array.isArray(steps) || steps.length === 0) return null;
+    if (steps.length > MAX_STEPS) {
+      throw bad(`« ${label} » : ${MAX_STEPS} paliers au plus.`);
+    }
+    if (kind === OfferQuestionKind.NUMBER) {
+      const read = steps.map((st: Record<string, unknown>) => {
+        const min =
+          typeof st?.['min'] === 'number'
+            ? st['min']
+            : parseNumber(String(st?.['min'] ?? ''));
+        if (min === null || !Number.isFinite(min) || min < 0) {
+          throw bad(`« ${label} » : indiquez le minimum de chaque palier.`);
+        }
+        if (!isPoints(st['points'])) throw wrong();
+        return { min, points: st['points'] };
+      });
+      scoring = { steps: read.sort((a, b) => a.min - b.min) };
+    } else {
+      const read = steps.map((st: Record<string, unknown>) => {
+        const until = String(st?.['until'] ?? '');
+        if (!isDay(until)) {
+          throw bad(`« ${label} » : indiquez la date de chaque palier.`);
+        }
+        if (!isPoints(st['points'])) throw wrong();
+        return { until, points: st['points'] };
+      });
+      scoring = { steps: read.sort((a, b) => a.until.localeCompare(b.until)) };
+    }
+  } else {
+    throw bad(
+      `« ${label} » : une réponse libre ou un fichier ne rapporte pas de points.`,
+    );
+  }
+  return maxPoints(scoring) > 0 ? scoring : null;
+}
+
+/** The scoring stored on a question, if it is one this kind can use. */
+export function readScoring(q: {
+  kind: OfferQuestionKind;
+  options: string[];
+  scoring?: Prisma.JsonValue | QuestionScoring | null;
+}): QuestionScoring | null {
+  const raw = q.scoring;
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  try {
+    return normalizeScoring(q.kind, '', q.options, raw);
+  } catch {
+    return null;
+  }
+}
+
+function maxPoints(scoring: QuestionScoring): number {
+  if ('points' in scoring) return Math.max(0, ...scoring.points);
+  if ('yes' in scoring) return Math.max(scoring.yes, scoring.no);
+  return Math.max(0, ...scoring.steps.map((st) => st.points));
+}
+
+/**
+ * What one answer is worth on a scored question: its points and the most the
+ * question gives. Null when the question is not scored.
+ */
+export function answerPoints(
+  q: {
+    kind: OfferQuestionKind;
+    options: string[];
+    scoring?: Prisma.JsonValue | QuestionScoring | null;
+  },
+  value: string,
+): { points: number; max: number } | null {
+  const scoring = readScoring(q);
+  if (!scoring) return null;
+  const max = maxPoints(scoring);
+  let points = 0;
+  if ('points' in scoring) {
+    const i = q.options.indexOf(value);
+    points = i >= 0 ? (scoring.points[i] ?? 0) : 0;
+  } else if ('yes' in scoring) {
+    points = value === YES ? scoring.yes : value === NO ? scoring.no : 0;
+  } else if (q.kind === OfferQuestionKind.NUMBER) {
+    const n = parseNumber(value);
+    for (const st of scoring.steps as { min: number; points: number }[]) {
+      if (n !== null && n >= st.min) points = Math.max(points, st.points);
+    }
+  } else {
+    for (const st of scoring.steps as { until: string; points: number }[]) {
+      if (isDay(value) && value <= st.until)
+        points = Math.max(points, st.points);
+    }
+  }
+  return { points, max };
+}
+
+/**
+ * The answers score, out of 100: points got over the most the scored
+ * questions give. A scored question left unanswered counts for nothing got.
+ * Null when the offer scores no question, or nothing was answered at all.
+ */
+export function answersScore(
+  questions: {
+    id: string;
+    kind: OfferQuestionKind;
+    options: string[];
+    scoring?: Prisma.JsonValue | QuestionScoring | null;
+  }[],
+  rows: { question_id: string | null; points?: number | null }[],
+): number | null {
+  let max = 0;
+  for (const q of questions) {
+    const s = readScoring(q);
+    if (s) max += maxPoints(s);
+  }
+  if (max === 0 || rows.length === 0) return null;
+  const got = rows.reduce((sum, r) => sum + (r.points ?? 0), 0);
+  return Math.round((Math.min(got, max) / max) * 100);
 }
 
 export type AnswerInput = { questionId: string; value: string };
@@ -149,6 +328,9 @@ export type AnswerRow = {
   kind: OfferQuestionKind;
   value: string;
   passed: boolean | null;
+  /** Null when the question is not scored. */
+  points: number | null;
+  max_points: number | null;
 };
 
 /**
@@ -161,9 +343,9 @@ export type AnswerRow = {
 export function checkAnswers(
   questions: StoredQuestion[],
   answers: AnswerInput[] | undefined,
-): { rows: AnswerRow[]; knockedOut: boolean } {
+): { rows: AnswerRow[]; knockedOut: boolean; answersScore: number | null } {
   if (answers === undefined || questions.length === 0) {
-    return { rows: [], knockedOut: false };
+    return { rows: [], knockedOut: false, answersScore: null };
   }
   const byId = new Map(answers.map((a) => [a.questionId, a.value]));
   const rows: AnswerRow[] = [];
@@ -206,18 +388,24 @@ export function checkAnswers(
         );
       }
     }
+    const stored =
+      q.kind === OfferQuestionKind.NUMBER ? String(parseNumber(value)) : value;
+    const scored = answerPoints(q, stored);
     rows.push({
       question_id: q.id,
       label: q.label,
       kind: q.kind,
-      value:
-        q.kind === OfferQuestionKind.NUMBER
-          ? String(parseNumber(value))
-          : value,
+      value: stored,
       passed: q.knockout ? passes(q, value) : null,
+      points: scored?.points ?? null,
+      max_points: scored?.max ?? null,
     });
   }
-  return { rows, knockedOut: rows.some((r) => r.passed === false) };
+  return {
+    rows,
+    knockedOut: rows.some((r) => r.passed === false),
+    answersScore: answersScore(questions, rows),
+  };
 }
 
 const FILE_ANSWER = /^([0-9a-f-]{36}):(.{1,200})$/s;

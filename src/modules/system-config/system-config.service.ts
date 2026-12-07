@@ -706,24 +706,32 @@ export class SystemConfigService implements OnModuleInit {
    */
   async getRulesScoreSettings(): Promise<RulesSettings> {
     const d = RULES_DEFAULTS;
-    const [trade, experience, location, reliability, halfLife, saturation] =
-      await Promise.all([
-        this.get('business.rules_weight_trade', String(d.weights.trade)),
-        this.get(
-          'business.rules_weight_experience',
-          String(d.weights.experience),
-        ),
-        this.get('business.rules_weight_location', String(d.weights.location)),
-        this.get(
-          'business.rules_weight_reliability',
-          String(d.weights.reliability),
-        ),
-        this.get('business.rules_half_life_km', String(d.halfLifeKm)),
-        this.get(
-          'business.rules_missions_saturation',
-          String(d.missionsSaturation),
-        ),
-      ]);
+    const [
+      trade,
+      experience,
+      location,
+      reliability,
+      halfLife,
+      saturation,
+      answers,
+    ] = await Promise.all([
+      this.get('business.rules_weight_trade', String(d.weights.trade)),
+      this.get(
+        'business.rules_weight_experience',
+        String(d.weights.experience),
+      ),
+      this.get('business.rules_weight_location', String(d.weights.location)),
+      this.get(
+        'business.rules_weight_reliability',
+        String(d.weights.reliability),
+      ),
+      this.get('business.rules_half_life_km', String(d.halfLifeKm)),
+      this.get(
+        'business.rules_missions_saturation',
+        String(d.missionsSaturation),
+      ),
+      this.get('business.rules_weight_answers', String(d.weights.answers)),
+    ]);
     const bounded = (v: string, min: number, max: number, fallback: number) => {
       const n = Number(v);
       return Number.isFinite(n) && n >= min && n <= max ? n : fallback;
@@ -734,6 +742,7 @@ export class SystemConfigService implements OnModuleInit {
         experience: bounded(experience, 0, 100, d.weights.experience),
         location: bounded(location, 0, 100, d.weights.location),
         reliability: bounded(reliability, 0, 100, d.weights.reliability),
+        answers: bounded(answers, 0, 100, d.weights.answers),
       },
       halfLifeKm: bounded(halfLife, 1, 500, d.halfLifeKm),
       missionsSaturation: bounded(saturation, 1, 50, d.missionsSaturation),

@@ -296,6 +296,14 @@ export const DEFAULT_SYSTEM_CONFIGS: ConfigDefault[] = [
     isSecret: false,
   },
   {
+    key: 'business.rules_weight_answers',
+    value: '30',
+    category: ConfigCategory.FEES,
+    label:
+      'Entreprises – Score Rabotka : poids des points sur les réponses aux questions (0 à 100)',
+    isSecret: false,
+  },
+  {
     key: 'business.rules_half_life_km',
     value: '15',
     category: ConfigCategory.FEES,

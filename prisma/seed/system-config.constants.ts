@@ -277,6 +277,14 @@ export const DEFAULT_SYSTEM_CONFIGS: ConfigDefault[] = [
     isSecret: false,
   },
   {
+    key: 'business.rules_weight_answers',
+    value: '30',
+    category: ConfigCategory.FEES,
+    label:
+      'Entreprises – Score Rabotka : poids des points sur les réponses aux questions (0 à 100)',
+    isSecret: false,
+  },
+  {
     key: 'business.rules_half_life_km',
     value: '15',
     category: ConfigCategory.FEES,
@@ -312,14 +320,16 @@ export const DEFAULT_SYSTEM_CONFIGS: ConfigDefault[] = [
     key: 'business.trial_cv_chat',
     value: 'false',
     category: ConfigCategory.FEES,
-    label: "Entreprises – Questions au CV et comparaison pendant l'essai (true/false)",
+    label:
+      "Entreprises – Questions au CV et comparaison pendant l'essai (true/false)",
     isSecret: false,
   },
   {
     key: 'business.trial_offer_writer',
     value: 'false',
     category: ConfigCategory.FEES,
-    label: "Entreprises – Rédaction d'offre par l'IA pendant l'essai (true/false)",
+    label:
+      "Entreprises – Rédaction d'offre par l'IA pendant l'essai (true/false)",
     isSecret: false,
   },
   // Packs: units a business buys on top of its plan. Price 0: not sold.
@@ -327,42 +337,42 @@ export const DEFAULT_SYSTEM_CONFIGS: ConfigDefault[] = [
     key: 'business.pack_cv_quantity',
     value: '50',
     category: ConfigCategory.FEES,
-    label: "Entreprises – Pack CV à analyser : quantité",
+    label: 'Entreprises – Pack CV à analyser : quantité',
     isSecret: false,
   },
   {
     key: 'business.pack_cv_price_fcfa',
     value: '0',
     category: ConfigCategory.FEES,
-    label: "Entreprises – Pack CV à analyser : prix (FCFA, 0 = non vendu)",
+    label: 'Entreprises – Pack CV à analyser : prix (FCFA, 0 = non vendu)',
     isSecret: false,
   },
   {
     key: 'business.pack_offers_quantity',
     value: '5',
     category: ConfigCategory.FEES,
-    label: "Entreprises – Pack offres à publier : quantité",
+    label: 'Entreprises – Pack offres à publier : quantité',
     isSecret: false,
   },
   {
     key: 'business.pack_offers_price_fcfa',
     value: '0',
     category: ConfigCategory.FEES,
-    label: "Entreprises – Pack offres à publier : prix (FCFA, 0 = non vendu)",
+    label: 'Entreprises – Pack offres à publier : prix (FCFA, 0 = non vendu)',
     isSecret: false,
   },
   {
     key: 'business.pack_contacts_quantity',
     value: '10',
     category: ConfigCategory.FEES,
-    label: "Entreprises – Pack contacts à obtenir : quantité",
+    label: 'Entreprises – Pack contacts à obtenir : quantité',
     isSecret: false,
   },
   {
     key: 'business.pack_contacts_price_fcfa',
     value: '0',
     category: ConfigCategory.FEES,
-    label: "Entreprises – Pack contacts à obtenir : prix (FCFA, 0 = non vendu)",
+    label: 'Entreprises – Pack contacts à obtenir : prix (FCFA, 0 = non vendu)',
     isSecret: false,
   },
   {
@@ -376,7 +386,8 @@ export const DEFAULT_SYSTEM_CONFIGS: ConfigDefault[] = [
     key: 'business.pack_offer_drafts_price_fcfa',
     value: '0',
     category: ConfigCategory.FEES,
-    label: "Entreprises – Pack offres rédigées par l'IA : prix (FCFA, 0 = non vendu)",
+    label:
+      "Entreprises – Pack offres rédigées par l'IA : prix (FCFA, 0 = non vendu)",
     isSecret: false,
   },
   {
@@ -391,7 +402,8 @@ export const DEFAULT_SYSTEM_CONFIGS: ConfigDefault[] = [
     key: 'business.renewal_reminder_days',
     value: '7,1',
     category: ConfigCategory.FEES,
-    label: 'Entreprises – Rappels avant échéance (jours, séparés par des virgules)',
+    label:
+      'Entreprises – Rappels avant échéance (jours, séparés par des virgules)',
     isSecret: false,
   },
   {
