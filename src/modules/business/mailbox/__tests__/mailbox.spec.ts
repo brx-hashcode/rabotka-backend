@@ -2,34 +2,47 @@ import { randomBytes } from 'node:crypto';
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
+  HttpException,
   NotFoundException,
   ServiceUnavailableException,
   UnsupportedMediaTypeException,
 } from '@nestjs/common';
-import { JwtService } from '@nestjs/jwt';
 import { MailboxCrypto } from '../mailbox-crypto';
 import { cvKind, isCvAttachment, senderName } from '../cv-attachments';
-import { callbackPage } from '../mailbox-callback-page';
-import { MailboxService, redirectUri } from '../mailbox.service';
-import { MailboxAuthError } from '../providers/mail-provider';
+import { MailboxService } from '../mailbox.service';
+import {
+  MailboxAuthError,
+  MailboxUnreachableError,
+} from '../providers/mail-provider';
 import { minimalDocx } from '../../../../common/utils/__tests__/zip-fixture';
 
 const KEY = randomBytes(32).toString('base64');
 
-/** Redis as connect-session uses it: SET with a TTL, and GET-and-DEL. */
-function connectRedis() {
-  const data = new Map<string, string>();
+/** Redis as the failed-logins counter uses it. */
+function counterRedis() {
+  const data = new Map<string, number>();
+  const multi = () => {
+    const ops: string[] = [];
+    const chain = {
+      incr: (k: string) => {
+        ops.push(k);
+        return chain;
+      },
+      expire: () => chain,
+      exec: () => {
+        for (const k of ops) data.set(k, (data.get(k) ?? 0) + 1);
+        return Promise.resolve([]);
+      },
+    };
+    return chain;
+  };
   return {
     data,
-    set: jest.fn((k: string, v: string) => {
-      data.set(k, v);
-      return Promise.resolve('OK');
-    }),
-    eval: jest.fn((_lua: string, _n: number, k: string) => {
-      const v = data.get(k) ?? null;
-      data.delete(k);
-      return Promise.resolve(v);
-    }),
+    get: jest.fn((k: string) =>
+      Promise.resolve(data.has(k) ? String(data.get(k)) : null),
+    ),
+    multi: jest.fn(multi),
   };
 }
 
@@ -86,233 +99,600 @@ describe('CV attachments', () => {
   });
 });
 
-describe('callbackPage', () => {
-  it('tells its opener, on its own origin only', () => {
-    const html = callbackPage('connected');
-    expect(html).toContain('{ rabotkaMailbox: "connected" }');
-    expect(html).toContain('window.location.origin');
-    expect(callbackPage('denied')).toContain('Connexion annulée');
-  });
-});
-
 describe('MailboxService', () => {
   const crypto = new MailboxCrypto(KEY);
-  const jwt = new JwtService({ secret: 'test-secret' });
+  /** The account holder: no member in the token. */
+  const HOLDER = { profileId: 'p-1' };
+  /** A Recruteur of the same business. */
+  const RECRUITER = { profileId: 'p-1', memberId: 'm-2' };
+  const gmailServer = {
+    host: 'imap.gmail.com',
+    port: 993,
+    service: 'gmail',
+    appPassword: true,
+  };
+  const companyServers = [
+    {
+      host: 'imap.entreprise.cg',
+      port: 993,
+      service: null,
+      appPassword: false,
+    },
+    {
+      host: 'mail.entreprise.cg',
+      port: 993,
+      service: null,
+      appPassword: false,
+    },
+  ];
 
   function make(env: Record<string, string | undefined> = {}) {
     const config = {
-      get: (k: string) =>
-        ({
-          MAILBOX_TOKEN_KEY: KEY,
-          GOOGLE_MAIL_CLIENT_ID: 'gid',
-          GOOGLE_MAIL_CLIENT_SECRET: 'gsecret',
-          ...env,
-        })[k],
+      get: (k: string) => ({ MAILBOX_TOKEN_KEY: KEY, ...env })[k],
     };
     const prisma: any = {
       businessMailbox: {
         findMany: jest.fn().mockResolvedValue([]),
         findFirst: jest.fn(),
-        upsert: jest.fn(),
+        count: jest.fn().mockResolvedValue(0),
+        upsert: jest.fn().mockResolvedValue({ id: 'mb-new' }),
         update: jest.fn(),
         delete: jest.fn(),
-        deleteMany: jest.fn(),
+      },
+      businessMember: {
+        findMany: jest.fn().mockResolvedValue([]),
+        findFirst: jest.fn().mockResolvedValue({ role: 'RECRUITER' }),
       },
     };
     const subscriptions: any = {
       businessOf: jest.fn().mockResolvedValue('biz-1'),
+      entitlements: jest.fn().mockResolvedValue({ mailboxesLimit: 3 }),
     };
-    const redis = connectRedis();
+    const redis = counterRedis();
     const service = new MailboxService(
       prisma,
-      jwt,
       subscriptions,
       config as any,
       redis as any,
     );
-    const gmail = (service as any).providers.GMAIL;
-    return { service, prisma, subscriptions, gmail, redis };
+    const reader = {
+      verify: jest.fn().mockResolvedValue(undefined),
+      listCvMails: jest.fn(),
+      attachment: jest.fn(),
+    };
+    service.reader = reader;
+    service.discover = jest.fn().mockResolvedValue({
+      kind: 'servers',
+      servers: companyServers,
+    });
+    return { service, prisma, subscriptions, reader, redis };
   }
 
   const box = (over: Record<string, unknown> = {}) => ({
     id: 'mb-1',
     business_id: 'biz-1',
-    provider: 'GMAIL',
-    email: 'rh@zuafood.cg',
-    refresh_token_enc: crypto.seal('refresh-1'),
-    access_token_enc: crypto.seal('access-1'),
-    access_expires_at: new Date(Date.now() + 3_600_000),
+    provider: 'IMAP',
+    email: 'rh@entreprise.cg',
+    person: 'holder',
+    shared: false,
+    imap_host: 'imap.entreprise.cg',
+    imap_port: 993,
+    secret_enc: crypto.seal('app-password'),
+    refresh_token_enc: null,
     expired_at: null,
     ...over,
   });
 
-  it('says which providers can be connected', async () => {
-    const { service } = make();
-    const r = await service.list('p-1');
-    expect(r.available).toEqual({ gmail: true });
-    expect(
-      make({ MAILBOX_TOKEN_KEY: undefined }).service.available('GMAIL' as any),
-    ).toBe(false);
-  });
+  const codeOf = async (p: Promise<unknown>) => {
+    try {
+      await p;
+    } catch (err) {
+      if (err instanceof HttpException) {
+        return {
+          status: err.getStatus(),
+          code: (err.getResponse() as { code?: string }).code,
+        };
+      }
+      throw err;
+    }
+    throw new Error('did not throw');
+  };
 
-  it('refuses to connect a provider that is not configured', async () => {
-    const { service } = make({ GOOGLE_MAIL_CLIENT_ID: undefined });
-    await expect(service.connectUrl('p-1', 'gmail')).rejects.toBeInstanceOf(
-      ServiceUnavailableException,
+  it('is offered only with the key that seals passwords', async () => {
+    expect(make().service.available).toBe(true);
+    expect(make({ MAILBOX_TOKEN_KEY: undefined }).service.available).toBe(
+      false,
     );
-  });
-
-  it('signs the business into the state and keeps the tokens sealed', async () => {
-    const { service, prisma, gmail } = make();
-    const { url } = await service.connectUrl('p-1', 'gmail');
-    const u = new URL(url);
-    expect(u.searchParams.get('scope')).toBe(
-      'https://www.googleapis.com/auth/gmail.readonly',
+    expect(make({ MAILBOX_TOKEN_KEY: 'c2hvcnQ=' }).service.available).toBe(
+      false,
     );
-    expect(u.searchParams.get('access_type')).toBe('offline');
-    expect(u.searchParams.get('redirect_uri')).toBe(redirectUri('gmail'));
-    const state = u.searchParams.get('state')!;
-
-    gmail.exchange = jest.fn().mockResolvedValue({
-      access: 'access-new',
-      refresh: 'refresh-new',
-      expiresAt: new Date(),
-      email: 'RH@ZuaFood.cg',
-    });
-    const holder = { profileId: 'p-1', memberId: null };
     await expect(
-      service.complete('gmail', 'code', state, holder),
-    ).resolves.toEqual({ email: 'rh@zuafood.cg' });
-    const arg = prisma.businessMailbox.upsert.mock.calls[0][0];
-    expect(arg.where.business_id_provider_email).toEqual({
-      business_id: 'biz-1',
-      provider: 'GMAIL',
-      email: 'rh@zuafood.cg',
-    });
-    expect(arg.create.connected_by_profile_id).toBe('p-1');
-    expect(arg.create.refresh_token_enc).not.toContain('refresh-new');
-    expect(crypto.open(arg.create.refresh_token_enc)).toBe('refresh-new');
+      make({ MAILBOX_TOKEN_KEY: undefined }).service.connect(HOLDER, {
+        email: 'rh@entreprise.cg',
+        password: 'x',
+      }),
+    ).rejects.toBeInstanceOf(ServiceUnavailableException);
   });
 
-  it('replaces the business’s other address on the same service', async () => {
-    const { service, prisma, gmail } = make();
-    gmail.exchange = jest.fn().mockResolvedValue({
-      access: 'a',
-      refresh: 'r',
-      expiresAt: new Date(),
-      email: 'new@zuafood.cg',
-    });
-    gmail.revoke = jest.fn().mockRejectedValue(new Error('already revoked'));
+  it('lists mailboxes without any secret, Gmail ones as to reconnect', async () => {
+    const { service, prisma, subscriptions } = make();
     prisma.businessMailbox.findMany.mockResolvedValue([
-      box({ id: 'mb-old', expired_at: new Date() }),
-    ]);
-    const state = new URL(
-      (await service.connectUrl('p-1', 'gmail')).url,
-    ).searchParams.get('state')!;
-    await service.complete('gmail', 'code', state, {
-      profileId: 'p-1',
-      memberId: null,
-    });
-
-    expect(prisma.businessMailbox.findMany).toHaveBeenCalledWith({
-      where: {
-        business_id: 'biz-1',
+      {
+        id: 'mb-1',
+        provider: 'IMAP',
+        email: 'rh@entreprise.cg',
+        person: 'holder',
+        shared: false,
+        imap_host: 'imap.entreprise.cg',
+        created_at: new Date(0),
+        expired_at: null,
+      },
+      {
+        id: 'mb-2',
         provider: 'GMAIL',
-        email: { not: 'new@zuafood.cg' },
+        email: 'rh@gmail.com',
+        person: 'holder',
+        shared: false,
+        imap_host: null,
+        created_at: new Date(0),
+        expired_at: null,
+      },
+    ]);
+    const r = await service.list(HOLDER);
+    expect(r.available).toBe(true);
+    expect(r.limit).toBe(3);
+    expect(r.mailboxes).toEqual([
+      {
+        id: 'mb-1',
+        provider: 'imap',
+        email: 'rh@entreprise.cg',
+        server: 'imap.entreprise.cg',
+        connectedAt: new Date(0),
+        expired: false,
+        mine: true,
+        shared: false,
+        canRead: true,
+        connectedBy: null,
+        canDisconnect: true,
+      },
+      {
+        id: 'mb-2',
+        provider: 'gmail',
+        email: 'rh@gmail.com',
+        server: null,
+        connectedAt: new Date(0),
+        expired: true,
+        mine: true,
+        shared: false,
+        canRead: true,
+        connectedBy: null,
+        canDisconnect: true,
+      },
+    ]);
+    // The plan decides; null is unlimited.
+    subscriptions.entitlements.mockResolvedValue({ mailboxesLimit: null });
+    expect((await service.list(HOLDER)).limit).toBeNull();
+    const select = prisma.businessMailbox.findMany.mock.calls[0][0].select;
+    expect(select.secret_enc).toBeUndefined();
+    expect(select.refresh_token_enc).toBeUndefined();
+  });
+
+  it('checks the password, then keeps it sealed, on the server that answered', async () => {
+    const { service, prisma, reader } = make();
+    // imap.<domain> does not answer, mail.<domain> does.
+    reader.verify
+      .mockRejectedValueOnce(
+        new MailboxUnreachableError('unreachable', 'ENOTFOUND'),
+      )
+      .mockResolvedValueOnce(undefined);
+    const r = await service.connect(HOLDER, {
+      email: ' RH@Entreprise.cg ',
+      password: 'pass word',
+    });
+    expect(r).toEqual({
+      id: 'mb-new',
+      email: 'rh@entreprise.cg',
+      server: 'mail.entreprise.cg',
+    });
+    expect(reader.verify).toHaveBeenLastCalledWith({
+      host: 'mail.entreprise.cg',
+      port: 993,
+      email: 'rh@entreprise.cg',
+      password: 'pass word',
+    });
+    const up = prisma.businessMailbox.upsert.mock.calls[0][0];
+    expect(up.where).toEqual({
+      business_id_provider_email: {
+        business_id: 'biz-1',
+        provider: 'IMAP',
+        email: 'rh@entreprise.cg',
       },
     });
-    // Revoked like a disconnection; a refusal does not keep it.
-    expect(gmail.revoke).toHaveBeenCalledWith('refresh-1');
-    expect(prisma.businessMailbox.deleteMany).toHaveBeenCalledWith({
-      where: { id: { in: ['mb-old'] } },
+    expect(up.create).toMatchObject({
+      imap_host: 'mail.entreprise.cg',
+      imap_port: 993,
+      expired_at: null,
+    });
+    expect(JSON.stringify(up)).not.toContain('pass word');
+    expect(crypto.open(up.create.secret_enc)).toBe('pass word');
+    // Reconnecting the same address clears its expiry and drops OAuth leftovers.
+    expect(up.update).toMatchObject({
+      expired_at: null,
+      refresh_token_enc: null,
     });
   });
 
-  it('connects only for the session that asked, and only once', async () => {
-    const { service, prisma, gmail } = make();
-    gmail.exchange = jest.fn().mockResolvedValue({
-      access: 'a',
-      refresh: 'r',
-      expiresAt: new Date(),
-      email: 'victim@example.com',
-    });
-    const stateOf = async (memberId?: string) =>
-      new URL(
-        (await service.connectUrl('p-1', 'gmail', memberId)).url,
-      ).searchParams.get('state')!;
-
-    // Sent to someone else: no session, or another one, in their browser.
-    for (const session of [
-      null,
-      { profileId: 'p-other', memberId: null },
-      { profileId: 'p-1', memberId: 'm-9' },
-    ]) {
-      await expect(
-        service.complete('gmail', 'code', await stateOf(), session),
-      ).rejects.toMatchObject({ reason: 'session' });
-    }
-    expect(gmail.exchange).not.toHaveBeenCalled();
-
-    // A member's link, back in that member's session; then never again.
-    const state = await stateOf('m-7');
-    const member = { profileId: 'p-1', memberId: 'm-7' };
-    await service.complete('gmail', 'code', state, member);
-    await expect(
-      service.complete('gmail', 'code', state, member),
-    ).rejects.toMatchObject({ reason: 'session' });
-    expect(prisma.businessMailbox.upsert).toHaveBeenCalledTimes(1);
-  });
-
-  it('refuses a forged, foreign or expired state', async () => {
+  it('keeps the other mailboxes, and retires a Gmail one from before', async () => {
     const { service, prisma } = make();
+    const fetchMock = jest
+      .spyOn(global, 'fetch')
+      .mockResolvedValue(new Response('', { status: 200 }));
+    prisma.businessMailbox.findMany.mockResolvedValue([
+      box({
+        id: 'mb-old',
+        provider: 'GMAIL',
+        refresh_token_enc: crypto.seal('1//refresh'),
+        secret_enc: null,
+      }),
+    ]);
+    await service.connect(HOLDER, { email: 'rh@entreprise.cg', password: 'x' });
+    expect(prisma.businessMailbox.findMany).toHaveBeenCalledWith({
+      where: { business_id: 'biz-1', provider: 'GMAIL' },
+    });
+    expect(fetchMock.mock.calls[0][0] as string).toBe(
+      'https://oauth2.googleapis.com/revoke?token=1%2F%2Frefresh',
+    );
+    expect(prisma.businessMailbox.delete).toHaveBeenCalledTimes(1);
+    expect(prisma.businessMailbox.delete).toHaveBeenCalledWith({
+      where: { id: 'mb-old' },
+    });
+    fetchMock.mockRestore();
+  });
+
+  it('connects as many mailboxes as the plan allows, the same address again always', async () => {
+    const { service, prisma, reader, subscriptions } = make();
+    prisma.businessMailbox.count.mockResolvedValue(3);
     await expect(
-      service.complete('gmail', 'code', 'not-a-jwt', null),
-    ).rejects.toBeInstanceOf(BadRequestException);
-    // Signed for another purpose (no mailbox audience).
-    const other = await jwt.signAsync({ b: 'biz-1', p: 'p-1', v: 'gmail' });
+      service.connect(HOLDER, { email: 'rh4@entreprise.cg', password: 'x' }),
+    ).rejects.toMatchObject({ response: { code: 'MAILBOX_LIMIT' } });
+    expect(reader.verify).not.toHaveBeenCalled();
+    expect(prisma.businessMailbox.count).toHaveBeenCalledWith({
+      where: { business_id: 'biz-1', provider: 'IMAP' },
+    });
+
+    // Its own address again: a new password, not a new mailbox.
+    prisma.businessMailbox.findFirst.mockResolvedValue({ person: 'holder' });
     await expect(
-      service.complete('gmail', 'code', other, null),
-    ).rejects.toBeInstanceOf(BadRequestException);
-    const expired = await jwt.signAsync(
-      { b: 'biz-1', p: 'p-1', v: 'gmail', n: 'x' },
-      { audience: 'rabotka-mailbox-connect', expiresIn: -10 },
+      service.connect(HOLDER, { email: 'rh@entreprise.cg', password: 'x' }),
+    ).resolves.toMatchObject({ email: 'rh@entreprise.cg' });
+
+    // Not in the plan; unlimited.
+    prisma.businessMailbox.findFirst.mockResolvedValue(null);
+    subscriptions.entitlements.mockResolvedValue({ mailboxesLimit: 0 });
+    await expect(
+      service.connect(HOLDER, { email: 'rh4@entreprise.cg', password: 'x' }),
+    ).rejects.toMatchObject({ response: { code: 'MAILBOX_NOT_INCLUDED' } });
+    subscriptions.entitlements.mockResolvedValue({ mailboxesLimit: null });
+    prisma.businessMailbox.count.mockResolvedValue(40);
+    await expect(
+      service.connect(HOLDER, { email: 'rh4@entreprise.cg', password: 'x' }),
+    ).resolves.toMatchObject({ email: 'rh4@entreprise.cg' });
+  });
+
+  it('shares a mailbox with the team, but not with its Évaluateurs', async () => {
+    const { service, prisma, reader } = make();
+    // Its person shares it.
+    prisma.businessMailbox.findFirst.mockResolvedValueOnce(box());
+    await expect(service.share(HOLDER, 'mb-1', true)).resolves.toEqual({
+      id: 'mb-1',
+      shared: true,
+    });
+    expect(prisma.businessMailbox.update).toHaveBeenCalledWith({
+      where: { id: 'mb-1' },
+      data: { shared: true },
+    });
+
+    // A Recruteur reads it, lists it as readable, imports from it.
+    prisma.businessMailbox.findFirst.mockResolvedValue(box({ shared: true }));
+    reader.listCvMails.mockResolvedValue({ mails: [], next: null });
+    await expect(service.mails(RECRUITER, 'mb-1')).resolves.toEqual({
+      mails: [],
+      next: null,
+    });
+    prisma.businessMailbox.findMany.mockResolvedValue([
+      { ...box({ shared: true }), created_at: new Date(0) },
+    ]);
+    expect((await service.list(RECRUITER)).mailboxes[0]).toMatchObject({
+      mine: false,
+      shared: true,
+      canRead: true,
+      canDisconnect: false,
+    });
+    reader.attachment.mockResolvedValue({
+      name: 'CV.pdf',
+      mime: 'application/pdf',
+      buffer: Buffer.from('%PDF-1.7'),
+    });
+    await expect(
+      service.download(RECRUITER, [
+        { mailboxId: 'mb-1', messageId: '7:1', attachmentId: '2' },
+      ]),
+    ).resolves.toHaveLength(1);
+
+    // An Évaluateur does not; nor does a member removed from the team.
+    for (const member of [{ role: 'REVIEWER' }, null]) {
+      prisma.businessMember.findFirst.mockResolvedValue(member);
+      await expect(service.mails(RECRUITER, 'mb-1')).rejects.toBeInstanceOf(
+        ForbiddenException,
+      );
+      expect((await service.list(RECRUITER)).mailboxes[0].canRead).toBe(false);
+    }
+
+    // A first connection is private unless asked; a reconnection keeps it.
+    prisma.businessMailbox.findFirst.mockResolvedValue(null);
+    await service.connect(HOLDER, { email: 'a@entreprise.cg', password: 'x' });
+    await service.connect(HOLDER, {
+      email: 'b@entreprise.cg',
+      password: 'x',
+      shared: true,
+    });
+    const [first, second] = prisma.businessMailbox.upsert.mock.calls.map(
+      (c: any[]) => c[0],
+    );
+    expect(first.create.shared).toBeUndefined();
+    expect(first.update.shared).toBeUndefined();
+    expect(second.create.shared).toBe(true);
+  });
+
+  it('keeps a mailbox to the person who connected it', async () => {
+    const { service, prisma, reader } = make();
+    // A Recruteur connects its own: stored as its member id.
+    await service.connect(RECRUITER, {
+      email: 'awa@entreprise.cg',
+      password: 'x',
+    });
+    expect(prisma.businessMailbox.upsert.mock.calls[0][0].create.person).toBe(
+      'm-2',
+    );
+
+    // Someone else's address cannot be taken over, even with its password.
+    prisma.businessMailbox.findFirst.mockResolvedValueOnce({
+      person: 'holder',
+    });
+    expect(
+      await codeOf(
+        service.connect(RECRUITER, {
+          email: 'rh@entreprise.cg',
+          password: 'x',
+        }),
+      ),
+    ).toEqual({ status: 422, code: 'MAILBOX_TAKEN' });
+
+    // The holder's mailbox: listed to the Recruteur with its name, never read.
+    prisma.businessMailbox.findFirst.mockResolvedValue(box());
+    await expect(service.mails(RECRUITER, 'mb-1')).rejects.toBeInstanceOf(
+      ForbiddenException,
     );
     await expect(
-      service.complete('gmail', 'code', expired, null),
+      service.preview(RECRUITER, 'mb-1', '7:1', '2'),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    prisma.businessMailbox.findMany.mockResolvedValue([box()]);
+    await expect(
+      service.download(RECRUITER, [
+        { mailboxId: 'mb-1', messageId: '7:1', attachmentId: '2' },
+      ]),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(service.disconnect(RECRUITER, 'mb-1')).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
+    expect(reader.listCvMails).not.toHaveBeenCalled();
+    expect(reader.attachment).not.toHaveBeenCalled();
+    expect(prisma.businessMailbox.delete).not.toHaveBeenCalled();
+
+    prisma.businessMailbox.findMany.mockResolvedValue([
+      { ...box(), created_at: new Date(0) },
+    ]);
+    prisma.businessMember.findMany.mockResolvedValue([
+      { id: 'm-1', name: 'Jean Luc', is_owner: true },
+    ]);
+    const [listed] = (await service.list(RECRUITER)).mailboxes;
+    expect(listed).toMatchObject({
+      mine: false,
+      canRead: false,
+      connectedBy: 'Jean Luc',
+      canDisconnect: false,
+    });
+    // Nor shared by anyone but its person.
+    prisma.businessMailbox.findFirst.mockResolvedValueOnce(box());
+    await expect(service.share(RECRUITER, 'mb-1', true)).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
+
+    // An Administrateur may disconnect it, still not read it.
+    prisma.businessMember.findFirst.mockResolvedValue({ role: 'ADMIN' });
+    expect((await service.list(RECRUITER)).mailboxes[0].canDisconnect).toBe(
+      true,
+    );
+    await expect(service.disconnect(RECRUITER, 'mb-1')).resolves.toEqual({
+      ok: true,
+    });
+    await expect(service.mails(RECRUITER, 'mb-1')).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
+  });
+
+  it('explains a refused password, and an app password where one is needed', async () => {
+    const { service, reader } = make();
+    reader.verify.mockRejectedValue(
+      new MailboxAuthError('Invalid credentials'),
+    );
+    expect(
+      await codeOf(
+        service.connect(HOLDER, { email: 'rh@entreprise.cg', password: 'x' }),
+      ),
+    ).toEqual({ status: 422, code: 'MAILBOX_AUTH' });
+
+    (service.discover as jest.Mock).mockResolvedValue({
+      kind: 'servers',
+      servers: [gmailServer],
+    });
+    expect(
+      await codeOf(
+        service.connect(HOLDER, { email: 'awa@gmail.com', password: 'x' }),
+      ),
+    ).toEqual({ status: 422, code: 'MAILBOX_APP_PASSWORD' });
+  });
+
+  it('stops trying after 10 refused passwords in an hour', async () => {
+    const { service, reader, redis } = make();
+    reader.verify.mockRejectedValue(new MailboxAuthError());
+    for (let i = 0; i < 10; i++) {
+      await codeOf(
+        service.connect(HOLDER, {
+          email: 'rh@entreprise.cg',
+          password: `x${i}`,
+        }),
+      );
+    }
+    expect(redis.data.get('mailbox:failed-logins:biz-1')).toBe(10);
+    reader.verify.mockClear();
+    expect(
+      await codeOf(
+        service.connect(HOLDER, {
+          email: 'rh@entreprise.cg',
+          password: 'right',
+        }),
+      ),
+    ).toEqual({ status: 429, code: 'MAILBOX_TOO_MANY_ATTEMPTS' });
+    expect(reader.verify).not.toHaveBeenCalled();
+  });
+
+  it('reads the servers of the host the business picked', async () => {
+    const { service, reader } = make();
+    service.hostServers = jest.fn().mockResolvedValue({
+      kind: 'servers',
+      servers: [gmailServer],
+    });
+    await service.connect(HOLDER, {
+      email: 'rh@entreprise.cg',
+      password: 'abcdefghijklmnop',
+      provider: 'google',
+    });
+    expect(service.hostServers).toHaveBeenCalledWith(
+      'google',
+      'rh@entreprise.cg',
+    );
+    expect(service.discover).not.toHaveBeenCalled();
+    expect(reader.verify).toHaveBeenCalledWith(
+      expect.objectContaining({ host: 'imap.gmail.com' }),
+    );
+  });
+
+  it('says why a mailbox cannot be connected', async () => {
+    const { service, reader } = make();
+    (service.discover as jest.Mock).mockResolvedValueOnce({
+      kind: 'unsupported',
+      service: 'microsoft',
+    });
+    expect(
+      await codeOf(
+        service.connect(HOLDER, { email: 'a@outlook.com', password: 'x' }),
+      ),
+    ).toEqual({ status: 422, code: 'MAILBOX_MICROSOFT' });
+
+    reader.verify.mockRejectedValue(
+      new MailboxUnreachableError('unreachable', 'timeout'),
+    );
+    expect(
+      await codeOf(
+        service.connect(HOLDER, { email: 'rh@entreprise.cg', password: 'x' }),
+      ),
+    ).toEqual({ status: 422, code: 'MAILBOX_SERVER_NOT_FOUND' });
+    expect(
+      await codeOf(
+        service.connect(HOLDER, {
+          email: 'rh@entreprise.cg',
+          password: 'x',
+          host: 'mail.hebergeur.cg',
+          port: 143,
+        }),
+      ),
+    ).toEqual({ status: 422, code: 'MAILBOX_UNREACHABLE' });
+    expect(reader.verify).toHaveBeenLastCalledWith(
+      expect.objectContaining({ host: 'mail.hebergeur.cg', port: 143 }),
+    );
+
+    reader.verify.mockRejectedValue(
+      new MailboxUnreachableError('insecure', 'cert'),
+    );
+    expect(
+      await codeOf(
+        service.connect(HOLDER, { email: 'rh@entreprise.cg', password: 'x' }),
+      ),
+    ).toEqual({ status: 422, code: 'MAILBOX_INSECURE' });
+
+    await expect(
+      service.connect(HOLDER, {
+        email: 'rh@entreprise.cg',
+        password: 'x',
+        host: 'http://x',
+      }),
     ).rejects.toBeInstanceOf(BadRequestException);
-    expect(prisma.businessMailbox.upsert).not.toHaveBeenCalled();
   });
 
   it('reads only its own mailboxes', async () => {
     const { service, prisma } = make();
     prisma.businessMailbox.findFirst.mockResolvedValue(null);
-    await expect(service.mails('p-1', 'mb-x')).rejects.toBeInstanceOf(
+    await expect(service.mails(HOLDER, 'mb-x')).rejects.toBeInstanceOf(
       NotFoundException,
     );
     expect(prisma.businessMailbox.findFirst).toHaveBeenCalledWith({
       where: { id: 'mb-x', business_id: 'biz-1' },
     });
-
     prisma.businessMailbox.findMany.mockResolvedValue([]);
     await expect(
-      service.download('p-1', [
+      service.download(HOLDER, [
         { mailboxId: 'mb-x', messageId: 'm', attachmentId: 'a' },
       ]),
     ).rejects.toBeInstanceOf(NotFoundException);
   });
 
+  it('reads with the opened password', async () => {
+    const { service, prisma, reader } = make();
+    prisma.businessMailbox.findFirst.mockResolvedValue(box());
+    reader.listCvMails.mockResolvedValue({ mails: [], next: null });
+    await service.mails(HOLDER, 'mb-1', 'comptable', '7:12');
+    expect(reader.listCvMails).toHaveBeenCalledWith(
+      {
+        host: 'imap.entreprise.cg',
+        port: 993,
+        email: 'rh@entreprise.cg',
+        password: 'app-password',
+      },
+      { q: 'comptable', page: '7:12' },
+    );
+    expect(prisma.businessMailbox.update).toHaveBeenCalledWith({
+      where: { id: 'mb-1' },
+      data: { last_used_at: expect.any(Date) },
+    });
+  });
+
   it('reads the ticked attachments into files', async () => {
-    const { service, prisma, gmail } = make();
+    const { service, prisma, reader } = make();
     prisma.businessMailbox.findMany.mockResolvedValue([box()]);
-    gmail.attachment = jest.fn().mockResolvedValue({
+    reader.attachment.mockResolvedValue({
       name: 'CV Awa.pdf',
       mime: 'application/pdf',
       buffer: Buffer.from('%PDF-1.7'),
     });
-    const files = await service.download('p-1', [
-      { mailboxId: 'mb-1', messageId: 'm1', attachmentId: '2' },
+    const files = await service.download(HOLDER, [
+      { mailboxId: 'mb-1', messageId: '7:40', attachmentId: '2' },
     ]);
-    expect(gmail.attachment).toHaveBeenCalledWith('access-1', 'm1', '2');
+    expect(reader.attachment).toHaveBeenCalledWith(
+      expect.objectContaining({ password: 'app-password' }),
+      '7:40',
+      '2',
+    );
     expect(files).toEqual([
       {
         originalname: 'CV Awa.pdf',
@@ -323,41 +703,39 @@ describe('MailboxService', () => {
     ]);
   });
 
-  it('previews a PDF or a photo, by its bytes, and nothing else', async () => {
-    const { service, prisma, gmail } = make();
+  it('previews a PDF, a Word file or a photo, by its bytes, and nothing else', async () => {
+    const { service, prisma, reader } = make();
     prisma.businessMailbox.findFirst.mockResolvedValue(box());
-    gmail.attachment = jest.fn().mockResolvedValue({
+    reader.attachment.mockResolvedValue({
       name: 'CV Awa.pdf',
       mime: 'application/octet-stream',
       buffer: Buffer.from('%PDF-1.7 a real enough cv'),
     });
     await expect(
-      service.preview('p-1', 'mb-1', 'm1', '2'),
-    ).resolves.toMatchObject({ name: 'CV Awa.pdf', type: 'application/pdf' });
-
-    // A .docx is served too: the business app draws it in the page.
-    gmail.attachment.mockResolvedValue({
+      service.preview(HOLDER, 'mb-1', '7:1', '2'),
+    ).resolves.toMatchObject({
+      name: 'CV Awa.pdf',
+      type: 'application/pdf',
+    });
+    reader.attachment.mockResolvedValue({
       name: 'cv.docx',
       mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
       buffer: minimalDocx(),
     });
     await expect(
-      service.preview('p-1', 'mb-1', 'm1', '3'),
+      service.preview(HOLDER, 'mb-1', '7:1', '3'),
     ).resolves.toMatchObject({ name: 'cv.docx' });
-
-    // A page dressed up as a PDF is not served.
-    gmail.attachment.mockResolvedValue({
+    reader.attachment.mockResolvedValue({
       name: 'cv.pdf',
       mime: 'application/pdf',
       buffer: Buffer.from('<html><script>alert(1)</script>'),
     });
     await expect(
-      service.preview('p-1', 'mb-1', 'm1', '4'),
+      service.preview(HOLDER, 'mb-1', '7:1', '4'),
     ).rejects.toBeInstanceOf(UnsupportedMediaTypeException);
-
-    prisma.businessMailbox.findFirst.mockResolvedValue(null);
+    reader.attachment.mockRejectedValue(new Error('Attachment not found'));
     await expect(
-      service.preview('p-1', 'mb-x', 'm1', '2'),
+      service.preview(HOLDER, 'mb-1', '7:1', '9'),
     ).rejects.toBeInstanceOf(NotFoundException);
   });
 
@@ -365,152 +743,56 @@ describe('MailboxService', () => {
     const { service } = make();
     const ref = { mailboxId: 'mb-1', messageId: 'm', attachmentId: 'a' };
     await expect(
-      service.download('p-1', Array(6).fill(ref)),
+      service.download(HOLDER, Array(6).fill(ref)),
     ).rejects.toBeInstanceOf(BadRequestException);
   });
 
-  it('refreshes an expired access token and keeps the new one', async () => {
-    const { service, prisma, gmail } = make();
-    prisma.businessMailbox.findFirst.mockResolvedValue(
-      box({ access_expires_at: new Date(Date.now() - 1000) }),
-    );
-    gmail.refresh = jest.fn().mockResolvedValue({
-      access: 'access-2',
-      expiresAt: new Date(Date.now() + 3_600_000),
-    });
-    gmail.listCvMails = jest.fn().mockResolvedValue({ mails: [], next: null });
-    await service.mails('p-1', 'mb-1', 'serveur');
-    expect(gmail.refresh).toHaveBeenCalledWith('refresh-1');
-    expect(gmail.listCvMails).toHaveBeenCalledWith('access-2', {
-      q: 'serveur',
-      page: undefined,
-    });
-    const saved = prisma.businessMailbox.update.mock.calls[0][0].data;
-    expect(crypto.open(saved.access_token_enc)).toBe('access-2');
-  });
-
-  it('tries a refused access token once more after a refresh', async () => {
-    const { service, prisma, gmail } = make();
+  it('asks to reconnect when the password is refused, and remembers it', async () => {
+    const { service, prisma, reader } = make();
     prisma.businessMailbox.findFirst.mockResolvedValue(box());
-    gmail.refresh = jest.fn().mockResolvedValue({
-      access: 'access-2',
-      expiresAt: new Date(Date.now() + 3_600_000),
-    });
-    gmail.listCvMails = jest
-      .fn()
-      .mockRejectedValueOnce(new MailboxAuthError())
-      .mockResolvedValueOnce({ mails: [], next: null });
-    await expect(service.mails('p-1', 'mb-1')).resolves.toEqual({
-      mails: [],
-      next: null,
-    });
-    expect(gmail.listCvMails).toHaveBeenLastCalledWith('access-2', {
-      q: undefined,
-      page: undefined,
-    });
-  });
-
-  it('asks to reconnect when the refresh token is refused', async () => {
-    const { service, prisma, gmail } = make();
-    prisma.businessMailbox.findFirst.mockResolvedValue(
-      box({ access_expires_at: new Date(0) }),
-    );
-    gmail.refresh = jest.fn().mockRejectedValue(new MailboxAuthError());
-    await expect(service.mails('p-1', 'mb-1')).rejects.toBeInstanceOf(
+    reader.listCvMails.mockRejectedValue(new MailboxAuthError());
+    await expect(service.mails(HOLDER, 'mb-1')).rejects.toBeInstanceOf(
       ConflictException,
     );
     expect(prisma.businessMailbox.update).toHaveBeenCalledWith({
       where: { id: 'mb-1' },
-      data: { expired_at: expect.any(Date), access_token_enc: null },
+      data: { expired_at: expect.any(Date) },
     });
-    // Once expired, it is not tried again.
-    prisma.businessMailbox.findFirst.mockResolvedValue(
-      box({ expired_at: new Date() }),
-    );
-    gmail.refresh.mockClear();
-    await expect(service.mails('p-1', 'mb-1')).rejects.toBeInstanceOf(
-      ConflictException,
-    );
-    expect(gmail.refresh).not.toHaveBeenCalled();
+
+    // Expired, or a Gmail connection from before: not read at all.
+    reader.listCvMails.mockClear();
+    for (const over of [
+      { expired_at: new Date() },
+      { provider: 'GMAIL', secret_enc: null },
+    ]) {
+      prisma.businessMailbox.findFirst.mockResolvedValue(box(over));
+      await expect(service.mails(HOLDER, 'mb-1')).rejects.toBeInstanceOf(
+        ConflictException,
+      );
+    }
+    expect(reader.listCvMails).not.toHaveBeenCalled();
   });
 
-  it('revokes, then forgets, a disconnected mailbox', async () => {
-    const { service, prisma, gmail } = make();
+  it('says a server that does not answer is down for now, not expired', async () => {
+    const { service, prisma, reader } = make();
     prisma.businessMailbox.findFirst.mockResolvedValue(box());
-    gmail.revoke = jest.fn().mockRejectedValue(new Error('network'));
-    await expect(service.disconnect('p-1', 'mb-1')).resolves.toEqual({
+    reader.listCvMails.mockRejectedValue(
+      new MailboxUnreachableError('unreachable', 'timeout'),
+    );
+    await expect(service.mails(HOLDER, 'mb-1')).rejects.toBeInstanceOf(
+      ServiceUnavailableException,
+    );
+    expect(prisma.businessMailbox.update).not.toHaveBeenCalled();
+  });
+
+  it('forgets a disconnected mailbox, its password with it', async () => {
+    const { service, prisma } = make();
+    prisma.businessMailbox.findFirst.mockResolvedValue(box());
+    await expect(service.disconnect(HOLDER, 'mb-1')).resolves.toEqual({
       ok: true,
     });
-    expect(gmail.revoke).toHaveBeenCalledWith('refresh-1');
     expect(prisma.businessMailbox.delete).toHaveBeenCalledWith({
       where: { id: 'mb-1' },
     });
-  });
-});
-
-describe('connection failures with a reason', () => {
-  const fetchMock = jest.fn();
-  const realFetch = global.fetch;
-  beforeEach(() => {
-    fetchMock.mockReset();
-    global.fetch = fetchMock;
-  });
-  afterAll(() => {
-    global.fetch = realFetch;
-  });
-  const json = (body: unknown, status = 200) =>
-    new Response(JSON.stringify(body), { status });
-
-  it('Gmail: the mail permission unticked on the consent screen', async () => {
-    const { GmailProvider } = await import('../providers/gmail.provider');
-    fetchMock.mockResolvedValueOnce(
-      json({
-        access_token: 'a',
-        refresh_token: 'r',
-        expires_in: 3600,
-        scope: 'openid',
-      }),
-    );
-    await expect(
-      new GmailProvider('id', 'secret').exchange('code', 'https://x/cb'),
-    ).rejects.toMatchObject({ name: 'MailboxConnectError', reason: 'scope' });
-  });
-
-  it('Gmail: the API not turned on for the project', async () => {
-    const { GmailProvider } = await import('../providers/gmail.provider');
-    fetchMock
-      .mockResolvedValueOnce(
-        json({
-          access_token: 'a',
-          refresh_token: 'r',
-          expires_in: 3600,
-          scope: 'https://www.googleapis.com/auth/gmail.readonly',
-        }),
-      )
-      .mockResolvedValueOnce(
-        json(
-          {
-            error: {
-              code: 403,
-              message:
-                'Gmail API has not been used in project 123 before or it is disabled.',
-              status: 'PERMISSION_DENIED',
-              details: [{ reason: 'SERVICE_DISABLED' }],
-            },
-          },
-          403,
-        ),
-      );
-    await expect(
-      new GmailProvider('id', 'secret').exchange('code', 'https://x/cb'),
-    ).rejects.toMatchObject({ reason: 'api_disabled' });
-  });
-
-  it('keeps a failure open and says why', () => {
-    const page = callbackPage('scope');
-    expect(page).toContain('cochez la case');
-    expect(page).toContain('{ rabotkaMailbox: "scope" }');
-    expect(page).not.toContain('window.close');
-    expect(callbackPage('connected')).toContain('window.close');
   });
 });

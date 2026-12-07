@@ -3732,6 +3732,9 @@ model BusinessPlan {
   recruiters_limit      Int?     @default(0)
   /// Évaluateurs a business may invite. Null: unlimited; 0: none.
   reviewers_limit       Int?     @default(0)
+  /// Mailboxes the team may connect, all together, to import CVs from.
+  /// Null: unlimited; 0: not included.
+  mailboxes_limit       Int?     @default(3)
   is_active             Boolean  @default(true)
   sort_order            Int      @default(0)
   /// Deleted by an admin: hidden everywhere, kept for the periods and payments that point to it.
@@ -4230,11 +4233,14 @@ model ApplicationAssessment {
 
 /// A mail service a business reads candidates' CVs from.
 enum MailProvider {
+  /// Gmail by OAuth: retired, its rows revoked and deleted (scripts/retire-gmail-mailboxes.ts).
   GMAIL
+  /// Any mailbox, read over IMAP with its address and (application) password.
+  IMAP
 }
 
-/// A mailbox a business connected (OAuth) to pick CVs from its e-mails for
-/// « Analyse de CV ». Only the tokens are kept, encrypted (MAILBOX_TOKEN_KEY):
+/// A mailbox a business connected to pick CVs from its e-mails for
+/// « Analyse de CV ». Only the password is kept, encrypted (MAILBOX_TOKEN_KEY):
 /// mails are read on demand, never stored.
 enum BusinessCreditKind {
   CV
@@ -4330,11 +4336,23 @@ model BusinessMailbox {
   /// The account's address, shown to the business.
   email                   String
   connected_by_profile_id String       @db.Uuid
-  refresh_token_enc       String       @db.Text
+  /// Who connected it, as LinkedIn accounts: the team member's id, or
+  /// « holder » for the account holder. Only that person reads its mails.
+  person                  String       @default("holder")
+  /// Shared with the team (« recrutement@… »): the account holder, the
+  /// Administrateurs and the Recruteurs read it too. Only its person sets it.
+  shared                  Boolean      @default(false)
+  /// IMAP: the server the address is read on (implicit TLS, or STARTTLS on 143).
+  imap_host               String?
+  imap_port               Int?
+  /// IMAP: the (application) password, sealed with MAILBOX_TOKEN_KEY.
+  secret_enc              String?      @db.Text
+  /// GMAIL (OAuth, being retired): its tokens, sealed.
+  refresh_token_enc       String?      @db.Text
   access_token_enc        String?      @db.Text
   access_expires_at       DateTime?
-  /// The provider refused the refresh token (revoked, password changed): the
-  /// business must connect it again.
+  /// The server refused the password (changed, app password deleted), or the
+  /// Gmail token was revoked: the business must connect it again.
   expired_at              DateTime?
   last_used_at            DateTime?
 

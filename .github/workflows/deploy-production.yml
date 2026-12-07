@@ -324,10 +324,8 @@ jobs:
           LANGFUSE_SECRET_KEY=$(echo "$VAULT_SECRET" | jq -r '.LANGFUSE_SECRET_KEY // ""')
           LANGFUSE_BASE_URL=https://cloud.langfuse.com
           LANGFUSE_TRACING_ENVIRONMENT=production
-          # « Analyse de CV » mailboxes (Gmail OAuth). Optional: a provider
-          # with no client id and secret, or no MAILBOX_TOKEN_KEY, is simply not offered.
-          GOOGLE_MAIL_CLIENT_ID=$(echo "$VAULT_SECRET" | jq -r '.GOOGLE_MAIL_CLIENT_ID // ""')
-          GOOGLE_MAIL_CLIENT_SECRET=$(echo "$VAULT_SECRET" | jq -r '.GOOGLE_MAIL_CLIENT_SECRET // ""')
+          # « Analyse de CV » mailboxes (IMAP): seals their passwords. Optional:
+          # without it, connecting a mailbox is simply not offered.
           MAILBOX_TOKEN_KEY=$(echo "$VAULT_SECRET" | jq -r '.MAILBOX_TOKEN_KEY // ""')
           # « Publier sur LinkedIn » (a team member's own account; tokens sealed
           # with MAILBOX_TOKEN_KEY). Optional: blank means the feature is not offered.

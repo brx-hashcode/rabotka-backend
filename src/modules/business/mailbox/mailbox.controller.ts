@@ -1,12 +1,11 @@
 import {
-  BadRequestException,
+  Body,
   Controller,
   Delete,
   Get,
-  Inject,
-  Logger,
   Param,
   ParseUUIDPipe,
+  Patch,
   Post,
   Query,
   Req,
@@ -15,32 +14,18 @@ import {
 } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import type { Request, Response } from 'express';
-import { ConfigService } from '@nestjs/config';
-import { JwtService } from '@nestjs/jwt';
-import type Redis from 'ioredis';
-import { PrismaService } from '../../../common/services/prisma/prisma.service';
-import { REDIS_CONNECTION } from '../../../common/services/redis/redis.constants';
-import { callbackSession } from '../connect-session';
+import type { Response } from 'express';
 import { ProfileAuthGuard } from '../../auth/guards/profile-auth.guard';
 import { BusinessProfileGuard } from '../../auth/guards/business-profile.guard';
 import { KycVerifiedGuard } from '../../auth/guards/kyc-verified.guard';
 import type { ProfileAuthenticatedRequest } from '../../auth/guards/jwt-auth.guard';
-import { Public } from '../../auth/decorators/public.decorator';
-import { MailboxMailsQueryDto } from './dto/mailbox.dto';
-import { callbackPage, type CallbackStatus } from './mailbox-callback-page';
-import { MailboxConnectError } from './providers/mail-provider';
 import {
-  MailboxService,
-  PROVIDER_OF,
-  type ProviderSlug,
-} from './mailbox.service';
+  ConnectMailboxDto,
+  MailboxMailsQueryDto,
+  ShareMailboxDto,
+} from './dto/mailbox.dto';
+import { callerOf, MailboxService } from './mailbox.service';
 import { OpenToBlockedBusiness } from '../../auth/decorators/open-to-blocked-business.decorator';
-
-function slug(value: string): ProviderSlug {
-  if (value in PROVIDER_OF) return value as ProviderSlug;
-  throw new BadRequestException('Messagerie inconnue.');
-}
 
 /** The mailboxes a business picks CVs from, for « Analyse de CV ». */
 @ApiTags('Business')
@@ -55,23 +40,35 @@ export class MailboxController {
     summary: 'Its connected mailboxes, and which can be connected',
   })
   list(@Req() req: ProfileAuthenticatedRequest) {
-    return this.mailboxes.list(req.user.profileId);
+    return this.mailboxes.list(callerOf(req.user));
   }
 
-  @Post(':provider/connect')
+  @Post()
   // Reaches candidates or uses the plan: only once the organisation is approved.
   @UseGuards(KycVerifiedGuard)
-  @Throttle({ default: { limit: 10, ttl: 60_000 } })
-  @ApiOperation({ summary: 'The consent screen to open (gmail)' })
+  // Each try logs in to a mail server: few, so it cannot test passwords.
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @ApiOperation({
+    summary: 'Connect a mailbox by its address and (application) password',
+  })
   connect(
     @Req() req: ProfileAuthenticatedRequest,
-    @Param('provider') provider: string,
+    @Body() body: ConnectMailboxDto,
   ) {
-    return this.mailboxes.connectUrl(
-      req.user.profileId,
-      slug(provider),
-      req.user.memberId,
-    );
+    return this.mailboxes.connect(callerOf(req.user), body);
+  }
+
+  @Patch(':id')
+  @ApiOperation({
+    summary:
+      'Share a mailbox with the team, or keep it private (by whoever connected it)',
+  })
+  share(
+    @Req() req: ProfileAuthenticatedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: ShareMailboxDto,
+  ) {
+    return this.mailboxes.share(callerOf(req.user), id, body.shared);
   }
 
   @Get(':id/mails')
@@ -82,7 +79,7 @@ export class MailboxController {
     @Param('id', ParseUUIDPipe) id: string,
     @Query() query: MailboxMailsQueryDto,
   ) {
-    return this.mailboxes.mails(req.user.profileId, id, query.q, query.page);
+    return this.mailboxes.mails(callerOf(req.user), id, query.q, query.page);
   }
 
   @Get(':id/mails/:messageId/attachments/:attachmentId')
@@ -98,7 +95,7 @@ export class MailboxController {
     @Res() res: Response,
   ): Promise<void> {
     const file = await this.mailboxes.preview(
-      req.user.profileId,
+      callerOf(req.user),
       id,
       messageId.slice(0, 500),
       attachmentId.slice(0, 500),
@@ -118,70 +115,11 @@ export class MailboxController {
 
   @Delete(':id')
   @OpenToBlockedBusiness()
-  @ApiOperation({ summary: 'Disconnect a mailbox (its tokens are revoked)' })
+  @ApiOperation({ summary: 'Disconnect a mailbox (its password is forgotten)' })
   disconnect(
     @Req() req: ProfileAuthenticatedRequest,
     @Param('id', ParseUUIDPipe) id: string,
   ) {
-    return this.mailboxes.disconnect(req.user.profileId, id);
-  }
-}
-
-/** Where Google sends the business back after consenting. */
-@ApiTags('Public')
-@Controller('public/mailbox')
-export class MailboxCallbackController {
-  private readonly logger = new Logger(MailboxCallbackController.name);
-
-  constructor(
-    private readonly mailboxes: MailboxService,
-    private readonly jwt: JwtService,
-    private readonly config: ConfigService,
-    private readonly prisma: PrismaService,
-    @Inject(REDIS_CONNECTION) private readonly redis: Redis,
-  ) {}
-
-  @Public()
-  @Get('callback/:provider')
-  @Throttle({ default: { limit: 20, ttl: 60_000 } })
-  @ApiOperation({ summary: 'OAuth redirect of a mailbox connection' })
-  async callback(
-    @Param('provider') provider: string,
-    @Query('code') code: string | undefined,
-    @Query('state') state: string | undefined,
-    @Query('error') error: string | undefined,
-    @Req() req: Request,
-    @Res() res: Response,
-  ): Promise<void> {
-    let status: CallbackStatus = 'error';
-    if (error === 'access_denied') {
-      status = 'denied';
-    } else if (code && state && !error) {
-      try {
-        const session = await callbackSession(
-          {
-            jwt: this.jwt,
-            config: this.config,
-            redis: this.redis,
-            prisma: this.prisma,
-          },
-          req,
-        );
-        await this.mailboxes.complete(slug(provider), code, state, session);
-        status = 'connected';
-      } catch (err) {
-        if (err instanceof MailboxConnectError) status = err.reason;
-        this.logger.warn(
-          `Mailbox connection failed (${provider}): ${String(err)}`,
-        );
-      }
-    }
-    res.setHeader('Content-Type', 'text/html; charset=utf-8');
-    res.setHeader('Cache-Control', 'no-store');
-    res.setHeader(
-      'Content-Security-Policy',
-      "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'",
-    );
-    res.send(callbackPage(status));
+    return this.mailboxes.disconnect(callerOf(req.user), id);
   }
 }

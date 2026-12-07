@@ -130,7 +130,8 @@ export class AdminBusinessService {
 
   async mailboxesOf(profileId: string) {
     // The business view already carries no token: address, dates, state.
-    const { mailboxes } = await this.mailboxes.list(profileId);
+    // Seen as the account holder: every mailbox, with who connected it.
+    const { mailboxes } = await this.mailboxes.list({ profileId });
     return mailboxes;
   }
 
@@ -530,7 +531,7 @@ export class AdminBusinessService {
   }
 
   disconnectMailbox(profileId: string, mailboxId: string) {
-    return this.mailboxes.disconnect(profileId, mailboxId);
+    return this.mailboxes.disconnect({ profileId }, mailboxId);
   }
 
   async removePhoto(profileId: string, index: number) {
