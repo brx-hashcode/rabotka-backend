@@ -25,7 +25,14 @@ describe('APPLICANT_PUBLIC_SELECT', () => {
   it('is an allow-list of exactly what the employer screens render', () => {
     // A new Profile column must stay OUT until somebody decides otherwise.
     expect(Object.keys(APPLICANT_PUBLIC_SELECT).sort()).toEqual(
-      ['avatar_url', 'first_name', 'id', 'last_name', 'reliability_score'].sort(),
+      [
+        'avatar_url',
+        'first_name',
+        'id',
+        'last_name',
+        'linkedin_url',
+        'reliability_score',
+      ].sort(),
     );
   });
 
@@ -59,7 +66,9 @@ describe('APPLICANT_PUBLIC_SELECT', () => {
       // the method below, which legitimately loads the whole worker to send a
       // WhatsApp message.
       const rest = source.slice(start + fn.length);
-      const next = rest.search(/\n {2}(private |public )?(async )?[a-zA-Z_]+\(/);
+      const next = rest.search(
+        /\n {2}(private |public )?(async )?[a-zA-Z_]+\(/,
+      );
       const body = rest.slice(0, next === -1 ? undefined : next);
       expect(body).not.toMatch(/worker: true/);
     }

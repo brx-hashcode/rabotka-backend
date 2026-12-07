@@ -610,6 +610,10 @@ model Profile {
   marketing_opt_out_at              DateTime?
 
   avatar_url        String?
+  /// Its public LinkedIn profile, pasted by the worker and normalised to
+  /// https://www.linkedin.com/in/<slug>. Sent with every application. Not
+  /// verified: nothing proves the profile is theirs (decided 2026-12-07).
+  linkedin_url      String?
   vector_indexed_at DateTime?
   portfolio_slug    String?   @unique
 

@@ -74,6 +74,7 @@ import { DocumentModule } from './modules/document/document.module';
 import { ContractModule } from './modules/contract/contract.module';
 import { ResumeModule } from './modules/resume/resume.module';
 import { ProfileCvModule } from './modules/profile-cv/profile-cv.module';
+import { ProfileLinkedinModule } from './modules/profile-linkedin/profile-linkedin.module';
 import { InvoiceModule } from './modules/invoice/invoice.module';
 import { EventModule } from './modules/event/event.module';
 import { EventEmitterModule } from '@nestjs/event-emitter';
@@ -217,6 +218,7 @@ import { HttpOnlyArcjetGuard } from './common/guards/http-only-arcjet.guard';
     ContractModule,
     ResumeModule,
     ProfileCvModule,
+    ProfileLinkedinModule,
     InvoiceModule,
     EventModule,
     DashboardModule,
