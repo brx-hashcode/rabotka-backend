@@ -2359,6 +2359,8 @@ enum ProfileNotificationType {
   // Employer
   NEW_APPLICATION
   APPLICATION_CANCELLED
+  /// An outside candidate withdrew their application (status page).
+  APPLICATION_WITHDRAWN
   MISSION_COMPLETED
   // Both
   CONTACT_UNLOCKED
@@ -4520,6 +4522,8 @@ enum ExternalApplicationStatus {
   PENDING
   RETAINED
   REFUSED
+  /// The candidate withdrew it from their status page.
+  WITHDRAWN
 }
 
 /// How a candidate without a Rabotka account reached the offer: they applied
@@ -4572,6 +4576,8 @@ model ExternalApplication {
   retained_at     DateTime?                 @db.Timestamptz
   refused_at      DateTime?                 @db.Timestamptz
   refusal_message String?                   @db.Text
+  /// The candidate withdrew it from their status page (status WITHDRAWN).
+  withdrawn_at      DateTime?                 @db.Timestamptz
   cv_file_name    String
   cv_mime_type    String
   cv_size_bytes   Int

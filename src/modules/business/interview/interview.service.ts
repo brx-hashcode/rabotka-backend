@@ -46,6 +46,20 @@ export const INTERVIEW_DURATIONS = [15, 30, 45, 60, 90, 120];
 const MIN_LEAD_MS = 15 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+/** An outside application no interview is for: refused, or withdrawn by the candidate. */
+const OUTSIDE_ENDED: ExternalApplicationStatus[] = [
+  ExternalApplicationStatus.REFUSED,
+  ExternalApplicationStatus.WITHDRAWN,
+];
+
+function outsideEnded(status: ExternalApplicationStatus) {
+  return new BadRequestException(
+    status === ExternalApplicationStatus.WITHDRAWN
+      ? 'Le candidat a retiré sa candidature : pas d’entretien.'
+      : 'Cette candidature a été refusée : pas d’entretien.',
+  );
+}
+
 export type InterviewInput = {
   cvResumeId?: string;
   applicationId?: string;
@@ -375,11 +389,11 @@ export class InterviewService {
           },
           {
             cv_resume: {
-              external_application: {
-                status: ExternalApplicationStatus.REFUSED,
-              },
+              external_application: { status: { in: OUTSIDE_ENDED } },
             },
           },
+          // Proposed from the application itself: no CV analysis behind it.
+          { external_application: { status: { in: OUTSIDE_ENDED } } },
         ],
       },
       select: { id: true },
@@ -749,15 +763,11 @@ export class InterviewService {
     const refused = await this.prisma.externalApplication.findFirst({
       where: {
         cv_resume_id: resumeId,
-        status: ExternalApplicationStatus.REFUSED,
+        status: { in: OUTSIDE_ENDED },
       },
-      select: { id: true },
+      select: { id: true, status: true },
     });
-    if (refused) {
-      throw new BadRequestException(
-        'Cette candidature a été refusée : pas d’entretien.',
-      );
-    }
+    if (refused) throw outsideEnded(refused.status);
     const c = (resume.candidate ?? {}) as {
       name?: string | null;
       email?: string | null;
@@ -793,10 +803,8 @@ export class InterviewService {
     if (isTerminalJobOfferStatus(application.job_offer.status)) {
       throw new BadRequestException('Cette offre ne recrute plus.');
     }
-    if (application.status === ExternalApplicationStatus.REFUSED) {
-      throw new BadRequestException(
-        'Cette candidature a été refusée : pas d’entretien.',
-      );
+    if (OUTSIDE_ENDED.includes(application.status)) {
+      throw outsideEnded(application.status);
     }
     const email = (
       application.email?.trim() ||

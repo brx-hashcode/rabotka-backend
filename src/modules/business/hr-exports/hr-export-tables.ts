@@ -39,6 +39,7 @@ const CAREERS_STATUS: Record<ExternalApplicationStatus, string> = {
   PENDING: 'En attente',
   RETAINED: 'Retenue',
   REFUSED: 'Refusée',
+  WITHDRAWN: 'Retirée',
 };
 
 /** « 2026-11-06 »: sorts and filters as a date in a spreadsheet. */

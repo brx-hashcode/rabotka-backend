@@ -71,6 +71,7 @@ import {
   type CvUpload,
 } from '../cv-screening/cv-screening.service';
 import { fillImportedContact } from './imported-contact';
+import { statusUrl } from './status-link';
 import {
   BusinessSubscriptionService,
   cvBatchRoom,
@@ -554,6 +555,7 @@ export class CareersService {
           ? { until: pool.expiresAt, withdrawUrl: this.withdrawUrl(pool.token) }
           : null,
         language,
+        statusUrl({ id, origin: ExternalApplicationOrigin.CAREERS }),
       ),
       language,
     );
@@ -839,6 +841,8 @@ export class CareersService {
       createdAt: a.created_at.toISOString(),
       viewedAt: a.viewed_at?.toISOString() ?? null,
       shortlistedAt: a.shortlisted_at?.toISOString() ?? null,
+      /** WITHDRAWN: when the candidate withdrew it from their status page. */
+      withdrawnAt: a.withdrawn_at?.toISOString() ?? null,
       offer: a.job_offer,
       // Being read, though no analysis shows yet: nothing to press, it comes.
       analysisQueued:
@@ -1225,6 +1229,9 @@ export class CareersService {
     if (application.status === ExternalApplicationStatus.REFUSED) {
       throw new BadRequestException('Cette candidature a été refusée.');
     }
+    if (application.status === ExternalApplicationStatus.WITHDRAWN) {
+      throw new BadRequestException('Le candidat a retiré sa candidature.');
+    }
     if (application.status === ExternalApplicationStatus.RETAINED) {
       return { retained: true };
     }
@@ -1271,6 +1278,7 @@ export class CareersService {
         name,
         application.job_offer.title,
         language,
+        statusUrl(application),
       ),
       language,
     );
@@ -1332,6 +1340,7 @@ export class CareersService {
         name,
         application.job_offer.title,
         language,
+        statusUrl(application),
       ),
       language,
     );
@@ -1381,6 +1390,7 @@ export class CareersService {
         application.job_offer.title,
         refusalMessage,
         language,
+        statusUrl(application),
       ),
       language,
     );
