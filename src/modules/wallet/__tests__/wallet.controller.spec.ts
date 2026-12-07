@@ -4,7 +4,11 @@ import {
   BadGatewayException,
   ConflictException,
 } from '@nestjs/common';
-import { WalletController, balanceCountryChoices } from '../wallet.controller';
+import {
+  WalletController,
+  balanceCountryChoices,
+  balanceTotals,
+} from '../wallet.controller';
 
 function makeService() {
   return {
@@ -215,6 +219,67 @@ describe('gateway balances', () => {
       gateway as any,
     );
 
+  describe('balanceTotals', () => {
+    const drc = [
+      {
+        country: 'COD',
+        currency: 'CDF',
+        balance: '120000.50',
+        operator: 'VODACOM_MPESA_COD',
+      },
+      {
+        country: 'COD',
+        currency: 'USD',
+        balance: '40.25',
+        operator: 'VODACOM_MPESA_COD',
+      },
+      {
+        country: 'COD',
+        currency: 'CDF',
+        balance: '9999.50',
+        operator: 'ORANGE_COD',
+      },
+      {
+        country: 'COD',
+        currency: 'USD',
+        balance: '0.75',
+        operator: 'ORANGE_COD',
+      },
+    ];
+
+    it('shows the DRC in USD, the preferred currency, and adds wallets up exactly', () => {
+      expect(balanceTotals(drc, ['USD'])).toEqual([
+        { currency: 'USD', total: '41' },
+        { currency: 'CDF', total: '130000' },
+      ]);
+    });
+
+    it('puts a CFA franc before other currencies when none is preferred', () => {
+      expect(
+        balanceTotals(
+          [
+            { country: 'X', currency: 'RWF', balance: '5' },
+            { country: 'X', currency: 'XAF', balance: '1500.00' },
+          ],
+          [],
+        ).map((t) => t.currency),
+      ).toEqual(['XAF', 'RWF']);
+    });
+
+    it('skips a wallet with no currency or an unreadable balance', () => {
+      expect(
+        balanceTotals(
+          [
+            { country: 'COG', currency: '', balance: '10' },
+            { country: 'COG', currency: 'XAF', balance: 'n/a' },
+            { country: 'COG', currency: 'XAF', balance: '1500.00' },
+          ],
+          ['USD'],
+        ),
+      ).toEqual([{ currency: 'XAF', total: '1500' }]);
+    });
+  });
+
   describe('balanceCountryChoices', () => {
     it('puts COG first and makes it the default', () => {
       expect(balanceCountryChoices(countries)).toEqual({
@@ -268,6 +333,7 @@ describe('gateway balances', () => {
     );
     expect(gateway.getBalances).toHaveBeenCalledWith('COG');
     expect(res.country).toBe('COG');
+    expect(res.totals).toEqual([{ currency: 'XAF', total: '1500' }]);
   });
 
   it('reads the chosen country, case-insensitively', async () => {

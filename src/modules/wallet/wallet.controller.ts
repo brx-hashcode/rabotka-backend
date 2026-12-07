@@ -49,6 +49,9 @@ import {
   AdminSendPayoutDto,
 } from './dto/admin-send-payout.dto';
 import { Throttle } from '@nestjs/throttler';
+import { Prisma } from '@prisma/client';
+import { isCfa } from '../../common/services/fx/local-price';
+import { SystemConfigService } from '../system-config/system-config.service';
 import type {
   GatewayBalance,
   GatewayCountry,
@@ -56,6 +59,47 @@ import type {
 
 /** The country the gateway balance card opens on. */
 export const DEFAULT_BALANCE_COUNTRY = 'COG';
+
+export type BalanceTotal = { currency: string; total: string };
+
+/**
+ * The gateway's wallets for a country, added up per currency, the one Rabotka
+ * charges in first. A country can hold several (the DRC: CDF and USD); the
+ * one shown is the admin's preferred currency (`payment.preferred_currencies`,
+ * USD), else a CFA franc, else the first the gateway lists — the same order
+ * the payment page offers networks in. Sums are exact decimals.
+ */
+export function balanceTotals(
+  balances: GatewayBalance[],
+  preferred: string[],
+): BalanceTotal[] {
+  const sums = new Map<string, Prisma.Decimal>();
+  for (const b of balances) {
+    if (!b.currency) continue;
+    let amount: Prisma.Decimal;
+    try {
+      amount = new Prisma.Decimal(b.balance || '0');
+    } catch {
+      continue;
+    }
+    sums.set(
+      b.currency,
+      (sums.get(b.currency) ?? new Prisma.Decimal(0)).plus(amount),
+    );
+  }
+  const order = [...sums.keys()];
+  const rank = (c: string) => {
+    const i = preferred.indexOf(c);
+    if (i >= 0) return i;
+    return isCfa(c) ? preferred.length : preferred.length + 1;
+  };
+  return order
+    .sort((a, b) => rank(a) - rank(b) || order.indexOf(a) - order.indexOf(b))
+    .map((currency) => ({
+      currency,
+      total: sums.get(currency)!.toFixed(),
+    }));
+}
 
 /**
  * The countries to offer, default first. When the gateway could not say
@@ -115,6 +159,7 @@ export class WalletController {
     // Appended: the specs build this controller by position.
     private readonly paymentGateway?: PaymentGatewayService,
     private readonly payouts?: MobileMoneyPayoutService,
+    private readonly systemConfig?: SystemConfigService,
   ) {}
 
   /** Payouts move real money: SUPER_ADMIN and FINANCE only. */
@@ -255,7 +300,12 @@ export class WalletController {
   async getGatewayBalances(
     @Req() req: AdminAuthenticatedRequest,
     @Query('country') country?: string,
-  ): Promise<{ country: string; balances: GatewayBalance[] }> {
+  ): Promise<{
+    country: string;
+    balances: GatewayBalance[];
+    /** Per currency, the one to show first (USD in the DRC). */
+    totals: BalanceTotal[];
+  }> {
     await this.assertWalletAccess(req);
     const gateway = this.balanceGateway();
 
@@ -273,13 +323,22 @@ export class WalletController {
       );
     }
 
+    let balances: GatewayBalance[];
     try {
-      return { country: code, balances: await gateway.getBalances(code) };
+      balances = await gateway.getBalances(code);
     } catch {
       throw new BadGatewayException(
         'Solde indisponible : le moyen de paiement ne répond pas.',
       );
     }
+    const preferred = this.systemConfig
+      ? (await this.systemConfig.getFxRules()).preferredCurrencies
+      : ['USD'];
+    return {
+      country: code,
+      balances,
+      totals: balanceTotals(balances, preferred),
+    };
   }
 
   @Get('revenue')
