@@ -26,6 +26,21 @@ describe('destinationFor', () => {
     expect(worker('je veux voir mes réalisations')).toBe('profile/portfolio');
   });
 
+  // Screens VoVa could not name until its corpus covered them (2026-12-07).
+  it('opens the second-account, CV and chat screens', () => {
+    expect(worker('je veux aussi recruter avec mon numéro')).toBe(
+      'profile/ajouter-compte',
+    );
+    expect(employer('comment ajouter un compte travailleur')).toBe(
+      'profile/ajouter-compte',
+    );
+    expect(worker('je veux mettre mon CV')).toBe('profile/cv');
+    expect(worker('ouvre la discussion avec le patron')).toBe('discussions');
+    expect(employer('mon message masqué dans la discussion')).toBe(
+      'discussions',
+    );
+  });
+
   it('routes support and disputes to the claim screen', () => {
     expect(worker('on m’a arnaqué')).toBe('claims/new');
     expect(employer('je veux faire une réclamation')).toBe('claims/new');

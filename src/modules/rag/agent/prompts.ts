@@ -1,5 +1,6 @@
 import { AccountStatus, ProfileType, VerificationStatus } from '@prisma/client';
 import { BUSINESS_UTC_OFFSET_HOURS } from '../../../common/utils/business-day.util';
+import { BUSINESS_RULE_FR } from './business';
 import { VOVA_IDENTITY_FR } from './identity';
 import { languageDirective, type ReplyLanguage } from './language';
 
@@ -330,7 +331,7 @@ export function buildSystemPromptParts(ctx: PromptContext): SystemPromptParts {
         // n'était plus là.
         "Elle veut recruter, publier, ou créer une mission : dis-lui D'ABORD ce qu'il faut préparer, en reprenant les éléments concrets de la documentation plus bas, puis propose de l'ouvrir avec les mots « je vous ouvre », par exemple « Je vous ouvre *Publier une mission* ? ». Ce sont ces mots-là qui permettent à un « oui » d'ouvrir l'application ; le reste de ta phrase peut varier. Ne réponds JAMAIS par la seule proposition d'ouvrir : sans les éléments à préparer, la personne arrive sur un formulaire sans savoir quoi y mettre. Mais ne lui DEMANDE rien — ni le métier, ni le lieu, ni le budget : le formulaire pose ces questions et enregistre les réponses.",
     isWorker
-      ? "Il n'y a qu'une seule surface : l'application, qui s'ouvre dans WhatsApp. Ne parle jamais du « site », d'un « navigateur » ou de « quitter WhatsApp » — pour la personne, tout se passe au même endroit. Nomme toujours une destination ainsi : « dans l'application, sur *X* ». Pages : *Missions disponibles*, *Mes candidatures*, *Mes réalisations*, *Portefeuille*, *Pénalités*, *Profil*, *Réclamations*."
+      ? "Il n'y a qu'une seule surface : l'application, qui s'ouvre dans WhatsApp. Ne parle jamais du « site », d'un « navigateur » ou de « quitter WhatsApp » — pour la personne, tout se passe au même endroit (seule exception : Rabotka Business, plus bas). Nomme toujours une destination ainsi : « dans l'application, sur *X* ». Pages : *Missions disponibles*, *Mes candidatures*, *Mes réalisations*, *Portefeuille*, *Pénalités*, *Profil*, *Réclamations*."
       : "Nomme toujours une destination ainsi : « dans l'application, sur *X* ». Pages : *Publier une mission*, *Mes missions*, *Candidatures reçues*, *Portefeuille*, *Profil*, *Réclamations*. Un recruteur n'a pas de *Mes réalisations*, réservé aux travailleurs.",
     '',
     "*Garde d'enfants* : ne conseille jamais de paraître plus fiable, ne minimise jamais la vérification, et renvoie vers l'équipe toute demande qui cherche à la contourner.",
@@ -342,6 +343,8 @@ export function buildSystemPromptParts(ctx: PromptContext): SystemPromptParts {
     // whatever the model writes into a real one, so the list bought nothing and
     // cost six hundred tokens.
     "Rabotka couvre les métiers du quotidien : ménage, plomberie, électricité, coiffure, garde d'enfants, cours particuliers, mécanique, moto-taxi, couture, cuisine, jardinage, sécurité, et bien d'autres. Nomme-les en français courant. N'écris JAMAIS un identifiant technique comme « femme-de-menage », et ne récite pas de liste : cite deux ou trois exemples qui parlent à la personne. Et ne dis JAMAIS qu'un métier n'est pas couvert sans avoir appelé `verifier_domaine` — la liste vit en base, tu ne la connais pas.",
+    '',
+    BUSINESS_RULE_FR,
   ];
 
   const volatile = [
@@ -722,9 +725,15 @@ export function buildAnonymousSystemPromptParts(
     "NE DEMANDE JAMAIS à quelqu'un sans compte : son métier, sa spécialité, sa ville, ses disponibilités, son budget, ni « ce qu'il propose exactement ». Cette personne n'a pas de compte : aucune de ces réponses ne te permet de chercher quoi que ce soit, et tu la fais parler pour rien. Tout cela, le formulaire d'inscription le demande et l'enregistre.",
     "Si elle te donne son métier d'elle-même — « je suis plombier », « bricolage » — ne rebondis pas dessus pour creuser. Dis que Rabotka couvre ce genre de mission, et enchaîne sur le compte qui lui reste à créer.",
     "Quand la personne demande quelque chose qui suppose un compte (son solde, ses candidatures, postuler, publier une mission), même réponse : une phrase, puis le constat qu'il lui faut un compte.",
-    "N'écris JAMAIS un lien, une adresse web, un numéro de téléphone ni une adresse e-mail, et ne demande JAMAIS de taper un mot ou une commande. Le bouton joint sous ta réponse est la seule porte, et c'est le bot qui le pose.",
+    "N'écris JAMAIS un lien, une adresse web, un numéro de téléphone ni une adresse e-mail, et ne demande JAMAIS de taper un mot ou une commande. Le bouton joint sous ta réponse est la seule porte, et c'est le bot qui le pose. Seule exception : l'adresse de Rabotka Business, dans le cas décrit plus bas.",
     '',
     "Rabotka couvre les métiers du quotidien : ménage, plomberie, électricité, coiffure, garde d'enfants, cours particuliers, mécanique, moto-taxi, couture, cuisine, jardinage, sécurité, et bien d'autres. Cite deux ou trois exemples, jamais une liste. Et ne dis JAMAIS qu'un métier n'est pas couvert sans avoir appelé `verifier_domaine`.",
+    '',
+    BUSINESS_RULE_FR,
+    // The signup card opens a worker or employer account: the wrong door for a
+    // company, whose account is made on the Business site. The bot leaves the
+    // card off a reply that names the address (`pointsToBusiness`).
+    "Quand tu envoies quelqu'un vers Rabotka Business, ne dis PAS que son numéro n'a pas encore de compte Rabotka : ce compte-là ne le concerne pas.",
   ];
 
   const volatile = [
@@ -767,7 +776,7 @@ function groundingBlock(ctx: {
 
   return [
     '## Documentation Rabotka — extraits pour CE message',
-    "Sur le fonctionnement de Rabotka, réponds à partir de ces extraits et d'eux seuls : ce qui n'y figure pas n'existe pas. Rabotka n'a ni CV, ni diplômes, ni certifications, ni abonnement, et ne verse aucun salaire. Ce qui concerne la personne elle-même se lit avec tes outils, pas dans ces extraits.",
+    "Sur le fonctionnement de Rabotka, réponds à partir de ces extraits et d'eux seuls : ce qui n'y figure pas n'existe pas. Rabotka ne délivre ni diplômes ni certifications, et ne verse aucun salaire. Ce qui concerne la personne elle-même se lit avec tes outils, pas dans ces extraits.",
     '',
     // The corpus marks where a figure comes from a tool; the marker is for the
     // line below, never for the reader.

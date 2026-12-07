@@ -325,6 +325,19 @@ describe('the app card', () => {
     expect(replies?.[1]).toContain('"fallbackText"');
   });
 
+  // Rabotka Business is a site outside the app: a screen card under it would
+  // open something unrelated.
+  it('is not sent under a reply that points to Rabotka Business', async () => {
+    const replies = await build(
+      makeAgent(
+        'Pour recruter en CDI, c’est Rabotka Business : business.rabotka.work.',
+      ),
+      live,
+    ).handle(PROFILE, "ouvre l'application");
+
+    expect(replies).toHaveLength(1);
+  });
+
   it('is sent on a bare « oui » after an offer, with no model call', async () => {
     const agent = makeAgent();
     const offers = makeOffers('portefeuille');
@@ -479,6 +492,25 @@ describe('VovaService.handleAnonymous', () => {
         'je veux m’inscrire',
       );
       expect(result?.offerAccount).toBe(true);
+    });
+
+    // The card opens a worker or employer account; a company's account is
+    // made on the Business site, by e-mail.
+    it('is left off a reply that sends a company to Rabotka Business', async () => {
+      const result = await later(
+        'Rabotka Business est fait pour ça : business.rabotka.work.',
+      ).handleAnonymous('+242060000001', 'je veux m’inscrire pour ma société');
+      expect(result?.offerAccount).toBe(false);
+    });
+
+    it('is left off even a first answer that points to Rabotka Business', async () => {
+      const result = await build(
+        makeAgent('Oui : Rabotka Business, sur business.rabotka.work.'),
+        ON,
+        makeOffers(),
+        makeAnonymous(),
+      ).handleAnonymous('+242060000001', 'Rabotka est un ATS ?');
+      expect(result?.offerAccount).toBe(false);
     });
 
     it('comes back when the reply says the number has no account', async () => {
