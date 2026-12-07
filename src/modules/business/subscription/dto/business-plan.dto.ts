@@ -154,6 +154,17 @@ export class CreateBusinessPlanDto {
   @Max(500)
   reviewersLimit?: number | null;
 
+  @ApiPropertyOptional({
+    nullable: true,
+    description:
+      'Mailboxes the team may connect to import CVs from. Null: unlimited; 0: none',
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(50)
+  mailboxesLimit?: number | null;
+
   @ApiPropertyOptional()
   @IsOptional()
   @IsBoolean()

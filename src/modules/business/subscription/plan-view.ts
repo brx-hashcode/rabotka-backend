@@ -37,6 +37,7 @@ export function planView(
     adminsLimit: p.admins_limit,
     recruitersLimit: p.recruiters_limit,
     reviewersLimit: p.reviewers_limit,
+    mailboxesLimit: p.mailboxes_limit,
     includesPreselection: p.includes_preselection,
     priorityVisibility: p.priority_visibility,
     linkedinPosting: p.linkedin_posting,
@@ -65,6 +66,7 @@ export function planData(dto: {
   adminsLimit?: number | null;
   recruitersLimit?: number | null;
   reviewersLimit?: number | null;
+  mailboxesLimit?: number | null;
   includesPreselection?: boolean;
   priorityVisibility?: boolean;
   linkedinPosting?: boolean;
@@ -91,6 +93,7 @@ export function planData(dto: {
     admins_limit: dto.adminsLimit,
     recruiters_limit: dto.recruitersLimit,
     reviewers_limit: dto.reviewersLimit,
+    mailboxes_limit: dto.mailboxesLimit,
     includes_preselection: dto.includesPreselection,
     priority_visibility: dto.priorityVisibility,
     linkedin_posting: dto.linkedinPosting,

@@ -33,7 +33,7 @@ import { BusinessProfileGuard } from '../../auth/guards/business-profile.guard';
 import { KycVerifiedGuard } from '../../auth/guards/kyc-verified.guard';
 import { ProfileAuthGuard } from '../../auth/guards/profile-auth.guard';
 import { CareersService } from './careers.service';
-import { MailboxService } from '../mailbox/mailbox.service';
+import { callerOf, MailboxService } from '../mailbox/mailbox.service';
 import {
   AnalyseExternalDto,
   ApplyDto,
@@ -219,12 +219,12 @@ export class ExternalApplicationsController {
       'Multipart: `offerId`, `files` (PDF, DOCX, JPG, PNG, WEBP) and/or `mailAttachments` (CVs ticked in a connected mailbox). Each uses one of the plan’s « CV inclus »; nobody is e-mailed on import.',
   })
   async import(
-    @Req() req: { user: { profileId: string } },
+    @Req() req: { user: { profileId: string; memberId?: string } },
     @UploadedFiles() files: Express.Multer.File[] | undefined,
     @Body() dto: ImportCvsDto,
   ) {
     const fromMail = await this.mailboxes.download(
-      req.user.profileId,
+      callerOf(req.user),
       dto.mailAttachments ?? [],
     );
     return this.careers.importCvs(req.user.profileId, dto.offerId, [
