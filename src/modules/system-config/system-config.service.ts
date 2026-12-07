@@ -28,6 +28,10 @@ import {
   parseWelcomeCredits,
 } from './welcome-credits';
 import { SOCIAL_NETWORKS } from '../mail/templates/social-icons-asset';
+import {
+  RULES_DEFAULTS,
+  type RulesSettings,
+} from '../business/applicant-score/rules-settings';
 import type { FooterInfo } from '../mail/templates/layout';
 
 const CACHE_PREFIX = `${REDIS_KEY_PREFIX}syscfg:`;
@@ -693,6 +697,46 @@ export class SystemConfigService implements OnModuleInit {
         .split(',')
         .map((c) => c.trim().toUpperCase())
         .filter((c) => /^[A-Z]{3}$/.test(c)),
+    };
+  }
+
+  /**
+   * The « Score Rabotka » settings (rules-score.ts). A missing or unreadable
+   * key falls back to the seeded default, so a bad value never zeroes scores.
+   */
+  async getRulesScoreSettings(): Promise<RulesSettings> {
+    const d = RULES_DEFAULTS;
+    const [trade, experience, location, reliability, halfLife, saturation] =
+      await Promise.all([
+        this.get('business.rules_weight_trade', String(d.weights.trade)),
+        this.get(
+          'business.rules_weight_experience',
+          String(d.weights.experience),
+        ),
+        this.get('business.rules_weight_location', String(d.weights.location)),
+        this.get(
+          'business.rules_weight_reliability',
+          String(d.weights.reliability),
+        ),
+        this.get('business.rules_half_life_km', String(d.halfLifeKm)),
+        this.get(
+          'business.rules_missions_saturation',
+          String(d.missionsSaturation),
+        ),
+      ]);
+    const bounded = (v: string, min: number, max: number, fallback: number) => {
+      const n = Number(v);
+      return Number.isFinite(n) && n >= min && n <= max ? n : fallback;
+    };
+    return {
+      weights: {
+        trade: bounded(trade, 0, 100, d.weights.trade),
+        experience: bounded(experience, 0, 100, d.weights.experience),
+        location: bounded(location, 0, 100, d.weights.location),
+        reliability: bounded(reliability, 0, 100, d.weights.reliability),
+      },
+      halfLifeKm: bounded(halfLife, 1, 500, d.halfLifeKm),
+      missionsSaturation: bounded(saturation, 1, 50, d.missionsSaturation),
     };
   }
 

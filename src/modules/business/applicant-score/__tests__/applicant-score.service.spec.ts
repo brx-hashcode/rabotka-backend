@@ -129,10 +129,34 @@ describe('ApplicantScoreService', () => {
 
   it('lists an offer’s scores for its owner only, with the count still waiting', async () => {
     const { service, prisma } = make();
-    prisma.jobOffer.findFirst.mockResolvedValue({ id: 'o1' });
+    prisma.jobOffer.findFirst.mockResolvedValue({
+      id: 'o1',
+      category_id: 'c-compta',
+      is_remote: false,
+      country_code: 'CG',
+      city: 'Brazzaville',
+      latitude: null,
+      longitude: null,
+    });
+    const worker = (category_id: string) => ({
+      category_id,
+      categories: [],
+      country_code: 'CG',
+      city: 'Brazzaville',
+      latitude: null,
+      longitude: null,
+      reliability_score: 100,
+      rating_avg: null,
+      rating_count: 0,
+    });
+    prisma.assignment.findMany.mockResolvedValue([
+      { worker_id: 'w1', job_offer: { category_id: 'c-compta' } },
+    ]);
     prisma.application.findMany.mockResolvedValue([
       {
         id: 'a1',
+        worker_id: 'w1',
+        worker: worker('c-compta'),
         assessment: {
           score: 72,
           criteria: {},
@@ -142,10 +166,32 @@ describe('ApplicantScoreService', () => {
           failed: false,
         },
       },
-      { id: 'a2', assessment: null },
-      { id: 'a3', assessment: { failed: true } },
+      {
+        id: 'a2',
+        worker_id: 'w2',
+        worker: worker('c-vente'),
+        assessment: null,
+      },
+      {
+        id: 'a3',
+        worker_id: 'w3',
+        worker: worker('c-compta'),
+        assessment: { failed: true },
+      },
     ]);
     const res = await service.forOffer('p1', 'o1');
+    // The Score Rabotka for everyone, AI or not: computed, never waited for.
+    expect(res.rules.map((r) => [r.applicationId, r.score])).toEqual([
+      ['a1', expect.any(Number)],
+      ['a2', expect.any(Number)],
+      ['a3', expect.any(Number)],
+    ]);
+    const [a1, a2] = res.rules;
+    expect(a1.score!).toBeGreaterThan(a2.score!);
+    expect(prisma.assignment.findMany.mock.calls[0][0].where).toMatchObject({
+      worker_id: { in: ['w1', 'w2', 'w3'] },
+      status: 'COMPLETED',
+    });
     expect(prisma.jobOffer.findFirst.mock.calls[0][0].where).toMatchObject({
       id: 'o1',
       employer_id: 'p1',
