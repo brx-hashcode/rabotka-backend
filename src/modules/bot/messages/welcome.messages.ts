@@ -115,6 +115,21 @@ const SCREENS: Record<string, { title: string; line: string; button: string }> =
       line: 'Les photos de votre travail, sur votre profil.',
       button: 'Mes réalisations',
     },
+    'profile/ajouter-compte': {
+      title: 'Ajouter un compte',
+      line: 'Travailleur et recruteur, avec le même numéro.',
+      button: 'Ajouter un compte',
+    },
+    'profile/cv': {
+      title: 'Mon CV',
+      line: 'Votre CV, à joindre à vos candidatures.',
+      button: 'Mon CV',
+    },
+    discussions: {
+      title: 'Discussion',
+      line: 'Vos échanges avec l’autre personne, mission par mission.',
+      button: 'Mes discussions',
+    },
     profile: {
       title: 'Mon profil',
       line: 'Vos informations, vos domaines et votre vérification.',

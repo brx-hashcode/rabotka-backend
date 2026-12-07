@@ -112,6 +112,71 @@ const ALIASES: ReadonlyArray<readonly [string, readonly string[]]> = [
   ['confidentialite', ['donnees personnelles']],
   ['supprimer mon compte', ['donnees personnelles', 'reclamation']],
   ['cgu', ['conditions', 'donnees personnelles']],
+
+  // Everything below was missing from the corpus until 2026-12-07, when VoVa
+  // told a company « Rabotka n'est pas un ATS ». Short triggers carry spaces
+  // on both sides: they match a whole word only (`expandQuery` pads the
+  // query), so « ats » is not found in « résultats », nor « chat » in « achat ».
+
+  // Rabotka Business, the organisations' ATS.
+  [' ats ', ['rabotka business', 'logiciel de recrutement', 'entreprise']],
+  ['logiciel de recrutement', ['rabotka business', 'ats']],
+  ['outil de recrutement', ['rabotka business', 'ats']],
+  ['business', ['rabotka business', 'organisations']],
+  ['entreprise', ['rabotka business', 'organisations']],
+  ['societe', ['entreprise', 'rabotka business']],
+  [' ong ', ['organisations', 'rabotka business']],
+  ['analyse de cv', ['rabotka business', 'cv']],
+  ['page carriere', ['rabotka business', 'entreprise']],
+  [' demo', ['demonstration', 'demander une demo', 'rabotka business']],
+  ['demonstration', ['demo', 'rabotka business']],
+  // Company offers and interviews, on the candidate's side.
+  [' cdi ', ['offre d emploi', 'entreprise', 'rabotka business']],
+  [' cdd ', ['offre d emploi', 'entreprise', 'rabotka business']],
+  [' stage ', ['offre d emploi', 'entreprise']],
+  ['entretien', ['invitation', 'creneau', 'visio']],
+  ['visio', ['entretien', 'invitation']],
+  // The worker's own CV.
+  [' cv ', ['mon cv', 'curriculum']],
+  ['curriculum', ['cv', 'mon cv']],
+  ['linkedin', ['mon cv', 'profil linkedin']],
+  // Field agents. « agent » with a leading space: « argent » must not match.
+  [' agent', ['agents rabotka', 'agent de terrain']],
+  ['demarcheur', ['agents rabotka', 'agent de terrain']],
+  // Parrainage.
+  ['parrain', ['parrainage', 'code de parrainage']],
+  ['filleul', ['parrainage']],
+  ['inviter un ami', ['parrainage']],
+  ['code ami', ['parrainage']],
+  // Announcements on WhatsApp.
+  [' stop ', ['arreter les annonces', 'reprendre']],
+  ['desabonner', ['arreter les annonces', 'stop']],
+  ['trop de messages', ['arreter les annonces', 'stop']],
+  ['spam', ['arreter les annonces', 'stop']],
+  // The in-app chat.
+  ['discussion', ['messages', 'masquage']],
+  [' chat ', ['discussion']],
+  ['masque', ['discussion', 'masquage']],
+  ['censure', ['discussion', 'masquage']],
+  // Countries and currencies.
+  ['dollar', ['monnaie', 'pays']],
+  ['devise', ['monnaie', 'pays']],
+  ['monnaie', ['pays', 'fcfa']],
+  ['autre pays', ['pays', 'monnaie']],
+  ['etranger', ['pays', 'autre pays']],
+  [' rdc ', ['pays', 'dollars']],
+  ['kinshasa', ['pays', 'dollars']],
+  ['teletravail', ['pays']],
+  // Documents.
+  ['contrat', ['contrat de mission', 'pdf']],
+  [' recu ', ['recu', 'facture']],
+  ['facture', ['mes factures', 'recu']],
+  // Two accounts on one number.
+  ['deux comptes', ['ajouter un compte', 'changer de compte']],
+  ['changer de compte', ['deux comptes', 'ajouter un compte']],
+  ['autre compte', ['deux comptes', 'changer de compte']],
+  ['aussi recruter', ['ajouter un compte', 'deux comptes']],
+  ['aussi travailler', ['ajouter un compte', 'deux comptes']],
 ];
 
 /**
@@ -125,9 +190,11 @@ export function expandQuery(query: string): string {
   const folded = foldText(query);
   if (!folded) return query;
 
+  // Padded so a trigger written with spaces around it matches a whole word.
+  const padded = ` ${folded} `;
   const additions = new Set<string>();
   for (const [trigger, expansions] of ALIASES) {
-    if (!folded.includes(trigger)) continue;
+    if (!padded.includes(trigger)) continue;
     for (const term of expansions) {
       if (!folded.includes(foldText(term))) additions.add(term);
     }

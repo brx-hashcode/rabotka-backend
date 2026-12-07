@@ -132,8 +132,67 @@ describe('help corpus', () => {
       'securite-garde-enfants',
       'litige-reclamation',
       'contacter-support',
+      // Added 2026-12-07, after « Rabotka n'est pas un ATS ».
+      'rabotka-business',
+      'rabotka-business-fonctions',
+      'demo-rabotka-business',
+      'offres-entreprise',
+      'entretien-entreprise',
+      'agents-rabotka',
+      'deux-comptes',
+      'arreter-les-messages',
+      'discussion',
+      'parrainage',
+      'pays-et-monnaie',
+      'mon-cv',
+      'contrat-et-recus',
     ]) {
       expect(sources.has(required)).toBe(true);
     }
   });
+
+  // The in-chat menu is gone (bot-router.service.ts): « / » now answers with
+  // the button that opens the app. An article promising a menu sends people
+  // looking for something that no longer exists.
+  it('never promises an in-chat menu', () => {
+    for (const { file, doc } of docs) {
+      expect([file, doc.body]).not.toEqual([
+        file,
+        expect.stringMatching(/ouvrir le menu|revenir au menu|tapez \d/i),
+      ]);
+    }
+  });
+
+  // Business accounts are e-mail only (business-no-whatsapp): the article must
+  // send organisations to the site, never to a WhatsApp signup.
+  it('sends organisations to the Business site, not to WhatsApp', () => {
+    const business = byId('rabotka-business');
+    expect(business.body).toContain('business.rabotka.work');
+    expect(business.body).toMatch(/pas sur WhatsApp|jamais sur WhatsApp/);
+    // The split decided with the product: by need, not by size.
+    expect(business.body).toMatch(/mission ponctuelle/);
+  });
+
+  // Anyone can call a worker and say « agent Rabotka ». The rule that protects
+  // them has to be in the article, plainly.
+  it('says an agent never asks for money', () => {
+    expect(byId('agents-rabotka').body).toMatch(/jamais d'argent/);
+  });
+
+  // Workers can upload a CV; Rabotka itself issues no diploma. The prompt used
+  // to say « Rabotka n'a ni CV », which was false.
+  it('does not claim Rabotka has no CV', () => {
+    for (const { file, doc } of docs) {
+      expect([file, doc.body]).not.toEqual([
+        file,
+        expect.stringMatching(/n'a (ni|pas de) CV|ni CV/i),
+      ]);
+    }
+  });
+
+  function byId(id: string) {
+    const found = docs.find(({ doc }) => doc.source === id);
+    if (!found) throw new Error(`missing corpus article: ${id}`);
+    return found.doc;
+  }
 });

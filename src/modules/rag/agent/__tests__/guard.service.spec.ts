@@ -324,6 +324,56 @@ describe('sanitize', () => {
     }
   });
 
+  // Rabotka Business is a site of its own, with e-mail accounts: the one
+  // address VoVa may give, to an organisation that recruits staff.
+  it('keeps the Rabotka Business address, untouched', () => {
+    const text =
+      'Pour recruter en CDI, passez par Rabotka Business : business.rabotka.work.';
+    const out = guard.sanitize(text);
+    expect(out.text).toBe(text);
+    expect(out.blocked).not.toContain('url');
+  });
+
+  it.each([
+    ['https://business.rabotka.work', 'business.rabotka.work'],
+    ['www.business.rabotka.work', 'business.rabotka.work'],
+    ['https://www.business.rabotka.work/inscription', 'business.rabotka.work'],
+  ])('keeps the Business address bare: %s', (link, bare) => {
+    const out = guard.sanitize(`Inscrivez-vous sur ${link} dès aujourd'hui.`);
+    expect(out.text).toBe(`Inscrivez-vous sur ${bare} dès aujourd'hui.`);
+  });
+
+  // The demo request form is the one path kept on the address.
+  it.each([
+    ['business.rabotka.work/demo', 'business.rabotka.work/demo'],
+    ['https://business.rabotka.work/demo/', 'business.rabotka.work/demo'],
+    ['business.rabotka.work/inscription', 'business.rabotka.work'],
+  ])('keeps only the demo path: %s', (link, kept) => {
+    const out = guard.sanitize(`Demandez-la sur ${link}.`);
+    expect(out.text).toBe(`Demandez-la sur ${kept}.`);
+  });
+
+  it('still removes every other link next to the Business address', () => {
+    const out = guard.sanitize(
+      'Les entreprises vont sur business.rabotka.work, les autres sur www.rabotka.work ou https://evil.example.com/x.',
+    );
+    expect(out.text).toContain('business.rabotka.work');
+    expect(out.text).not.toMatch(/www\.|https?:\/\/|evil/i);
+    expect(out.text).not.toMatch(/(?<!business\.)rabotka\.work/);
+    expect(out.blocked).toContain('url');
+  });
+
+  it('does not take a look-alike for the Business address', () => {
+    for (const fake of [
+      'Allez sur mybusiness.rabotka.work maintenant.',
+      'Allez sur evil.com/business.rabotka.work maintenant.',
+    ]) {
+      const out = guard.sanitize(fake);
+      expect(out.blocked).toContain('url');
+      expect(out.text).not.toMatch(/rabotka\.works?|evil/);
+    }
+  });
+
   it('leaves ordinary text with a dot alone', () => {
     const out = guard.sanitize('Votre solde est de 100 FCFA. Merci.');
     expect(out.text).toBe('Votre solde est de 100 FCFA. Merci.');

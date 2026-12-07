@@ -16,7 +16,8 @@ portefeuille Rabotka.
 À couvrir votre premier déblocage de contact. C'est fait exprès : votre
 première mise en relation ne doit pas buter sur un paiement.
 
-Le montant n'est pas le même pour un travailleur et pour un recruteur. Je peux
+Le montant n'est pas le même pour un travailleur et pour un recruteur, et il
+dépend du pays : dans certains pays, il n'y a pas de crédit de bienvenue. Je peux
 vous dire ce que vous avez exactement. {{tool:solde_credit}}
 
 ## Quand il arrive
