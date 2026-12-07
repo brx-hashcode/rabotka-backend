@@ -1318,6 +1318,7 @@ model JobCategory {
   job_offers         JobOffer[]
   profiles           Profile[]
   profile_categories ProfileCategory[]
+  careers_alerts     CareersAlert[]
 
   @@index([slug], name: "idx_job_category_slug")
   @@map("job_categories")
@@ -3644,6 +3645,7 @@ model Business {
   candidate_notes    CandidateNote[]
   candidate_opinions CandidateOpinion[]
   admin_notes        AdminBusinessNote[]
+  careers_alerts     CareersAlert[]
 
   @@index([verification_status], name: "idx_business_verification_status")
   @@index([category], name: "idx_business_category")
@@ -4532,6 +4534,33 @@ enum ExternalApplicationStatus {
 enum ExternalApplicationOrigin {
   CAREERS
   IMPORT
+}
+
+/// « Recevoir les nouvelles offres » on a business's careers page: someone
+/// with no Rabotka account, by e-mail only. Nothing is sent before they
+/// confirm from the e-mail (double opt-in); then one digest a day at most.
+/// The links in those e-mails are the row's id signed with the server's
+/// secret (careers/alert-link.ts), so no token is stored. Stopping deletes
+/// the row; an unconfirmed one goes after a week.
+model CareersAlert {
+  id              String       @id @default(uuid()) @db.Uuid
+  created_at      DateTime     @default(now()) @db.Timestamptz
+  business_id     String       @db.Uuid
+  /// Lower-cased.
+  email           String
+  /// Only offers of this métier; null: every offer.
+  category_id     String?      @db.Uuid
+  confirmed_at    DateTime?    @db.Timestamptz
+  /// The last confirmation e-mail: one an hour at most.
+  confirm_sent_at DateTime?    @db.Timestamptz
+  /// Offers published after this go in the next digest.
+  last_sent_at    DateTime?    @db.Timestamptz
+  business        Business     @relation(fields: [business_id], references: [id], onDelete: Cascade)
+  category        JobCategory? @relation(fields: [category_id], references: [id], onDelete: SetNull)
+
+  @@unique([business_id, email])
+  @@index([confirmed_at])
+  @@map("careers_alerts")
 }
 
 /// An application from a business's public careers page, by someone with no

@@ -29,6 +29,8 @@ const SOURCE_LABEL: Record<string, string> = {
   x: 'X',
   whatsapp: 'WhatsApp',
   qr: 'Affiche (QR code)',
+  alerte: 'Alerte e-mail',
+  site: 'Votre site web',
   jooble: 'Jooble',
   careerjet: 'Careerjet',
   indeed: 'Indeed',

@@ -42,6 +42,8 @@ export type EmailJobData = {
   from?: string;
   fromName?: string;
   attachments?: MailAttachment[];
+  /** Extra headers, e.g. List-Unsubscribe on a digest. */
+  headers?: Record<string, string>;
 };
 
 @Injectable()
