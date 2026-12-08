@@ -1502,6 +1502,7 @@ model JobOffer {
   agent_leads             AgentLead[]
   cv_screenings           CvScreening[]
   cv_grids                CvGrid[]
+  criteria                OfferCriterion[]
   interviews              Interview[]
   linkedin_posts          JobOfferLinkedinPost[]
   deleted_at              DateTime?              @db.Timestamptz
@@ -1601,6 +1602,7 @@ model Application {
   interviews             Interview[]
   team_notes             CandidateNote[]
   team_opinions          CandidateOpinion[]
+  team_ratings           CriterionRating[]
   deleted_at             DateTime?             @db.Timestamptz
 
   /// NOT unique any more. Uniqueness is enforced by a PARTIAL index created in
@@ -3649,6 +3651,7 @@ model Business {
   credits            BusinessCredit[]
   candidate_notes    CandidateNote[]
   candidate_opinions CandidateOpinion[]
+  criterion_ratings  CriterionRating[]
   admin_notes        AdminBusinessNote[]
   careers_alerts     CareersAlert[]
   identity_requests  CandidateIdentityRequest[]
@@ -4454,6 +4457,7 @@ model BusinessMember {
   activities BusinessActivity[]
   notes      CandidateNote[]
   opinions   CandidateOpinion[]
+  ratings    CriterionRating[]
   message_templates BusinessMessageTemplate[]
 
   @@unique([business_id, email])
@@ -4530,6 +4534,51 @@ model CandidateOpinion {
   @@index([application_id], name: "idx_candidate_opinion_application")
   @@index([external_application_id], name: "idx_candidate_opinion_external")
   @@map("candidate_opinions")
+}
+
+/// « Grille d'entretien »: what the team rates every candidate of an offer
+/// on. Pre-filled from the offer's CV grid, else a few defaults; editable.
+model OfferCriterion {
+  id           String            @id @default(uuid()) @db.Uuid
+  created_at   DateTime          @default(now()) @db.Timestamptz
+  updated_at   DateTime          @updatedAt
+  job_offer_id String            @db.Uuid
+  label        String
+  position     Int
+  /// Taken off the grid once rated: its ratings stay, it is no longer asked.
+  archived_at  DateTime?         @db.Timestamptz
+  job_offer    JobOffer          @relation(fields: [job_offer_id], references: [id], onDelete: Cascade)
+  ratings      CriterionRating[]
+
+  @@index([job_offer_id, position])
+  @@map("offer_criteria")
+}
+
+/// One member's 1–5 on one criterion of one candidate. Other members'
+/// ratings are only shown to a member who has rated every criterion.
+model CriterionRating {
+  id                      String               @id @default(uuid()) @db.Uuid
+  created_at              DateTime             @default(now()) @db.Timestamptz
+  updated_at              DateTime             @updatedAt
+  business_id             String               @db.Uuid
+  member_id               String               @db.Uuid
+  criterion_id            String               @db.Uuid
+  application_id          String?              @db.Uuid
+  external_application_id String?              @db.Uuid
+  rating                  Int
+  comment                 String?              @db.Text
+
+  business             Business             @relation(fields: [business_id], references: [id], onDelete: Cascade)
+  member               BusinessMember       @relation(fields: [member_id], references: [id], onDelete: Cascade)
+  criterion            OfferCriterion       @relation(fields: [criterion_id], references: [id], onDelete: Cascade)
+  application          Application?         @relation(fields: [application_id], references: [id], onDelete: Cascade)
+  external_application ExternalApplication? @relation(fields: [external_application_id], references: [id], onDelete: Cascade)
+
+  @@unique([member_id, criterion_id, application_id])
+  @@unique([member_id, criterion_id, external_application_id])
+  @@index([application_id])
+  @@index([external_application_id])
+  @@map("criterion_ratings")
 }
 
 enum ExternalApplicationStatus {
@@ -4708,6 +4757,7 @@ model ExternalApplication {
   interviews Interview[]
   team_notes    CandidateNote[]
   team_opinions CandidateOpinion[]
+  team_ratings  CriterionRating[]
   identity_requests CandidateIdentityRequest[]
   /// « Cooptation »: the employee whose link brought them (`ref-<code>`).
   referrer_id     String?                   @db.Uuid

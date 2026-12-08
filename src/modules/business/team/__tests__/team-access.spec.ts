@@ -23,6 +23,7 @@ describe('team access', () => {
       ['POST', '/business/me/mailboxes'],
       ['PUT', '/business/me/talents/:workerId'],
       ['POST', '/business/me/contacts/:workerId'],
+      ['PUT', '/business/me/offers/:offerId/criteria'],
       ['PATCH', '/business/me/member'],
       // Writing to candidates is hiring, not the account.
       ['POST', '/profile/discussions/applications/:applicationId'],
@@ -73,6 +74,8 @@ describe('team access', () => {
       ['POST', '/business/me/applications/:kind/:id/notes'],
       ['PATCH', '/business/me/applications/:kind/:id/notes/:noteId'],
       ['PUT', '/business/me/applications/:kind/:id/opinion'],
+      // « Grille d'entretien »: rating is giving its opinion.
+      ['PUT', '/business/me/applications/:kind/:id/scorecard'],
       ['PUT', '/business/me/interviews/:id/report/notes'],
       ['POST', '/business/me/interviews/:id/report/write'],
       ['POST', '/business/me/interviews/:id/report/send'],
@@ -91,6 +94,8 @@ describe('team access', () => {
       ['POST', '/business/me/interviews'],
       ['POST', '/business/me/cv-screenings'],
       ['POST', '/business/me/contacts/:workerId'],
+      // The criteria are the offer's: those who hire change them.
+      ['PUT', '/business/me/offers/:offerId/criteria'],
       // A route nobody listed yet is refused, not opened.
       ['POST', '/business/me/something-new'],
     ])('changes nothing else: %s %s', (method, path) => {

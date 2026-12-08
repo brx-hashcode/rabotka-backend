@@ -3,7 +3,8 @@ import * as path from 'node:path';
 import { globSync } from 'glob';
 
 /**
- * A team's notes and opinions on a candidate are never shown to the candidate.
+ * A team's notes, opinions and scorecard ratings on a candidate are never
+ * shown to the candidate.
  * The surest way to keep it so: nothing outside this module reads them — not
  * an application payload, not a careers page, not an e-mail. A new reader
  * fails here and has to be looked at.
@@ -11,7 +12,7 @@ import { globSync } from 'glob';
 const SRC = path.join(__dirname, '..', '..', '..', '..');
 const ALLOWED = [/^modules\/business\/candidate-notes\//];
 const READERS =
-  /\b(candidateNote|candidateOpinion|team_notes|team_opinions|candidate_notes|candidate_opinions)\b/;
+  /\b(candidateNote|candidateOpinion|criterionRating|team_notes|team_opinions|team_ratings|candidate_notes|candidate_opinions|criterion_ratings)\b/;
 
 describe('candidate notes stay private', () => {
   it('are read only by the candidate-notes module', () => {

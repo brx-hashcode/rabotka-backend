@@ -33,9 +33,11 @@ function scoredAt(
 
 export const MAX_NOTE = 4000;
 
-type Target = {
+export type Target = {
   kind: ApplicationKind;
   id: string;
+  /** The offer it is on: its scorecard criteria are that offer's. */
+  jobOfferId: string;
   cvResumeId: string | null;
   /** The note and opinion column for this kind. */
   where: { application_id: string } | { external_application_id: string };
@@ -319,7 +321,7 @@ export class CandidateNotesService {
   // ── Helpers ──────────────────────────────────────────────────────────
 
   /** The application, if it is on one of this business's offers. */
-  private async target(
+  async target(
     actor: TeamActor,
     kind: ApplicationKind,
     id: string,
@@ -331,20 +333,27 @@ export class CandidateNotesService {
           deleted_at: null,
           job_offer: { employer_id: actor.profileId },
         },
-        select: { id: true },
-      });
-      if (!app) throw new NotFoundException('Candidature introuvable.');
-      return { kind, id, cvResumeId: null, where: { application_id: id } };
-    }
-    if (kind === 'external') {
-      const app = await this.prisma.externalApplication.findFirst({
-        where: { id, job_offer: { employer_id: actor.profileId } },
-        select: { id: true, cv_resume_id: true },
+        select: { id: true, job_offer_id: true },
       });
       if (!app) throw new NotFoundException('Candidature introuvable.');
       return {
         kind,
         id,
+        jobOfferId: app.job_offer_id,
+        cvResumeId: null,
+        where: { application_id: id },
+      };
+    }
+    if (kind === 'external') {
+      const app = await this.prisma.externalApplication.findFirst({
+        where: { id, job_offer: { employer_id: actor.profileId } },
+        select: { id: true, cv_resume_id: true, job_offer_id: true },
+      });
+      if (!app) throw new NotFoundException('Candidature introuvable.');
+      return {
+        kind,
+        id,
+        jobOfferId: app.job_offer_id,
         cvResumeId: app.cv_resume_id,
         where: { external_application_id: id },
       };
