@@ -399,9 +399,27 @@ export type AdminJobOfferListParams = {
   status?: JobOfferStatus[];
   employment_type?: EmploymentType[];
   payment_flow?: PaymentFlow[];
+  /** ISO 3166-1 alpha-2. */
+  country_code?: string[];
   amount_min?: number;
   amount_max?: number;
   deleted?: boolean;
+};
+
+/** One value of a breakdown and how many live offers have it; null: not set. */
+export type AdminJobOfferCount<T extends string> = {
+  value: T | null;
+  count: number;
+};
+
+/** `GET admin/job-offers/stats`: the Missions page's cards, over live offers. */
+export type AdminJobOfferStats = {
+  total: number;
+  status: AdminJobOfferCount<JobOfferStatus>[];
+  paymentFlow: AdminJobOfferCount<PaymentFlow>[];
+  employmentType: AdminJobOfferCount<EmploymentType>[];
+  /** By country, the most first; remote offers have none. */
+  country: AdminJobOfferCount<string>[];
 };
 
 export type JobOfferListItem = {
@@ -1742,6 +1760,78 @@ export class JobOfferService {
     );
   }
 
+  /**
+   * The Missions page's cards: live offers by status, payment flow, type and
+   * country, most first. Cached with the list: an offer write drops both.
+   */
+  async getJobOfferStatsForAdmin(): Promise<AdminJobOfferStats> {
+    return this.cache.wrap(
+      this.cache.listKey('jobs', { stats: true }),
+      ADMIN_LIST_TTL_SECONDS,
+      () => this.loadJobOfferStatsForAdmin(),
+    );
+  }
+
+  private async loadJobOfferStatsForAdmin(): Promise<AdminJobOfferStats> {
+    const where = { deleted_at: null };
+    const [total, status, paymentFlow, employmentType, country] =
+      await Promise.all([
+        this.prisma.jobOffer.count({ where }),
+        this.prisma.jobOffer.groupBy({
+          by: ['status'],
+          where,
+          _count: { _all: true },
+        }),
+        this.prisma.jobOffer.groupBy({
+          by: ['payment_flow'],
+          where,
+          _count: { _all: true },
+        }),
+        this.prisma.jobOffer.groupBy({
+          by: ['employment_type'],
+          where,
+          _count: { _all: true },
+        }),
+        this.prisma.jobOffer.groupBy({
+          by: ['country_code'],
+          where,
+          _count: { _all: true },
+        }),
+      ]);
+    const most = <T extends string>(
+      rows: { value: T | null; count: number }[],
+    ) =>
+      rows
+        .filter((r) => r.count > 0)
+        // The most first; « not set » last, whatever its size.
+        .sort(
+          (a, b) =>
+            Number(a.value === null) - Number(b.value === null) ||
+            b.count - a.count,
+        );
+    return {
+      total,
+      status: most(
+        status.map((r) => ({ value: r.status, count: r._count._all })),
+      ),
+      paymentFlow: most(
+        paymentFlow.map((r) => ({
+          value: r.payment_flow,
+          count: r._count._all,
+        })),
+      ),
+      employmentType: most(
+        employmentType.map((r) => ({
+          value: r.employment_type,
+          count: r._count._all,
+        })),
+      ),
+      country: most(
+        country.map((r) => ({ value: r.country_code, count: r._count._all })),
+      ),
+    };
+  }
+
   private async loadGetJobOffersForAdmin(
     params: AdminJobOfferListParams,
   ): Promise<{
@@ -1757,6 +1847,7 @@ export class JobOfferService {
       status,
       employment_type,
       payment_flow,
+      country_code,
       amount_min,
       amount_max,
       deleted,
@@ -1787,6 +1878,10 @@ export class JobOfferService {
 
     if (payment_flow != null && payment_flow.length > 0) {
       where.payment_flow = { in: payment_flow };
+    }
+
+    if (country_code != null && country_code.length > 0) {
+      where.country_code = { in: country_code };
     }
 
     // Only one bound may be given, so the two are applied independently rather
