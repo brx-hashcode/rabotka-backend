@@ -15,6 +15,8 @@ const RESERVED = new Set([
   // Job alerts: `public/careers/alerts`, `/carrieres/alertes`.
   'alerts',
   'alertes',
+  // A referee's form: `/carrieres/reference`.
+  'reference',
 ]);
 
 /** « Café du Port & Fils » becomes `cafe-du-port-fils`. */

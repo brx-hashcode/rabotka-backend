@@ -275,3 +275,56 @@ export function businessWaitingEmail(
     <p style="color:#6b7570;font-size:14px;">Vous recevez cet e-mail chaque lundi car le rappel hebdomadaire est activé (page Organisation).</p>
   `;
 }
+
+export function businessReferenceSubject(
+  refereeName: string,
+  workerName: string,
+  answered: boolean,
+  language: MailLanguage = 'fr',
+): string {
+  if (language === 'en') {
+    return answered
+      ? `${refereeName} answered about ${workerName}`
+      : `${refereeName} would rather not answer about ${workerName}`;
+  }
+  return answered
+    ? `${refereeName} a répondu à propos de ${workerName}`
+    : `${refereeName} préfère ne pas répondre à propos de ${workerName}`;
+}
+
+/** A referee answered (or declined) the form the candidate sent them to. */
+export function businessReferenceEmail(
+  name: string,
+  refereeName: string,
+  workerName: string,
+  jobTitle: string,
+  answered: boolean,
+  url: string,
+  language: MailLanguage = 'fr',
+): string {
+  const referee = `<strong>${escapeHtml(refereeName)}</strong>`;
+  const who = `<strong>${escapeHtml(workerName)}</strong>`;
+  const job = `<strong>${escapeHtml(jobTitle)}</strong>`;
+  if (language === 'en') {
+    return `
+    <p>Hello${name ? ` ${escapeHtml(name)}` : ''},</p>
+    <p>${
+      answered
+        ? `${referee}, a reference named by ${who} for ${job}, has answered.`
+        : `${referee}, a reference named by ${who} for ${job}, would rather not answer.`
+    }</p>
+    ${emailButton(url, 'Open the application')}
+    <p style="color:#6b7570;font-size:14px;">The candidate never sees what a reference wrote.</p>
+  `;
+  }
+  return `
+    <p>Bonjour${name ? ` ${escapeHtml(name)}` : ''},</p>
+    <p>${
+      answered
+        ? `${referee}, référence indiquée par ${who} pour ${job}, a répondu.`
+        : `${referee}, référence indiquée par ${who} pour ${job}, préfère ne pas répondre.`
+    }</p>
+    ${emailButton(url, 'Ouvrir la candidature')}
+    <p style="color:#6b7570;font-size:14px;">Le candidat ne voit jamais ce qu’une référence a écrit.</p>
+  `;
+}

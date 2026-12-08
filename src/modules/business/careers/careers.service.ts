@@ -72,6 +72,7 @@ import {
 } from '../cv-screening/cv-screening.service';
 import { fillImportedContact } from './imported-contact';
 import { offerLetterBadge } from './offer-letter';
+import { referenceSummary } from './references';
 import { retainSeat } from './retain-seat';
 import { statusUrl } from './status-link';
 import { APPLICANT_PHONE_REFUSAL, applicantPhone } from './applicant-phone';
@@ -824,6 +825,13 @@ export class CareersService {
           take: 1,
           select: { status: true, expires_at: true },
         },
+        // « Références »: how many asked and answered, for the card's chip.
+        reference_request: {
+          select: {
+            count: true,
+            references: { select: { status: true, rehire: true } },
+          },
+        },
       },
     });
     // A CV not linked to its analysis yet may already be on its way: queued
@@ -882,6 +890,13 @@ export class CareersService {
       identity: businessIdentityView(a.identity_requests[0]),
       /** « Proposition d'emploi »: the latest one's state; null when none. */
       offerLetter: offerLetterBadge(a.offer_letters[0], a.status),
+      /** « Références »: asked, named, answered and their « réembaucheriez-vous »; null when never asked. */
+      references: a.reference_request
+        ? referenceSummary(
+            a.reference_request.references,
+            a.reference_request.count,
+          )
+        : null,
       offer: a.job_offer,
       // Being read, though no analysis shows yet: nothing to press, it comes.
       analysisQueued:

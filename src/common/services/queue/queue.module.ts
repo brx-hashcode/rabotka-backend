@@ -59,6 +59,8 @@ export const CANDIDATE_IDENTITY_QUEUE = 'candidate-identity-queue';
 export const OFFER_LETTER_QUEUE = 'offer-letter-queue';
 /** The business's automations: « Refus automatique », « Rappel hebdomadaire ». */
 export const BUSINESS_AUTOMATION_QUEUE = 'business-automation-queue';
+/** « Références »: referees' reminder and lapse, hourly. */
+export const REFERENCE_QUEUE = 'reference-queue';
 
 @Module({})
 export class QueueModule {
