@@ -170,6 +170,16 @@ export function ownerQuestion(q: StoredQuestion) {
   };
 }
 
+/**
+ * An owner's question (findById) as anyone else reads it: what to answer,
+ * never which answers pass or what each is worth — a candidate could tune
+ * theirs.
+ */
+export function readerQuestion(q: ReturnType<typeof ownerQuestion>) {
+  const { knockout: _k, accepted: _a, scoring: _s, ...rest } = q;
+  return rest;
+}
+
 const isPoints = (n: unknown): n is number =>
   typeof n === 'number' && Number.isInteger(n) && n >= 0 && n <= MAX_POINTS;
 
