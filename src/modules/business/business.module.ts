@@ -17,6 +17,7 @@ import { CvScreeningModule } from './cv-screening/cv-screening.module';
 import { InterviewModule } from './interview/interview.module';
 import { OfferWriterModule } from './offer-writer/offer-writer.module';
 import { AutomationsModule } from './automations/automations.module';
+import { PayBenchmarkModule } from './pay-benchmark/pay-benchmark.module';
 import { RefusalsModule } from './refusals/refusals.module';
 import { ShortlistModule } from './shortlist/shortlist.module';
 import { BusinessMessagesModule } from './messages/business-messages.module';
@@ -49,6 +50,7 @@ import { DemoRequestModule } from './demo-request/demo-request.module';
     OfferWriterModule,
     RefusalsModule,
     AutomationsModule,
+    PayBenchmarkModule,
     ShortlistModule,
     BusinessMessagesModule,
     ApplicantScoreModule,
