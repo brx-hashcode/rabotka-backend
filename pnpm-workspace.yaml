@@ -27,6 +27,9 @@ overrides:
   nanoid: ^5.1.16
   # uuid@8.3.2 <- exceljs. typeorm tire déjà uuid@11 dans le même arbre.
   uuid: ^11.1.1
+  # unzipper@0.10.14 <- exceljs (Zip Slip, CVE-2026-59972). exceljs ne s'en sert
+  # que pour lire un .xlsx, ce qu'on ne fait jamais (exports en écriture seule).
+  exceljs>unzipper: ^0.12.4
   # nodemailer@8.0.5 <- @nestjs-modules/mailer, alors que la dépendance directe
   # est en 10.x. Aligne les deux.
   nodemailer: ^10.0.6

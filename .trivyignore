@@ -12,6 +12,8 @@
 #   it has just downloaded. The image bakes the weights, so it never runs there.
 # Nothing else loads tar, and no archive from a user ever reaches it.
 # Remove when both move to tar 8. Review 2027-03-01.
+CVE-2026-140118 exp:2027-03-01
+CVE-2026-140119 exp:2027-03-01
 CVE-2026-140229 exp:2027-03-01
 CVE-2026-140230 exp:2027-03-01
 CVE-2026-140231 exp:2027-03-01
