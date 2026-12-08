@@ -17,6 +17,8 @@ import {
   businessNewMessageSubject,
   businessOfferLetterEmail,
   businessOfferLetterSubject,
+  businessReferenceEmail,
+  businessReferenceSubject,
   businessWaitingEmail,
   businessWaitingSubject,
 } from '../../mail/templates/business-activity';
@@ -63,7 +65,8 @@ export class BusinessActivityMailListener {
       input.type !== 'NEW_APPLICATION' &&
       input.type !== 'NEW_MESSAGE' &&
       input.type !== 'OFFER_LETTER_ANSWERED' &&
-      input.type !== 'APPLICATIONS_WAITING'
+      input.type !== 'APPLICATIONS_WAITING' &&
+      input.type !== 'REFERENCE_ANSWERED'
     ) {
       return;
     }
@@ -75,75 +78,98 @@ export class BusinessActivityMailListener {
       if (!profile?.is_business) return;
 
       const mail =
-        input.type === 'APPLICATIONS_WAITING'
+        input.type === 'REFERENCE_ANSWERED'
           ? {
-              // One a week, whatever runs twice.
-              pace: 'waiting',
-              seconds: WAITING_MAIL_PACE_S,
+              // Once per reference: an answer is final.
+              pace: `ref:${input.referenceId}`,
+              seconds: LETTER_MAIL_PACE_S,
               subject: (language: MailLanguage) =>
-                businessWaitingSubject(input.count, language),
+                businessReferenceSubject(
+                  input.refereeName,
+                  input.workerName,
+                  input.result === 'ANSWERED',
+                  language,
+                ),
               html: (name: string, language: MailLanguage) =>
-                businessWaitingEmail(
+                businessReferenceEmail(
                   name,
-                  input.count,
-                  input.days,
-                  `${businessDashboardUrl()}/candidatures`,
+                  input.refereeName,
+                  input.workerName,
+                  input.jobTitle,
+                  input.result === 'ANSWERED',
+                  `${businessDashboardUrl()}/candidatures/${input.applicationId}?offre=${input.jobOfferId}`,
                   language,
                 ),
             }
-          : input.type === 'OFFER_LETTER_ANSWERED'
+          : input.type === 'APPLICATIONS_WAITING'
             ? {
-                // Each outcome once per proposition; a retried « J'accepte »
-                // on a full offer is one e-mail.
-                pace: `letter:${input.letterId}:${input.result}`,
-                seconds: LETTER_MAIL_PACE_S,
+                // One a week, whatever runs twice.
+                pace: 'waiting',
+                seconds: WAITING_MAIL_PACE_S,
                 subject: (language: MailLanguage) =>
-                  businessOfferLetterSubject(
-                    input.workerName,
-                    input.result,
-                    language,
-                  ),
+                  businessWaitingSubject(input.count, language),
                 html: (name: string, language: MailLanguage) =>
-                  businessOfferLetterEmail(
+                  businessWaitingEmail(
                     name,
-                    input.workerName,
-                    input.jobTitle,
-                    input.result,
-                    `${businessDashboardUrl()}/candidatures/${input.applicationId}?offre=${input.jobOfferId}`,
+                    input.count,
+                    input.days,
+                    `${businessDashboardUrl()}/candidatures`,
                     language,
                   ),
               }
-            : input.type === 'NEW_APPLICATION'
+            : input.type === 'OFFER_LETTER_ANSWERED'
               ? {
-                  pace: `app:${input.jobOfferId ?? input.applicationId}`,
-                  seconds: APPLICATION_MAIL_PACE_S,
+                  // Each outcome once per proposition; a retried « J'accepte »
+                  // on a full offer is one e-mail.
+                  pace: `letter:${input.letterId}:${input.result}`,
+                  seconds: LETTER_MAIL_PACE_S,
                   subject: (language: MailLanguage) =>
-                    businessNewApplicationSubject(input.jobTitle, language),
+                    businessOfferLetterSubject(
+                      input.workerName,
+                      input.result,
+                      language,
+                    ),
                   html: (name: string, language: MailLanguage) =>
-                    businessNewApplicationEmail(
+                    businessOfferLetterEmail(
                       name,
                       input.workerName,
                       input.jobTitle,
-                      input.jobOfferId
-                        ? `${businessDashboardUrl()}/offres/${input.jobOfferId}`
-                        : `${businessDashboardUrl()}/candidatures`,
+                      input.result,
+                      `${businessDashboardUrl()}/candidatures/${input.applicationId}?offre=${input.jobOfferId}`,
                       language,
                     ),
                 }
-              : {
-                  pace: `msg:${input.conversationId}`,
-                  seconds: MESSAGE_MAIL_PACE_S,
-                  subject: (language: MailLanguage) =>
-                    businessNewMessageSubject(input.senderName, language),
-                  html: (name: string, language: MailLanguage) =>
-                    businessNewMessageEmail(
-                      name,
-                      input.senderName,
-                      input.jobTitle,
-                      `${businessDashboardUrl()}/discussions/${input.conversationId}`,
-                      language,
-                    ),
-                };
+              : input.type === 'NEW_APPLICATION'
+                ? {
+                    pace: `app:${input.jobOfferId ?? input.applicationId}`,
+                    seconds: APPLICATION_MAIL_PACE_S,
+                    subject: (language: MailLanguage) =>
+                      businessNewApplicationSubject(input.jobTitle, language),
+                    html: (name: string, language: MailLanguage) =>
+                      businessNewApplicationEmail(
+                        name,
+                        input.workerName,
+                        input.jobTitle,
+                        input.jobOfferId
+                          ? `${businessDashboardUrl()}/offres/${input.jobOfferId}`
+                          : `${businessDashboardUrl()}/candidatures`,
+                        language,
+                      ),
+                  }
+                : {
+                    pace: `msg:${input.conversationId}`,
+                    seconds: MESSAGE_MAIL_PACE_S,
+                    subject: (language: MailLanguage) =>
+                      businessNewMessageSubject(input.senderName, language),
+                    html: (name: string, language: MailLanguage) =>
+                      businessNewMessageEmail(
+                        name,
+                        input.senderName,
+                        input.jobTitle,
+                        `${businessDashboardUrl()}/discussions/${input.conversationId}`,
+                        language,
+                      ),
+                  };
 
       // The first of a burst wins the key; the others are in the same e-mail's
       // « tous ses candidats » or the conversation it opens.

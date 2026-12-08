@@ -16,6 +16,8 @@ import { offerLanguage } from '../../mail/templates/external-application';
 import { notifyProfile } from '../../profile-notification/profile-notification.events';
 import { CandidateIdentityService } from './candidate-identity.service';
 import { OfferLetterService } from './offer-letter.service';
+import { REFERENCES_OPEN } from './references';
+import { ReferencesService } from './references.service';
 import { CLOSED_OFFER_REFUSAL } from './refuse-closed-offer';
 import { applicationOfStatusToken } from './status-link';
 
@@ -76,6 +78,7 @@ export class CandidateStatusService {
     private readonly events: EventEmitter2,
     private readonly identity: CandidateIdentityService,
     private readonly letters: OfferLetterService,
+    private readonly references: ReferencesService,
   ) {}
 
   async view(token: string) {
@@ -94,6 +97,10 @@ export class CandidateStatusService {
     const status = candidateStatus({ ...a, interviews: interviews.length });
     const identity = await this.identity.forCandidate(a.id, a.status, a.phone);
     const offerLetter = await this.letters.forCandidate(a.id, a.status);
+    const references = await this.references.forCandidate(
+      a.id,
+      REFERENCES_OPEN.includes(a.status),
+    );
     return {
       firstName: a.first_name,
       appliedAt: a.created_at.toISOString(),
@@ -131,6 +138,8 @@ export class CandidateStatusService {
       identity,
       /** « Proposition d'emploi »: the latest one; null: none. */
       offerLetter,
+      /** « Références » asked by the business; null: none. Never the answers. */
+      references,
     };
   }
 

@@ -134,6 +134,17 @@ export type NotificationInput =
       days: number;
     }
   | {
+      type: 'REFERENCE_ANSWERED';
+      referenceId: string;
+      applicationId: string;
+      jobOfferId: string;
+      jobTitle: string;
+      workerName: string;
+      refereeName: string;
+      /** DECLINED: they would rather not answer, or don't know the candidate. */
+      result: 'ANSWERED' | 'DECLINED';
+    }
+  | {
       type: 'OFFER_LETTER_ANSWERED';
       letterId: string;
       applicationId: string;
@@ -602,6 +613,19 @@ export function renderNotification(
             ? `Un candidat attend depuis plus de ${input.days} jours. Répondez-lui, même pour dire non.`
             : `${input.count} candidats attendent depuis plus de ${input.days} jours. Répondez-leur, même pour dire non.`,
         link: '/candidatures',
+      };
+
+    case 'REFERENCE_ANSWERED':
+      return {
+        title:
+          input.result === 'ANSWERED'
+            ? 'Référence reçue'
+            : 'Référence sans réponse',
+        body:
+          input.result === 'ANSWERED'
+            ? `${input.refereeName} a répondu à propos de ${input.workerName}${quoted(input.jobTitle)}.`
+            : `${input.refereeName} a préféré ne pas répondre à propos de ${input.workerName}${quoted(input.jobTitle)}.`,
+        link: `/candidatures/${input.applicationId}?offre=${input.jobOfferId}`,
       };
 
     case 'OFFER_LETTER_ANSWERED':

@@ -264,6 +264,8 @@ export class SystemConfigService implements OnModuleInit {
     // Below 1, a single offer would be its own « benchmark ».
     'business.pay_benchmark_min_offers',
     'business.pay_benchmark_min_businesses',
+    'business.reference_reminder_days',
+    'business.reference_expiry_days',
   ]);
 
   /**
@@ -905,6 +907,29 @@ export class SystemConfigService implements OnModuleInit {
       offers: await read('business.pay_benchmark_min_offers', 5, 3),
       employers: await read('business.pay_benchmark_min_businesses', 3, 3),
     };
+  }
+
+  /**
+   * « Références »: the reminder to a referee (3 days by default) and how
+   * long they have to answer (10). The reminder always comes before the end.
+   */
+  async getReferenceDays(): Promise<{ reminder: number; expiry: number }> {
+    const read = async (key: string, fallback: number) => {
+      const n = Number.parseInt(
+        (await this.get(key, String(fallback))).trim(),
+        10,
+      );
+      return Number.isFinite(n) && n >= 1 ? Math.min(n, 60) : fallback;
+    };
+    const expiry = Math.max(
+      await read('business.reference_expiry_days', 10),
+      2,
+    );
+    const reminder = Math.min(
+      await read('business.reference_reminder_days', 3),
+      expiry - 1,
+    );
+    return { reminder, expiry };
   }
 
   /**

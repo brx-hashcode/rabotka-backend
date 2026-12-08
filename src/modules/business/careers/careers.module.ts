@@ -23,6 +23,12 @@ import {
   OfferLetterPublicController,
 } from './offer-letter.controller';
 import { OfferLetterScheduler } from './offer-letter.scheduler';
+import {
+  ReferencesController,
+  ReferencesPublicController,
+} from './references.controller';
+import { ReferencesScheduler } from './references.scheduler';
+import { ReferencesService } from './references.service';
 import { OfferLetterService } from './offer-letter.service';
 import { CandidateIdentityService } from './candidate-identity.service';
 import { IdentityCheckModule } from '../../identity-check/identity-check.module';
@@ -60,9 +66,11 @@ import { ReferrersService } from './referrers.service';
     CareersAlertsController,
     CandidateIdentityPublicController,
     OfferLetterPublicController,
+    ReferencesPublicController,
     ExternalApplicationsController,
     CandidateIdentityController,
     OfferLetterController,
+    ReferencesController,
     ReferrersController,
     CareersPageController,
     AdminExternalApplicationsController,
@@ -77,6 +85,8 @@ import { ReferrersService } from './referrers.service';
     CandidateIdentityScheduler,
     OfferLetterService,
     OfferLetterScheduler,
+    ReferencesService,
+    ReferencesScheduler,
     ReferrersService,
   ],
   // For rabotka-admin's view of a business (AdminBusinessService).

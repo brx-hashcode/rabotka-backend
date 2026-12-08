@@ -2377,6 +2377,8 @@ enum ProfileNotificationType {
   /// An outside candidate accepted or declined a « Proposition d'emploi »,
   /// let it expire, or accepted once every post was taken.
   OFFER_LETTER_ANSWERED
+  /// A referee answered, or declined, a « Demander des références ».
+  REFERENCE_ANSWERED
   /// « Rappel hebdomadaire »: candidates waiting for more than 7 days.
   APPLICATIONS_WAITING
   MISSION_COMPLETED
@@ -4738,6 +4740,70 @@ model OfferLetter {
   @@map("offer_letters")
 }
 
+enum ReferenceStatus {
+  /// Sent to the referee, waiting for their answer (until expires_at).
+  REQUESTED
+  ANSWERED
+  /// « Je ne connais pas cette personne » / « Je préfère ne pas répondre ».
+  DECLINED
+  /// Not answered in time.
+  EXPIRED
+  /// The application ended first.
+  CANCELLED
+}
+
+/// A referee's « Le réembaucheriez-vous ? ».
+enum ReferenceRehire {
+  YES
+  MAYBE
+  NO
+}
+
+/// « Demander des références » (ATS item 3): the business asks an outside
+/// candidate for 1 to 3 referees, entered from their status page. One per
+/// application; asking again changes how many.
+model ReferenceRequest {
+  id                      String              @id @default(uuid()) @db.Uuid
+  external_application_id String              @unique @db.Uuid
+  external_application    ExternalApplication @relation(fields: [external_application_id], references: [id], onDelete: Cascade)
+  /// How many referees the candidate is asked for (1 to 3).
+  count                   Int
+  /// The free questions each referee answers, as the recruiter worded them
+  /// (« Retravailleriez-vous avec… ? » is always asked on top).
+  questions               String[]            @default([])
+  created_at              DateTime            @default(now())
+  updated_at              DateTime            @updatedAt
+  references              Reference[]
+
+  @@map("reference_requests")
+}
+
+/// One referee, as the candidate entered them, and their answer. Its link is
+/// the id signed with the server's secret (reference-link.ts). The answers
+/// are the business's only: never shown to the candidate.
+model Reference {
+  id           String           @id @default(uuid()) @db.Uuid
+  request_id   String           @db.Uuid
+  request      ReferenceRequest @relation(fields: [request_id], references: [id], onDelete: Cascade)
+  name         String
+  email        String
+  /// How they know the candidate: « Ancien responsable », « Collègue »…
+  relationship String
+  company      String?
+  status       ReferenceStatus  @default(REQUESTED)
+  rehire       ReferenceRehire?
+  /// { period, role, strengths, watch }: free text, as the referee wrote it.
+  answers      Json?
+  answered_at  DateTime?
+  reminded_at  DateTime?
+  expires_at   DateTime
+  created_at   DateTime         @default(now())
+
+  @@index([request_id])
+  @@index([status, expires_at], map: "idx_candidate_references_due")
+  @@map("candidate_references")
+}
+
 /// « Cooptation »: an employee who brings candidates with a personal link.
 /// No account: a member adds them by name. Their link is the offer's careers
 /// link with `?source=ref-<code>`; any bonus stays between the business and
@@ -4831,6 +4897,7 @@ model ExternalApplication {
   team_ratings  CriterionRating[]
   identity_requests CandidateIdentityRequest[]
   offer_letters     OfferLetter[]
+  reference_request ReferenceRequest?
   /// « Cooptation »: the employee whose link brought them (`ref-<code>`).
   referrer_id     String?                   @db.Uuid
   referrer        BusinessReferrer?         @relation(fields: [referrer_id], references: [id], onDelete: SetNull)

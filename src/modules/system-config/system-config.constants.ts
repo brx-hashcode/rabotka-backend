@@ -253,6 +253,22 @@ export const DEFAULT_SYSTEM_CONFIGS: ConfigDefault[] = [
       "Entreprises – Durée maximale de conservation des CV après la clôture de l'offre (mois, 1 à 60)",
     isSecret: false,
   },
+  // « Références »: one reminder to a referee after this many days, and the
+  // request lapses after this many.
+  {
+    key: 'business.reference_reminder_days',
+    value: '3',
+    category: ConfigCategory.FEES,
+    label: 'Entreprises – Références : rappel à la référence après (jours)',
+    isSecret: false,
+  },
+  {
+    key: 'business.reference_expiry_days',
+    value: '10',
+    category: ConfigCategory.FEES,
+    label: 'Entreprises – Références : délai de réponse (jours)',
+    isSecret: false,
+  },
   // « Repères de salaire »: a range is shown only from at least this many
   // offers, by at least this many employers, so none can be singled out.
   {
