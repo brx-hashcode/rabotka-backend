@@ -15,6 +15,7 @@ import { PrismaService } from '../../../common/services/prisma/prisma.service';
 import { offerLanguage } from '../../mail/templates/external-application';
 import { notifyProfile } from '../../profile-notification/profile-notification.events';
 import { CandidateIdentityService } from './candidate-identity.service';
+import { OfferLetterService } from './offer-letter.service';
 import { CLOSED_OFFER_REFUSAL } from './refuse-closed-offer';
 import { applicationOfStatusToken } from './status-link';
 
@@ -74,6 +75,7 @@ export class CandidateStatusService {
     private readonly prisma: PrismaService,
     private readonly events: EventEmitter2,
     private readonly identity: CandidateIdentityService,
+    private readonly letters: OfferLetterService,
   ) {}
 
   async view(token: string) {
@@ -91,6 +93,7 @@ export class CandidateStatusService {
     );
     const status = candidateStatus({ ...a, interviews: interviews.length });
     const identity = await this.identity.forCandidate(a.id, a.status, a.phone);
+    const offerLetter = await this.letters.forCandidate(a.id, a.status);
     return {
       firstName: a.first_name,
       appliedAt: a.created_at.toISOString(),
@@ -126,6 +129,8 @@ export class CandidateStatusService {
       })),
       /** « Vérifier l'identité » asked by the business; null: nothing asked. */
       identity,
+      /** « Proposition d'emploi »: the latest one; null: none. */
+      offerLetter,
     };
   }
 

@@ -161,3 +161,71 @@ export function businessCvExpiringEmail(
     </p>
   `;
 }
+
+/** What a candidate did with a « Proposition d'emploi ». */
+export type OfferLetterOutcomeMail =
+  'ACCEPTED' | 'DECLINED' | 'EXPIRED' | 'NO_SEAT';
+
+export function businessOfferLetterSubject(
+  workerName: string,
+  outcome: OfferLetterOutcomeMail,
+  language: MailLanguage = 'fr',
+): string {
+  const en = {
+    ACCEPTED: `${workerName} accepted your job offer`,
+    DECLINED: `${workerName} declined your job offer`,
+    EXPIRED: `${workerName} did not answer your job offer`,
+    NO_SEAT: `${workerName} wants to accept, but every post is taken`,
+  };
+  const fr = {
+    ACCEPTED: `${workerName} a accepté votre proposition d’emploi`,
+    DECLINED: `${workerName} a refusé votre proposition d’emploi`,
+    EXPIRED: `${workerName} n’a pas répondu à votre proposition d’emploi`,
+    NO_SEAT: `${workerName} veut accepter, mais tous les postes sont pourvus`,
+  };
+  return (language === 'en' ? en : fr)[outcome];
+}
+
+export function businessOfferLetterEmail(
+  name: string,
+  workerName: string,
+  jobTitle: string,
+  outcome: OfferLetterOutcomeMail,
+  url: string,
+  language: MailLanguage = 'fr',
+): string {
+  const who = `<strong>${escapeHtml(workerName)}</strong>`;
+  const job = `<strong>${escapeHtml(jobTitle)}</strong>`;
+  if (language === 'en') {
+    const line = {
+      ACCEPTED: `${who} accepted your job offer for ${job}: their application is now retained.`,
+      DECLINED: `${who} declined your job offer for ${job}. Their application stays where it was: you can send a new offer or turn them down.`,
+      EXPIRED: `${who} did not answer your job offer for ${job} in time. Their application stays where it was.`,
+      NO_SEAT: `${who} wants to accept your job offer for ${job}, but every post is already taken. Free a post or cancel the offer.`,
+    }[outcome];
+    return `
+    <p>Hello${name ? ` ${escapeHtml(name)}` : ''},</p>
+    <p>${line}</p>
+    ${emailButton(url, 'Open the application')}
+    <p>
+      Thank you for your trust,<br />
+      <strong>The Rabotka Business team</strong>
+    </p>
+  `;
+  }
+  const line = {
+    ACCEPTED: `${who} a accepté votre proposition d’emploi pour ${job} : sa candidature est retenue.`,
+    DECLINED: `${who} a refusé votre proposition d’emploi pour ${job}. Sa candidature reste où elle était : vous pouvez faire une nouvelle proposition ou refuser la candidature.`,
+    EXPIRED: `${who} n’a pas répondu à temps à votre proposition d’emploi pour ${job}. Sa candidature reste où elle était.`,
+    NO_SEAT: `${who} veut accepter votre proposition d’emploi pour ${job}, mais tous les postes sont déjà pourvus. Libérez un poste ou annulez la proposition.`,
+  }[outcome];
+  return `
+    <p>Bonjour${name ? ` ${escapeHtml(name)}` : ''},</p>
+    <p>${line}</p>
+    ${emailButton(url, 'Voir la candidature')}
+    <p>
+      Merci de votre confiance,<br />
+      <strong>L'équipe Rabotka Business</strong>
+    </p>
+  `;
+}

@@ -379,6 +379,49 @@ export function identityRequestEmail(args: {
   `;
 }
 
+/** « Proposition d'emploi »: the terms in short, and the button to answer. */
+export function offerLetterEmail(args: {
+  firstName: string;
+  businessName: string;
+  position: string;
+  contract: string;
+  /** Null: « à convenir ». */
+  pay: string | null;
+  url: string;
+  expiresAt: Date;
+  language?: MailLanguage;
+}): string {
+  const language = args.language ?? 'fr';
+  const day = args.expiresAt.toLocaleDateString(
+    language === 'en' ? 'en-GB' : 'fr-FR',
+    { day: 'numeric', month: 'long', timeZone: 'Africa/Brazzaville' },
+  );
+  if (language === 'en') {
+    return `
+    <p>Hello ${escapeHtml(args.firstName)},</p>
+    <p>
+      ${escapeHtml(args.businessName)} offers you the position of
+      <strong>${escapeHtml(args.position)}</strong>
+      (${escapeHtml(args.contract)}${args.pay ? `, ${escapeHtml(args.pay)}` : ''}).
+    </p>
+    <p>Read the full offer, then accept or decline it from your application page.</p>
+    ${emailButton(args.url, 'See the offer')}
+    <p style="color:#6b7570;font-size:14px;">You can answer until ${escapeHtml(day)}.</p>
+  `;
+  }
+  return `
+    <p>Bonjour ${escapeHtml(args.firstName)},</p>
+    <p>
+      ${escapeHtml(args.businessName)} vous propose le poste de
+      <strong>${escapeHtml(args.position)}</strong>
+      (${escapeHtml(args.contract)}${args.pay ? `, ${escapeHtml(args.pay)}` : ''}).
+    </p>
+    <p>Lisez la proposition complète, puis acceptez-la ou refusez-la depuis le suivi de votre candidature.</p>
+    ${emailButton(args.url, 'Voir la proposition')}
+    <p style="color:#6b7570;font-size:14px;">Vous pouvez répondre jusqu’au ${escapeHtml(day)}.</p>
+  `;
+}
+
 /** Subjects and preview texts of the e-mails to a careers-page applicant. */
 export const externalApplicationSubject = {
   received: (businessName: string, language: MailLanguage = 'fr') =>
@@ -398,6 +441,10 @@ export const externalApplicationSubject = {
     language === 'en'
       ? `${businessName} invites you to apply · ${jobTitle}`
       : `${businessName} vous invite à postuler · ${jobTitle}`,
+  offerLetter: (businessName: string, language: MailLanguage = 'fr') =>
+    language === 'en'
+      ? `${businessName} offers you a job`
+      : `${businessName} vous fait une proposition d’emploi`,
   identity: (businessName: string, language: MailLanguage = 'fr') =>
     language === 'en'
       ? `${businessName} asks you to confirm your identity`

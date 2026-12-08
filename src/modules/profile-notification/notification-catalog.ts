@@ -128,6 +128,16 @@ export type NotificationInput =
       result: 'VERIFIED' | 'TO_REVIEW' | 'NOT_VERIFIED';
     }
   | {
+      type: 'OFFER_LETTER_ANSWERED';
+      letterId: string;
+      applicationId: string;
+      jobOfferId: string;
+      jobTitle: string;
+      workerName: string;
+      /** NO_SEAT: they accepted, but every post was already taken. */
+      result: 'ACCEPTED' | 'DECLINED' | 'EXPIRED' | 'NO_SEAT';
+    }
+  | {
       type: 'APPLICATION_CANCELLED';
       jobOfferId: string;
       /** Lets the business space open the candidature itself. */
@@ -572,6 +582,23 @@ export function renderNotification(
             : input.result === 'TO_REVIEW'
               ? `L’identité de ${input.workerName} n’a pas pu être confirmée entièrement : vérifiez-la lors de l’entretien (offre${quoted(input.jobTitle)}).`
               : `Rabotka n’a pas pu vérifier l’identité de ${input.workerName} (offre${quoted(input.jobTitle)}).`,
+        link: `/candidatures/${input.applicationId}?offre=${input.jobOfferId}`,
+      };
+
+    case 'OFFER_LETTER_ANSWERED':
+      return {
+        title: {
+          ACCEPTED: 'Proposition acceptée',
+          DECLINED: 'Proposition refusée',
+          EXPIRED: 'Proposition sans réponse',
+          NO_SEAT: 'Proposition acceptée, poste pourvu',
+        }[input.result],
+        body: {
+          ACCEPTED: `${input.workerName} a accepté votre proposition d’emploi${quoted(input.jobTitle)} : sa candidature est retenue.`,
+          DECLINED: `${input.workerName} a refusé votre proposition d’emploi${quoted(input.jobTitle)}.`,
+          EXPIRED: `${input.workerName} n’a pas répondu à temps à votre proposition d’emploi${quoted(input.jobTitle)}.`,
+          NO_SEAT: `${input.workerName} veut accepter votre proposition${quoted(input.jobTitle)}, mais tous les postes sont pourvus. Libérez un poste ou annulez la proposition.`,
+        }[input.result],
         link: `/candidatures/${input.applicationId}?offre=${input.jobOfferId}`,
       };
 

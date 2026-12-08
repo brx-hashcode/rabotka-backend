@@ -2366,6 +2366,9 @@ enum ProfileNotificationType {
   APPLICATION_WITHDRAWN
   /// An outside candidate's identity check has its result.
   CANDIDATE_IDENTITY_RESULT
+  /// An outside candidate accepted or declined a « Proposition d'emploi »,
+  /// let it expire, or accepted once every post was taken.
+  OFFER_LETTER_ANSWERED
   MISSION_COMPLETED
   // Both
   CONTACT_UNLOCKED
@@ -3655,6 +3658,7 @@ model Business {
   admin_notes        AdminBusinessNote[]
   careers_alerts     CareersAlert[]
   identity_requests  CandidateIdentityRequest[]
+  offer_letters      OfferLetter[]
   referrers          BusinessReferrer[]
 
   @@index([verification_status], name: "idx_business_verification_status")
@@ -4669,6 +4673,55 @@ model CandidateIdentityRequest {
   @@map("candidate_identity_requests")
 }
 
+enum OfferLetterStatus {
+  /// Waiting for the candidate's answer (until expires_at).
+  SENT
+  ACCEPTED
+  DECLINED
+  /// Not answered in time.
+  EXPIRED
+  /// Taken back by the business, or the application ended first.
+  CANCELLED
+}
+
+/// « Proposition d'emploi » (ATS plan, item 7): what a business offers an
+/// outside candidate, who accepts or declines it from their status page. Not
+/// binding; acceptance is a click recorded with its date and IP, and it
+/// retains the candidate as « Retenir » does. One SENT per application (a
+/// partial unique index, in SQL).
+model OfferLetter {
+  id                      String              @id @default(uuid()) @db.Uuid
+  created_at              DateTime            @default(now()) @db.Timestamptz
+  updated_at              DateTime            @updatedAt
+  business_id             String              @db.Uuid
+  external_application_id String              @db.Uuid
+  position                String              @db.VarChar(200)
+  contract_type           EmploymentType
+  /// Null: « à convenir ».
+  start_date              DateTime?           @db.Date
+  /// Null: « à convenir ».
+  amount                  Decimal?            @db.Decimal(12, 2)
+  /// The offer's currency when sent.
+  currency                String              @db.VarChar(3)
+  payment_flow            PaymentFlow?
+  conditions              String?
+  /// fr or en: the offer's language, which the letter and its PDF are in.
+  language                String              @db.VarChar(2)
+  status                  OfferLetterStatus   @default(SENT)
+  expires_at              DateTime            @db.Timestamptz
+  answered_at             DateTime?           @db.Timestamptz
+  /// Where the « J'accepte » / « Je refuse » click came from.
+  answer_ip               String?             @db.VarChar(45)
+  /// The candidate's optional word with their answer.
+  answer_message          String?
+  business                Business            @relation(fields: [business_id], references: [id], onDelete: Cascade)
+  external_application    ExternalApplication @relation(fields: [external_application_id], references: [id], onDelete: Cascade)
+
+  @@index([external_application_id, created_at], map: "idx_offer_letters_application")
+  @@index([status, expires_at])
+  @@map("offer_letters")
+}
+
 /// « Cooptation »: an employee who brings candidates with a personal link.
 /// No account: a member adds them by name. Their link is the offer's careers
 /// link with `?source=ref-<code>`; any bonus stays between the business and
@@ -4759,6 +4812,7 @@ model ExternalApplication {
   team_opinions CandidateOpinion[]
   team_ratings  CriterionRating[]
   identity_requests CandidateIdentityRequest[]
+  offer_letters     OfferLetter[]
   /// « Cooptation »: the employee whose link brought them (`ref-<code>`).
   referrer_id     String?                   @db.Uuid
   referrer        BusinessReferrer?         @relation(fields: [referrer_id], references: [id], onDelete: SetNull)

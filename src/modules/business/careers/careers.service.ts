@@ -71,6 +71,8 @@ import {
   type CvUpload,
 } from '../cv-screening/cv-screening.service';
 import { fillImportedContact } from './imported-contact';
+import { offerLetterBadge } from './offer-letter';
+import { retainSeat } from './retain-seat';
 import { statusUrl } from './status-link';
 import { APPLICANT_PHONE_REFUSAL, applicantPhone } from './applicant-phone';
 import { businessIdentityView } from './candidate-identity.service';
@@ -816,6 +818,12 @@ export class CareersService {
             decided_at: true,
           },
         },
+        // « Proposition d'emploi »: the latest one, for its badge.
+        offer_letters: {
+          orderBy: { created_at: 'desc' },
+          take: 1,
+          select: { status: true, expires_at: true },
+        },
       },
     });
     // A CV not linked to its analysis yet may already be on its way: queued
@@ -872,6 +880,8 @@ export class CareersService {
       withdrawnAt: a.withdrawn_at?.toISOString() ?? null,
       /** « Vérifier l'identité »: the outcome only; null when never asked. */
       identity: businessIdentityView(a.identity_requests[0]),
+      /** « Proposition d'emploi »: the latest one's state; null when none. */
+      offerLetter: offerLetterBadge(a.offer_letters[0], a.status),
       offer: a.job_offer,
       // Being read, though no analysis shows yet: nothing to press, it comes.
       analysisQueued:
@@ -1264,39 +1274,9 @@ export class CareersService {
     if (application.status === ExternalApplicationStatus.RETAINED) {
       return { retained: true };
     }
-    const offerId = application.job_offer_id;
-    await this.prisma.$transaction(async (tx) => {
-      await tx.$executeRaw`SELECT id FROM "job_offers" WHERE id = ${offerId}::uuid FOR UPDATE`;
-      const offer = await tx.jobOffer.findUnique({
-        where: { id: offerId },
-        select: { status: true, quantity: true, deleted_at: true },
-      });
-      if (!offer || offer.deleted_at || !OPEN.includes(offer.status)) {
-        throw new BadRequestException('Cette offre ne recrute plus.');
-      }
-      const taken = (await takenSeats(tx, offerId)) + 1;
-      if (taken > offer.quantity) {
-        throw new ConflictException(
-          'Tous les postes de cette offre sont déjà pourvus.',
-        );
-      }
-      await tx.externalApplication.update({
-        where: { id },
-        data: {
-          status: ExternalApplicationStatus.RETAINED,
-          retained_at: new Date(),
-        },
-      });
-      await tx.jobOffer.update({
-        where: { id: offerId },
-        data: {
-          status:
-            taken >= offer.quantity
-              ? JobOfferStatus.FILLED
-              : JobOfferStatus.PARTIALLY_FILLED,
-        },
-      });
-    });
+    await this.prisma.$transaction((tx) =>
+      retainSeat(tx, id, application.job_offer_id),
+    );
     const name = await this.businessName(profileId);
     const language = offerLanguage(application.job_offer);
     void this.send(
