@@ -253,6 +253,24 @@ export const DEFAULT_SYSTEM_CONFIGS: ConfigDefault[] = [
       "Entreprises – Durée maximale de conservation des CV après la clôture de l'offre (mois, 1 à 60)",
     isSecret: false,
   },
+  // « Repères de salaire »: a range is shown only from at least this many
+  // offers, by at least this many employers, so none can be singled out.
+  {
+    key: 'business.pay_benchmark_min_offers',
+    value: '5',
+    category: ConfigCategory.FEES,
+    label:
+      'Entreprises – Repères de salaire : nombre minimum d’offres comparables',
+    isSecret: false,
+  },
+  {
+    key: 'business.pay_benchmark_min_businesses',
+    value: '3',
+    category: ConfigCategory.FEES,
+    label:
+      'Entreprises – Repères de salaire : nombre minimum d’employeurs distincts',
+    isSecret: false,
+  },
   // New offers scored on their own criteria (cv-grid). Off: the previous
   // method. An offer already on its criteria stays on them.
   {

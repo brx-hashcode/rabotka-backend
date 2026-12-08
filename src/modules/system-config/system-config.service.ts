@@ -261,6 +261,9 @@ export class SystemConfigService implements OnModuleInit {
     'agent.lead_claim_hours',
     'agent.invite_expiry_hours',
     'agent.withdrawal_min_fcfa',
+    // Below 1, a single offer would be its own « benchmark ».
+    'business.pay_benchmark_min_offers',
+    'business.pay_benchmark_min_businesses',
   ]);
 
   /**
@@ -880,6 +883,28 @@ export class SystemConfigService implements OnModuleInit {
     );
     const n = Number.parseInt(val, 10);
     return Number.isNaN(n) || n < 1 ? 168 : n;
+  }
+
+  /**
+   * « Repères de salaire »: how many comparable offers, from how many
+   * distinct employers, a range needs before it is shown (5 and 3 by
+   * default; never below 3 employers, so no one's pay can be read back).
+   */
+  async getPayBenchmarkThresholds(): Promise<{
+    offers: number;
+    employers: number;
+  }> {
+    const read = async (key: string, fallback: number, floor: number) => {
+      const n = Number.parseInt(
+        (await this.get(key, String(fallback))).trim(),
+        10,
+      );
+      return Number.isFinite(n) ? Math.max(n, floor) : fallback;
+    };
+    return {
+      offers: await read('business.pay_benchmark_min_offers', 5, 3),
+      employers: await read('business.pay_benchmark_min_businesses', 3, 3),
+    };
   }
 
   /**
