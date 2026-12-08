@@ -413,6 +413,9 @@ enum InteractionKind {
 enum RejectionSource {
   EMPLOYER
   AUTO_FILL
+  /// The offer's « Refus automatique » after a failed éliminatoire question:
+  /// the business switched it on, nobody decided. Not a preference signal.
+  AUTO_KNOCKOUT
 }
 
 /**
@@ -1493,6 +1496,11 @@ model JobOffer {
   applications            Application[]
   /// Questions the candidates answer when they apply (« Questions aux candidats »).
   questions               OfferQuestion[]
+  /// « Refus automatique »: days after applying before a candidate who failed
+  /// an éliminatoire question is refused, unless the team touched them. Null: off.
+  auto_refuse_days        Int?
+  /// The refusal sent then, placeholders ({prenom}, {poste}, {entreprise}) filled.
+  auto_refuse_message     String?
   answer_files            AnswerFile[]
   external_applications   ExternalApplication[]
   assignments             Assignment[]
@@ -2369,6 +2377,8 @@ enum ProfileNotificationType {
   /// An outside candidate accepted or declined a « Proposition d'emploi »,
   /// let it expire, or accepted once every post was taken.
   OFFER_LETTER_ANSWERED
+  /// « Rappel hebdomadaire »: candidates waiting for more than 7 days.
+  APPLICATIONS_WAITING
   MISSION_COMPLETED
   // Both
   CONTACT_UNLOCKED
@@ -3600,6 +3610,12 @@ model Business {
   /// Its open offers go to Google and the job sites. Its careers page stays
   /// reachable by link either way.
   distribute_offers   Boolean            @default(true)
+  /// « Message de présélection »: sent to a candidate as they are shortlisted
+  /// (e-mail or the Rabotka chat), placeholders filled. Null: off.
+  shortlist_message   String?
+  /// « Rappel hebdomadaire »: the team hears every Monday of the candidates
+  /// waiting for more than 7 days.
+  waiting_reminder    Boolean            @default(false)
   /// The careers page's wide photo, above the company's name.
   cover_url           String?
   /// Up to six photos of the place and the team, on the careers page.
@@ -4763,6 +4779,8 @@ model ExternalApplication {
   answers         Json                      @default("[]")
   /// A wrong answer to an « éliminatoire » question: kept, listed after the others.
   knocked_out     Boolean                   @default(false)
+  /// Refused by the offer's « Refus automatique », not by a person.
+  refused_automatically Boolean             @default(false)
   /// The points its answers got, out of 100; null when no question is scored.
   answers_score   Int?
   /// Where they came from: google, jooble, qr, whatsapp… Null before tracking.

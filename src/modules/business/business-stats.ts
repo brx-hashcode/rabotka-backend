@@ -110,8 +110,12 @@ export const isHired = (a: StatsApplication) =>
 
 /** The first sign the employer looked: opened, accepted or turned down. */
 function firstResponse(a: StatsApplication): Date | null {
+  // Refused by no one: a full offer, or the offer's « Refus automatique ».
   const rejected =
-    a.rejection_source === RejectionSource.AUTO_FILL ? null : a.rejected_at;
+    a.rejection_source === RejectionSource.AUTO_FILL ||
+    a.rejection_source === RejectionSource.AUTO_KNOCKOUT
+      ? null
+      : a.rejected_at;
   const times = [a.viewed_at, a.accepted_at, rejected]
     .filter((d): d is Date => !!d)
     .map((d) => d.getTime());
@@ -403,6 +407,8 @@ export function externalAsStats(a: {
   retained_at: Date | null;
   refused_at: Date | null;
   refusal_message: string | null;
+  /** Optional: an older caller never selected it. */
+  refused_automatically?: boolean;
   source: string | null;
   referrer?: { id: string; name: string } | null;
 }): StatsApplication {
@@ -429,6 +435,8 @@ export function externalAsStats(a: {
     rejection_source:
       a.refusal_message === CLOSED_OFFER_REFUSAL
         ? RejectionSource.AUTO_FILL
-        : null,
+        : a.refused_automatically
+          ? RejectionSource.AUTO_KNOCKOUT
+          : null,
   };
 }

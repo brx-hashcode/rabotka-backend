@@ -29,6 +29,9 @@ const ADMIN_CHANGES: RegExp[] = [
   /^\/business\/me\/documents(\/|$)/,
   /^\/business\/me\/subscription(\/|$)/,
   /^\/business\/me\/careers-page(\/|$)/,
+  // The organisation's automations; an offer's own « Refus automatique » is
+  // part of editing the offer.
+  /^\/business\/me\/automations$/,
   /^\/business\/me\/interviews\/calendar\/reset$/,
   /^\/business\/me\/team(\/|$)/,
   /^\/(pay|payments|wallet|invoices)(\/|$)/,

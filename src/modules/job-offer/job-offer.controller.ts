@@ -151,6 +151,9 @@ export class JobOfferController {
         ),
       };
     }
-    return offer;
+    return {
+      ...offer,
+      autoRefuse: await this.jobOfferService.autoRefuseFor(id),
+    };
   }
 }

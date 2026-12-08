@@ -1,21 +1,25 @@
 import { ConflictException, NotFoundException } from '@nestjs/common';
+import { CANDIDATES_SHORTLISTED } from '../../automations/automations.service';
 import { ShortlistService } from '../shortlist.service';
 
 function make() {
   const prisma: any = {
     application: {
       findFirst: jest.fn(),
+      findMany: jest.fn().mockResolvedValue([]),
       update: jest.fn().mockResolvedValue({}),
       updateMany: jest.fn().mockResolvedValue({ count: 0 }),
     },
     externalApplication: {
       findFirst: jest.fn(),
+      findMany: jest.fn().mockResolvedValue([]),
       update: jest.fn().mockResolvedValue({}),
       updateMany: jest.fn().mockResolvedValue({ count: 0 }),
     },
     jobOffer: { findFirst: jest.fn().mockResolvedValue({ id: 'o1' }) },
   };
-  return { service: new ShortlistService(prisma), prisma };
+  const events: any = { emit: jest.fn() };
+  return { service: new ShortlistService(prisma, events), prisma, events };
 }
 
 describe('ShortlistService.set', () => {
@@ -24,6 +28,7 @@ describe('ShortlistService.set', () => {
     prisma.application.findFirst.mockResolvedValue({
       status: 'VIEWED',
       shortlisted_at: null,
+      job_offer_id: 'o1',
     });
 
     const on = await service.set('biz', 'rabotka', 'a1', true);
@@ -112,5 +117,64 @@ describe('ShortlistService.bulk', () => {
     await expect(
       service.bulk('other', 'o1', { rabotka: ['a1'], shortlisted: true }),
     ).rejects.toBeInstanceOf(NotFoundException);
+  });
+});
+
+describe('« Message de présélection » event', () => {
+  it('is raised for one candidature just shortlisted, never when taken off or already on', async () => {
+    const { service, prisma, events } = make();
+    prisma.application.findFirst.mockResolvedValue({
+      status: 'PENDING',
+      shortlisted_at: null,
+      job_offer_id: 'o1',
+    });
+    await service.set('biz', 'rabotka', 'a1', true);
+    expect(events.emit).toHaveBeenCalledWith(CANDIDATES_SHORTLISTED, {
+      profileId: 'biz',
+      offerId: 'o1',
+      rabotka: ['a1'],
+      external: [],
+    });
+
+    events.emit.mockClear();
+    await service.set('biz', 'rabotka', 'a1', false);
+    prisma.externalApplication.findFirst.mockResolvedValue({
+      status: 'PENDING',
+      shortlisted_at: new Date(),
+      job_offer_id: 'o1',
+    });
+    await service.set('biz', 'external', 'e1', true);
+    expect(events.emit).not.toHaveBeenCalled();
+  });
+
+  it('carries only the candidatures a bulk shortlist newly marked', async () => {
+    const { service, prisma, events } = make();
+    prisma.application.findMany.mockResolvedValue([{ id: 'a2' }]);
+    prisma.externalApplication.findMany.mockResolvedValue([{ id: 'e1' }]);
+    prisma.application.updateMany.mockResolvedValue({ count: 1 });
+    prisma.externalApplication.updateMany.mockResolvedValue({ count: 1 });
+
+    await service.bulk('biz', 'o1', {
+      rabotka: ['a1', 'a2'],
+      external: ['e1'],
+      shortlisted: true,
+    });
+    // Same condition as the update: those already shortlisted are left out.
+    expect(prisma.application.findMany.mock.calls[0][0].where).toEqual(
+      prisma.application.updateMany.mock.calls[0][0].where,
+    );
+    expect(events.emit).toHaveBeenCalledWith(CANDIDATES_SHORTLISTED, {
+      profileId: 'biz',
+      offerId: 'o1',
+      rabotka: ['a2'],
+      external: ['e1'],
+    });
+
+    events.emit.mockClear();
+    prisma.application.findMany.mockResolvedValue([]);
+    prisma.externalApplication.findMany.mockResolvedValue([]);
+    await service.bulk('biz', 'o1', { rabotka: ['a1'], shortlisted: true });
+    await service.bulk('biz', 'o1', { rabotka: ['a1'], shortlisted: false });
+    expect(events.emit).not.toHaveBeenCalled();
   });
 });

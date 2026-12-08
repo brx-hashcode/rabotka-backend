@@ -57,6 +57,8 @@ export const CAREERS_ALERT_QUEUE = 'careers-alert-queue';
 export const CANDIDATE_IDENTITY_QUEUE = 'candidate-identity-queue';
 /** « Proposition d'emploi »: closes the ones no candidate answered in time. */
 export const OFFER_LETTER_QUEUE = 'offer-letter-queue';
+/** The business's automations: « Refus automatique », « Rappel hebdomadaire ». */
+export const BUSINESS_AUTOMATION_QUEUE = 'business-automation-queue';
 
 @Module({})
 export class QueueModule {

@@ -12,6 +12,7 @@ import {
 
 import { PrismaService } from '../../../common/services/prisma/prisma.service';
 import type { TeamActor } from '../team/team.service';
+import { AUTO_REFUSE_ACTION } from '../automations/automations';
 
 /** Which application: a Rabotka one, or one from the careers page. */
 export type ApplicationKind = 'rabotka' | 'external';
@@ -267,6 +268,8 @@ export class CandidateNotesService {
       score?: number | null;
       /** WITHDRAWN: who ended it — the worker, the business, or Rabotka (the offer closed or expired). */
       cancelledBy?: 'WORKER' | 'EMPLOYER' | 'SYSTEM' | null;
+      /** REFUSED: by the offer's « Refus automatique », not by someone. */
+      automatic?: boolean;
     };
     const events: Event[] = [];
     const push = (at: Date | null | undefined, e: Omit<Event, 'at'>) => {
@@ -290,6 +293,9 @@ export class CandidateNotesService {
     push(dates.refused, {
       kind: 'REFUSED',
       member: by(/\/(reject|refuse)$/),
+      ...(activity.some((a) => a.action === AUTO_REFUSE_ACTION)
+        ? { automatic: true }
+        : {}),
     });
     push(dates.withdrawn, {
       kind: 'WITHDRAWN',

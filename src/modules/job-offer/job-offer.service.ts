@@ -23,6 +23,10 @@ import {
   Inject,
   Optional,
 } from '@nestjs/common';
+import {
+  autoRefuseColumns,
+  autoRefuseView,
+} from '../business/automations/automations';
 import { normalizeQuestions, ownerQuestion } from './offer-questions';
 import { rescoreAnswers } from './answer-rescore';
 import { BusinessSubscriptionService } from '../business/subscription/business-subscription.service';
@@ -708,6 +712,10 @@ export class JobOfferService {
 
     const baseData = {
       employer_id: employerId,
+      // « Refus automatique »: a business's ATS setting only.
+      ...(employer.is_business && dto.autoRefuse
+        ? autoRefuseColumns(dto.autoRefuse)
+        : {}),
       title: dto.title.trim(),
       description: dto.description.trim(),
       scheduled_at: scheduledAt,
@@ -1195,6 +1203,18 @@ export class JobOfferService {
     );
 
     return { data, nextCursor };
+  }
+
+  /**
+   * « Refus automatique » for the owner's edit form. Kept out of findById:
+   * the worker feed spreads that shape, and a candidate must not learn it.
+   */
+  async autoRefuseFor(id: string) {
+    const offer = await this.prisma.jobOffer.findUnique({
+      where: { id },
+      select: { auto_refuse_days: true, auto_refuse_message: true },
+    });
+    return offer ? autoRefuseView(offer) : null;
   }
 
   async findById(id: string): Promise<JobOfferDetail | null> {
@@ -2818,6 +2838,9 @@ export class JobOfferService {
       }
     }
 
+    if (dto.autoRefuse !== undefined) {
+      Object.assign(data, autoRefuseColumns(dto.autoRefuse));
+    }
     const questions =
       dto.questions === undefined ? null : normalizeQuestions(dto.questions);
     const updated = await this.prisma.$transaction(async (tx) => {

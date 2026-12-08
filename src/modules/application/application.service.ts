@@ -1206,6 +1206,8 @@ export class ApplicationService {
     applicationId: string,
     employerId: string,
     reason?: string,
+    /** The offer's « Refus automatique »: nobody decided, so no preference signal. */
+    opts: { automatic?: boolean } = {},
   ): Promise<ApplicationWithOffer> {
     const application = await this.prisma.application.findUnique({
       where: { id: applicationId },
@@ -1241,9 +1243,12 @@ export class ApplicationService {
         rejected_at: new Date(),
         rejection_message: message,
         // An actual employer decision — distinct from AUTO_FILL, which is what
-        // rejectPendingApplicants writes when an offer simply fills up. Only this
-        // variant may ever be read as a negative preference signal.
-        rejection_source: RejectionSource.EMPLOYER,
+        // rejectPendingApplicants writes when an offer simply fills up, and
+        // AUTO_KNOCKOUT, the offer's « Refus automatique ». Only EMPLOYER may
+        // ever be read as a negative preference signal.
+        rejection_source: opts.automatic
+          ? RejectionSource.AUTO_KNOCKOUT
+          : RejectionSource.EMPLOYER,
       },
     });
     if (count === 0) {
@@ -1268,18 +1273,20 @@ export class ApplicationService {
       },
     });
 
-    void this.interactionEvents.record({
-      actorId: employerId,
-      actorType: InteractionActor.EMPLOYER,
-      kind: InteractionKind.REJECT,
-      objectType: InteractionObject.WORKER_PROFILE,
-      objectId: application.worker_id,
-      categoryId: application.job_offer.category_id,
-      counterpartyId: application.job_offer_id,
-      source: InteractionSource.SERVER,
-      surface: 'application_reject',
-      metadata: reason ? { reason } : undefined,
-    });
+    if (!opts.automatic) {
+      void this.interactionEvents.record({
+        actorId: employerId,
+        actorType: InteractionActor.EMPLOYER,
+        kind: InteractionKind.REJECT,
+        objectType: InteractionObject.WORKER_PROFILE,
+        objectId: application.worker_id,
+        categoryId: application.job_offer.category_id,
+        counterpartyId: application.job_offer_id,
+        source: InteractionSource.SERVER,
+        surface: 'application_reject',
+        metadata: reason ? { reason } : undefined,
+      });
+    }
 
     this.eventEmitter.emit(AdminNotificationEvent.APPLICATION_REJECTED, {
       event: AdminNotificationEvent.APPLICATION_REJECTED,

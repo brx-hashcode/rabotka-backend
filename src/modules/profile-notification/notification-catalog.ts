@@ -128,6 +128,12 @@ export type NotificationInput =
       result: 'VERIFIED' | 'TO_REVIEW' | 'NOT_VERIFIED';
     }
   | {
+      /** « Rappel hebdomadaire »: candidates of live offers waiting for an answer. */
+      type: 'APPLICATIONS_WAITING';
+      count: number;
+      days: number;
+    }
+  | {
       type: 'OFFER_LETTER_ANSWERED';
       letterId: string;
       applicationId: string;
@@ -583,6 +589,19 @@ export function renderNotification(
               ? `L’identité de ${input.workerName} n’a pas pu être confirmée entièrement : vérifiez-la lors de l’entretien (offre${quoted(input.jobTitle)}).`
               : `Rabotka n’a pas pu vérifier l’identité de ${input.workerName} (offre${quoted(input.jobTitle)}).`,
         link: `/candidatures/${input.applicationId}?offre=${input.jobOfferId}`,
+      };
+
+    case 'APPLICATIONS_WAITING':
+      return {
+        title:
+          input.count === 1
+            ? 'Une candidature attend votre réponse'
+            : `${input.count} candidatures attendent votre réponse`,
+        body:
+          input.count === 1
+            ? `Un candidat attend depuis plus de ${input.days} jours. Répondez-lui, même pour dire non.`
+            : `${input.count} candidats attendent depuis plus de ${input.days} jours. Répondez-leur, même pour dire non.`,
+        link: '/candidatures',
       };
 
     case 'OFFER_LETTER_ANSWERED':
