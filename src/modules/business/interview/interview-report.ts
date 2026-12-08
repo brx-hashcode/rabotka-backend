@@ -98,12 +98,14 @@ export type ReportContext = {
   notes: string;
   /** Both sides' recognised speech, merged by time; "" when not transcribed. */
   transcript?: string;
+  /** « Grille d'entretien »: the team's average per criterion, 1–5. */
+  ratings?: { label: string; average: number; count: number }[];
 };
 
 const SYSTEM = [
   'Tu rédiges le compte rendu d’un entretien d’embauche pour une entreprise, à partir des NOTES de son équipe et, s’il y en a une, de la TRANSCRIPTION de l’entretien.',
   'Règles :',
-  '- Seules les notes et la transcription décrivent l’entretien. Le poste, l’analyse du CV et les réponses au formulaire sont du contexte : ne les présente jamais comme dits pendant l’entretien.',
+  '- Seules les notes et la transcription décrivent l’entretien. Le poste, l’analyse du CV, les réponses au formulaire et la grille d’entretien de l’équipe sont du contexte : ne les présente jamais comme dits pendant l’entretien. La grille peut éclairer « pointsForts » et « pointsDeVigilance » quand les notes vont dans le même sens ; ne la recopie pas.',
   '- La transcription est faite automatiquement par le navigateur de chacun : elle contient des fautes de reconnaissance et des phrases coupées. Retiens le sens, ne cite pas de phrases mal reconnues. Si les notes et la transcription se contredisent, suis les notes.',
   '- N’invente rien. Une rubrique sans information dans les notes ou la transcription reste vide ("" ou []).',
   '- Pas de note chiffrée, pas de verdict d’embauche. « avisRecruteur » reprend seulement l’avis écrit dans les notes, sinon "".',
@@ -161,6 +163,14 @@ export function reportMessages(c: ReportContext) {
           c.cv.gaps.length ? `Manques : ${c.cv.gaps.join(' ; ')}` : '',
         ]
           .filter(Boolean)
+          .join('\n')}`
+      : null,
+    c.ratings?.length
+      ? `Notes de l’équipe sur la grille d’entretien (moyenne sur 5) :\n${c.ratings
+          .map(
+            (r) =>
+              `- ${r.label} : ${r.average.toLocaleString('fr-FR')}/5 (${r.count} avis)`,
+          )
           .join('\n')}`
       : null,
   ]

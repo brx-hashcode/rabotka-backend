@@ -39,7 +39,8 @@ const ADMIN_CHANGES: RegExp[] = [
 
 /** The changes an Évaluateur may make. */
 const REVIEWER_CHANGES: RegExp[] = [
-  /^\/business\/me\/applications\/[^/]+\/[^/]+\/(notes|opinion)(\/|$)/,
+  // « Grille d'entretien »: rating a candidate; the criteria stay with the others.
+  /^\/business\/me\/applications\/[^/]+\/[^/]+\/(notes|opinion|scorecard)(\/|$)/,
   // The « Compte rendu » of an interview: an Évaluateur sits in them too.
   /^\/business\/me\/interviews\/[^/]+\/report(\/|$)/,
   /^\/business\/me\/member$/,
