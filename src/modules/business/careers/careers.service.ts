@@ -1366,7 +1366,13 @@ export class CareersService {
     );
   }
 
-  async refuse(profileId: string, id: string, message?: string) {
+  async refuse(
+    profileId: string,
+    id: string,
+    message?: string,
+    /** The offer's « Refus automatique »: marked so, nobody decided. */
+    opts: { automatic?: boolean } = {},
+  ) {
     const application = await this.owned(profileId, id);
     if (application.status === ExternalApplicationStatus.RETAINED) {
       // Said, rather than a quiet { refused: false } the screen took for done.
@@ -1386,6 +1392,7 @@ export class CareersService {
         status: ExternalApplicationStatus.REFUSED,
         refused_at: new Date(),
         refusal_message: refusalMessage,
+        refused_automatically: !!opts.automatic,
       },
     });
     const name = await this.businessName(profileId);

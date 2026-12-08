@@ -199,4 +199,23 @@ describe('CandidateNotesService', () => {
       ['ANALYSED', 48],
     ]);
   });
+
+  it('says a refusal was automatic, with nobody behind it', async () => {
+    prisma.externalApplication.findUniqueOrThrow.mockResolvedValue({
+      created_at: new Date('2026-11-01T08:00:00Z'),
+      viewed_at: null,
+      retained_at: null,
+      refused_at: new Date('2026-11-06T08:41:00Z'),
+    });
+    prisma.interview.findMany.mockResolvedValue([]);
+    prisma.businessActivity.findMany.mockResolvedValue([
+      { action: 'AUTO /refuse', member: null },
+    ]);
+    const events = await service.timeline(actor(), 'external', 'ext-1');
+    expect(events[1]).toMatchObject({
+      kind: 'REFUSED',
+      member: null,
+      automatic: true,
+    });
+  });
 });

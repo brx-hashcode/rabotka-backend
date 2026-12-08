@@ -229,3 +229,49 @@ export function businessOfferLetterEmail(
     </p>
   `;
 }
+
+export function businessWaitingSubject(
+  count: number,
+  language: MailLanguage = 'fr',
+): string {
+  if (language === 'en') {
+    return count === 1
+      ? 'An application is waiting for your answer'
+      : `${count} applications are waiting for your answer`;
+  }
+  return count === 1
+    ? 'Une candidature attend votre réponse'
+    : `${count} candidatures attendent votre réponse`;
+}
+
+/** « Rappel hebdomadaire », switched on by the business. */
+export function businessWaitingEmail(
+  name: string,
+  count: number,
+  days: number,
+  url: string,
+  language: MailLanguage = 'fr',
+): string {
+  if (language === 'en') {
+    return `
+    <p>Hello${name ? ` ${escapeHtml(name)}` : ''},</p>
+    <p>
+      <strong>${count}</strong> ${count === 1 ? 'candidate has' : 'candidates have'}
+      been waiting for more than ${days} days for an answer on your open jobs.
+    </p>
+    <p>A quick answer, even a no, keeps your page’s reputation good.</p>
+    ${emailButton(url, 'See the applications')}
+    <p style="color:#6b7570;font-size:14px;">You get this e-mail every Monday because the weekly reminder is on (Organisation page).</p>
+  `;
+  }
+  return `
+    <p>Bonjour${name ? ` ${escapeHtml(name)}` : ''},</p>
+    <p>
+      <strong>${count}</strong> ${count === 1 ? 'candidat attend' : 'candidats attendent'}
+      depuis plus de ${days} jours une réponse sur vos offres en ligne.
+    </p>
+    <p>Une réponse rapide, même négative, garde la bonne réputation de votre page.</p>
+    ${emailButton(url, 'Voir les candidatures')}
+    <p style="color:#6b7570;font-size:14px;">Vous recevez cet e-mail chaque lundi car le rappel hebdomadaire est activé (page Organisation).</p>
+  `;
+}

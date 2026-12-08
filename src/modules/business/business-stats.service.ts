@@ -63,6 +63,7 @@ export class BusinessStatsService {
           retained_at: true,
           refused_at: true,
           refusal_message: true,
+          refused_automatically: true,
           source: true,
           referrer: { select: { id: true, name: true } },
         },

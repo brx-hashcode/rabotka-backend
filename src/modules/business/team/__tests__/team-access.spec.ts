@@ -40,6 +40,7 @@ describe('team access', () => {
       ['POST', '/business/me/subscription'],
       ['POST', '/business/me/subscription/:subscriptionId/start-now'],
       ['PATCH', '/business/me/careers-page'],
+      ['PUT', '/business/me/automations'],
       ['POST', '/business/me/careers-page/cover'],
       ['POST', '/business/me/interviews/calendar/reset'],
       ['POST', '/business/me/team'],

@@ -18,6 +18,7 @@ describe('JobOfferController.getById — offer questions', () => {
   };
   const controller = new JobOfferController({
     findById: jest.fn().mockResolvedValue(offer),
+    autoRefuseFor: jest.fn().mockResolvedValue({ days: 5, message: null }),
   } as never);
   const req = (profileId: string) => ({ user: { profileId } }) as never;
 
@@ -38,5 +39,12 @@ describe('JobOfferController.getById — offer questions', () => {
       options: [],
       required: true,
     });
+  });
+
+  it('gives the « Refus automatique » to the owner only', async () => {
+    const mine = await controller.getById(req('owner'), 'o1');
+    expect(mine).toMatchObject({ autoRefuse: { days: 5, message: null } });
+    const theirs = await controller.getById(req('worker'), 'o1');
+    expect(theirs).not.toHaveProperty('autoRefuse');
   });
 });
