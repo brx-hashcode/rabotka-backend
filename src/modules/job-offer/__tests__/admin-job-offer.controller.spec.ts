@@ -6,6 +6,7 @@ function makeService() {
     getJobOfferDetailForAdmin: jest.fn().mockResolvedValue({ id: 'jo1' }),
     updateJobOfferByAdmin: jest.fn().mockResolvedValue({ id: 'jo1' }),
     deleteJobOfferByAdmin: jest.fn().mockResolvedValue(undefined),
+    getJobOfferStatsForAdmin: jest.fn().mockResolvedValue({ total: 0 }),
   };
 }
 
@@ -46,6 +47,17 @@ describe('AdminJobOfferController', () => {
         q: 'plumber',
         status: 'PUBLISHED',
       }),
+    );
+  });
+
+  it('stats() delegates to service', async () => {
+    expect(await controller.stats()).toEqual({ total: 0 });
+  });
+
+  it('list() passes the country filter', async () => {
+    await controller.list({ country_code: ['CG'] } as any);
+    expect(service.getJobOffersForAdmin).toHaveBeenCalledWith(
+      expect.objectContaining({ country_code: ['CG'] }),
     );
   });
 

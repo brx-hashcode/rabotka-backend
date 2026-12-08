@@ -186,6 +186,18 @@ export class AdminProfileController {
     });
   }
 
+  // Before `:id`, which would take « stats » for an id.
+  @Get('stats')
+  @Roles(UserRole.MODERATOR)
+  @ApiOperation({
+    summary: 'The Profiles page’s cards',
+    description:
+      'Live businesses, individual employers and workers (each with its sign-ups of the last 30 days against the 30 before), and the KYC statuses of non-business profiles.',
+  })
+  async stats() {
+    return this.profileService.getProfileStatsForAdmin();
+  }
+
   @Post('bulk-restore')
   @Roles(UserRole.MANAGER)
   @ApiOperation({

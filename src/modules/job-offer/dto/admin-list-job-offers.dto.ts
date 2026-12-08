@@ -9,6 +9,7 @@ import {
   IsArray,
   IsEnum,
   IsBoolean,
+  Matches,
 } from 'class-validator';
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { EmploymentType, JobOfferStatus, PaymentFlow } from '@prisma/client';
@@ -81,6 +82,17 @@ export class AdminListJobOffersDto {
   @IsArray()
   @IsEnum(PaymentFlow, { each: true })
   payment_flow?: PaymentFlow[];
+
+  @ApiPropertyOptional({
+    description: 'Filter by country, ISO 3166-1 alpha-2 (CG, CD…)',
+    isArray: true,
+    type: String,
+  })
+  @IsOptional()
+  @Transform(({ value }) => toArray(value).map((c) => c.toUpperCase()))
+  @IsArray()
+  @Matches(/^[A-Z]{2}$/, { each: true })
+  country_code?: string[];
 
   @ApiPropertyOptional({
     description:
