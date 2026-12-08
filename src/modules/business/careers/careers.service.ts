@@ -72,6 +72,8 @@ import {
 } from '../cv-screening/cv-screening.service';
 import { fillImportedContact } from './imported-contact';
 import { offerLetterBadge } from './offer-letter';
+import { cardScore, testBadge } from './practical-test';
+import { outsideRulesScore } from '../applicant-score/rules-score';
 import { referenceSummary } from './references';
 import { retainSeat } from './retain-seat';
 import { statusUrl } from './status-link';
@@ -832,8 +834,16 @@ export class CareersService {
             references: { select: { status: true, rehire: true } },
           },
         },
+        // « Test pratique »: where it stands, and its points once handed in.
+        test_attempt: {
+          select: { status: true, score: true, expires_at: true },
+        },
       },
     });
+    const [rules, { cvWeight }] = await Promise.all([
+      this.systemConfig.getRulesScoreSettings(),
+      this.systemConfig.getTestSettings(),
+    ]);
     // A CV not linked to its analysis yet may already be on its way: queued
     // at import or on applying, or being read now (claimed).
     const unread = rows.filter(
@@ -845,78 +855,110 @@ export class CareersService {
       unread.map((a) => a.id),
     );
     const now = new Date();
-    return rows.map((a) => ({
-      id: a.id,
-      firstName: a.first_name,
-      lastName: a.last_name,
-      email: a.email,
-      phone: a.phone,
-      status: a.status,
-      // As the business reads them: « Oui », a date in words.
-      answers: (Array.isArray(a.answers)
-        ? (a.answers as {
-            kind: OfferQuestionKind;
-            value: string;
-            points?: number;
-            max?: number;
-          }[])
-        : []
-      ).map(({ points, max, ...x }) => ({
-        ...x,
-        value: answerText(x),
-        // « Fichier »: business/me/answer-files/:fileId opens it.
-        fileId: answerFileId(x),
-        points: points ?? null,
-        maxPoints: max ?? null,
-      })),
-      knockedOut: a.knocked_out,
-      /** Its answers' points out of 100; null when no question is scored. */
-      answersScore: a.answers_score,
-      source: a.source,
-      /** « Cooptation »: who brought them; null otherwise or once unknown. */
-      referrer: a.referrer?.name ?? null,
-      origin: a.origin,
-      hasCv: a.cv_storage_key !== null && !a.cv_removed_at,
-      /** « Supprimer le CV »: by the business, the score stays. */
-      cvRemoved: !!a.cv_removed_at,
-      cvFileName: a.cv_file_name,
-      cvMimeType: a.cv_mime_type,
-      createdAt: a.created_at.toISOString(),
-      viewedAt: a.viewed_at?.toISOString() ?? null,
-      shortlistedAt: a.shortlisted_at?.toISOString() ?? null,
-      /** WITHDRAWN: when the candidate withdrew it from their status page. */
-      withdrawnAt: a.withdrawn_at?.toISOString() ?? null,
-      /** « Vérifier l'identité »: the outcome only; null when never asked. */
-      identity: businessIdentityView(a.identity_requests[0]),
-      /** « Proposition d'emploi »: the latest one's state; null when none. */
-      offerLetter: offerLetterBadge(a.offer_letters[0], a.status),
-      /** « Références »: asked, named, answered and their « réembaucheriez-vous »; null when never asked. */
-      references: a.reference_request
-        ? referenceSummary(
-            a.reference_request.references,
-            a.reference_request.count,
-          )
-        : null,
-      offer: a.job_offer,
-      // Being read, though no analysis shows yet: nothing to press, it comes.
-      analysisQueued:
-        !a.cv_resume &&
-        !!a.cv_storage_key &&
-        !a.cv_removed_at &&
-        (queued.has(a.id) || claimFresh(a.analysis_claimed_at, now)),
-      analysis: a.cv_resume && {
-        resumeId: a.cv_resume.id,
-        screeningId: a.cv_resume.screening_id,
-        status: a.cv_resume.status,
-        score: a.cv_resume.score,
-        summary: a.cv_resume.summary,
-        strengths: a.cv_resume.strengths,
-        gaps: a.cv_resume.gaps,
-        criteria: a.cv_resume.criteria,
-        /** Marked on the offer's grid; null on the previous formula. */
-        scoring: scoreView(a.cv_resume),
-      },
-    }));
+    return rows.map((a) => {
+      const testScore = testBadge(a.test_attempt, now)?.score ?? null;
+      const rulesScore = outsideRulesScore(
+        { answersScore: a.answers_score, testScore },
+        rules,
+      ).score;
+      const card = cardScore(
+        {
+          cvScore:
+            a.cv_resume?.status === 'SCORED'
+              ? (a.cv_resume.score ?? null)
+              : null,
+          testScore,
+          rulesScore,
+        },
+        cvWeight,
+      );
+      return {
+        id: a.id,
+        firstName: a.first_name,
+        lastName: a.last_name,
+        email: a.email,
+        phone: a.phone,
+        status: a.status,
+        // As the business reads them: « Oui », a date in words.
+        answers: (Array.isArray(a.answers)
+          ? (a.answers as {
+              kind: OfferQuestionKind;
+              value: string;
+              points?: number;
+              max?: number;
+            }[])
+          : []
+        ).map(({ points, max, ...x }) => ({
+          ...x,
+          value: answerText(x),
+          // « Fichier »: business/me/answer-files/:fileId opens it.
+          fileId: answerFileId(x),
+          points: points ?? null,
+          maxPoints: max ?? null,
+        })),
+        knockedOut: a.knocked_out,
+        /** Its answers' points out of 100; null when no question is scored. */
+        answersScore: a.answers_score,
+        /** « Test pratique »: sent, taken, lapsed; its points once handed in. */
+        test: testBadge(a.test_attempt, now),
+        /**
+         * The Score Rabotka of an outside candidate: their answers' points and
+         * their test, weighted like the rest; null when neither is scored.
+         */
+        rulesScore,
+        /**
+         * The score the card shows and the offer ranks by: the CV analysis,
+         * mixed with the test once graded (business.test_cv_weight); before
+         * the analysis, the Score Rabotka. `scoreKind` says which.
+         */
+        score: card.score,
+        scoreKind: card.kind,
+        source: a.source,
+        /** « Cooptation »: who brought them; null otherwise or once unknown. */
+        referrer: a.referrer?.name ?? null,
+        origin: a.origin,
+        hasCv: a.cv_storage_key !== null && !a.cv_removed_at,
+        /** « Supprimer le CV »: by the business, the score stays. */
+        cvRemoved: !!a.cv_removed_at,
+        cvFileName: a.cv_file_name,
+        cvMimeType: a.cv_mime_type,
+        createdAt: a.created_at.toISOString(),
+        viewedAt: a.viewed_at?.toISOString() ?? null,
+        shortlistedAt: a.shortlisted_at?.toISOString() ?? null,
+        /** WITHDRAWN: when the candidate withdrew it from their status page. */
+        withdrawnAt: a.withdrawn_at?.toISOString() ?? null,
+        /** « Vérifier l'identité »: the outcome only; null when never asked. */
+        identity: businessIdentityView(a.identity_requests[0]),
+        /** « Proposition d'emploi »: the latest one's state; null when none. */
+        offerLetter: offerLetterBadge(a.offer_letters[0], a.status),
+        /** « Références »: asked, named, answered and their « réembaucheriez-vous »; null when never asked. */
+        references: a.reference_request
+          ? referenceSummary(
+              a.reference_request.references,
+              a.reference_request.count,
+            )
+          : null,
+        offer: a.job_offer,
+        // Being read, though no analysis shows yet: nothing to press, it comes.
+        analysisQueued:
+          !a.cv_resume &&
+          !!a.cv_storage_key &&
+          !a.cv_removed_at &&
+          (queued.has(a.id) || claimFresh(a.analysis_claimed_at, now)),
+        analysis: a.cv_resume && {
+          resumeId: a.cv_resume.id,
+          screeningId: a.cv_resume.screening_id,
+          status: a.cv_resume.status,
+          score: a.cv_resume.score,
+          summary: a.cv_resume.summary,
+          strengths: a.cv_resume.strengths,
+          gaps: a.cv_resume.gaps,
+          criteria: a.cv_resume.criteria,
+          /** Marked on the offer's grid; null on the previous formula. */
+          scoring: scoreView(a.cv_resume),
+        },
+      };
+    });
   }
 
   /**

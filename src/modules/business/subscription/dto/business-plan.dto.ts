@@ -136,6 +136,16 @@ export class CreateBusinessPlanDto {
   @ApiPropertyOptional({
     nullable: true,
     description:
+      '« Test pratique » sent to outside candidates per period. Null: unlimited; 0: none',
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  testsPerPeriod?: number | null;
+
+  @ApiPropertyOptional({
+    nullable: true,
+    description:
       'Administrateurs a business may add besides its account holder. Null: unlimited; 0: none',
   })
   @IsOptional()

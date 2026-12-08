@@ -1496,6 +1496,8 @@ model JobOffer {
   applications            Application[]
   /// Questions the candidates answer when they apply (« Questions aux candidats »).
   questions               OfferQuestion[]
+  /// « Test pratique »: sent by the team to the candidates it chooses.
+  test                    OfferTest?
   /// « Refus automatique »: days after applying before a candidate who failed
   /// an éliminatoire question is refused, unless the team touched them. Null: off.
   auto_refuse_days        Int?
@@ -2379,6 +2381,7 @@ enum ProfileNotificationType {
   OFFER_LETTER_ANSWERED
   /// A referee answered, or declined, a « Demander des références ».
   REFERENCE_ANSWERED
+  TEST_SUBMITTED
   /// « Rappel hebdomadaire »: candidates waiting for more than 7 days.
   APPLICATIONS_WAITING
   MISSION_COMPLETED
@@ -3776,6 +3779,9 @@ model BusinessPlan {
   mailboxes_limit            Int?      @default(3)
   /// « Vérifier l'identité » of outside candidates per period. Null: unlimited.
   identity_checks_per_period Int?
+  /// Practical tests sent to outside candidates per period. Null: unlimited;
+  /// 0: not included.
+  tests_per_period           Int?
   is_active                  Boolean   @default(true)
   sort_order                 Int       @default(0)
   /// Deleted by an admin: hidden everywhere, kept for the periods and payments that point to it.
@@ -3812,6 +3818,8 @@ model BusinessSubscription {
   /// Identity checks asked of outside candidates this period (given back
   /// when the candidate never answers).
   identity_checks_used      Int                        @default(0)
+  /// Practical tests sent this period (given back when never started).
+  tests_used                Int                        @default(0)
   /// Offers published (or republished) during this period.
   offers_published    Int                        @default(0)
   /// Of the units above, those paid from the business's credits (packs),
@@ -4759,6 +4767,64 @@ enum ReferenceRehire {
   NO
 }
 
+/// « Test pratique » (ATS plan, item 11): an offer's questions with right
+/// answers, which the team sends to the candidates it chooses.
+model OfferTest {
+  id                 String   @id @default(uuid()) @db.Uuid
+  job_offer_id       String   @unique @db.Uuid
+  job_offer          JobOffer @relation(fields: [job_offer_id], references: [id], onDelete: Cascade)
+  /// CHOICE / YES_NO / NUMBER questions with their right answers and points
+  /// (practical-test.ts). Never shown to candidates as stored.
+  questions          Json
+  /// Minutes from « Commencer »; null: no limit.
+  time_limit_minutes Int?
+  created_at         DateTime @default(now())
+  updated_at         DateTime @updatedAt
+
+  @@map("offer_tests")
+}
+
+enum TestAttemptStatus {
+  /// Sent, not started yet.
+  SENT
+  STARTED
+  /// Handed in, or graded on its saved answers once the time ran out.
+  SUBMITTED
+  /// Never started before its date.
+  EXPIRED
+  /// The application ended first.
+  CANCELLED
+}
+
+/// One outside candidate's test: the questions as they were when sent.
+model TestAttempt {
+  id                      String              @id @default(uuid()) @db.Uuid
+  external_application_id String              @unique @db.Uuid
+  external_application    ExternalApplication @relation(fields: [external_application_id], references: [id], onDelete: Cascade)
+  questions               Json
+  time_limit_minutes      Int?
+  status                  TestAttemptStatus   @default(SENT)
+  /// The plan period it was counted on, to give it back if never started.
+  subscription_id         String?             @db.Uuid
+  sent_at                 DateTime            @default(now())
+  /// The date to finish it by.
+  expires_at              DateTime
+  started_at              DateTime?
+  /// started_at + the time limit (capped at expires_at); null: no limit.
+  deadline_at             DateTime?
+  submitted_at            DateTime?
+  /// The answers so far, one per question (saved as the candidate goes).
+  answers                 Json?
+  /// Points out of 100, once submitted.
+  score                   Int?
+  points                  Int?
+  max_points              Int?
+  updated_at              DateTime            @updatedAt
+
+  @@index([status, expires_at], name: "idx_test_attempts_due")
+  @@map("test_attempts")
+}
+
 /// « Demander des références » (ATS item 3): the business asks an outside
 /// candidate for 1 to 3 referees, entered from their status page. One per
 /// application; asking again changes how many.
@@ -4898,6 +4964,7 @@ model ExternalApplication {
   identity_requests CandidateIdentityRequest[]
   offer_letters     OfferLetter[]
   reference_request ReferenceRequest?
+  test_attempt      TestAttempt?
   /// « Cooptation »: the employee whose link brought them (`ref-<code>`).
   referrer_id     String?                   @db.Uuid
   referrer        BusinessReferrer?         @relation(fields: [referrer_id], references: [id], onDelete: SetNull)

@@ -1292,6 +1292,7 @@ describe('BusinessSubscriptionService', () => {
           offer_drafts_used: 0,
           offers_published: 0,
           identity_checks_used: 0,
+          tests_used: 0,
           cv_from_credits: 0,
           offers_from_credits: 0,
           offer_drafts_from_credits: 0,

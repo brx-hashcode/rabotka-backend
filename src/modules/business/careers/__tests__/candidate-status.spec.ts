@@ -171,12 +171,14 @@ describe('CandidateStatusService', () => {
     const identity = { forCandidate: jest.fn().mockResolvedValue(null) };
     const letters = { forCandidate: jest.fn().mockResolvedValue(null) };
     const references = { forCandidate: jest.fn().mockResolvedValue(null) };
+    const tests = { forCandidate: jest.fn().mockResolvedValue(null) };
     const service = new CandidateStatusService(
       prisma as never,
       events as never,
       identity as never,
       letters as never,
       references as never,
+      tests as never,
     );
     return { prisma, events, service, identity };
   };

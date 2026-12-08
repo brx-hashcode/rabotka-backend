@@ -80,6 +80,12 @@ export type RulesPart =
       weight: number;
     }
   | {
+      /** A careers-page candidate's « Test pratique », out of 100. */
+      key: 'test';
+      mark: number | null;
+      weight: number;
+    }
+  | {
       key: 'reliability';
       mark: number | null;
       weight: number;
@@ -219,6 +225,11 @@ export function rulesScore(
       weight: w.answers,
     },
   ];
+  return weighted(parts);
+}
+
+/** The known marks' weighted mean; a criterion with no mark is left out. */
+function weighted(parts: RulesPart[]): RulesScore {
   let sum = 0;
   let weights = 0;
   for (const p of parts) {
@@ -227,4 +238,29 @@ export function rulesScore(
     weights += p.weight;
   }
   return { score: weights === 0 ? null : Math.round(sum / weights), parts };
+}
+
+/**
+ * The Score Rabotka of a careers-page candidate: Rabotka has no profile for
+ * them, so only what they gave counts — their answers' points and their
+ * « Test pratique » (ATS plan, item 0 point 4 and item 11). Null when
+ * neither is scored; reading their CV stays the AI analysis's job.
+ */
+export function outsideRulesScore(
+  applicant: { answersScore: number | null; testScore: number | null },
+  settings: RulesSettings = RULES_DEFAULTS,
+): RulesScore {
+  const mark = (n: number | null) => (typeof n === 'number' ? clamp(n) : null);
+  return weighted([
+    {
+      key: 'answers',
+      mark: mark(applicant.answersScore),
+      weight: settings.weights.answers,
+    },
+    {
+      key: 'test',
+      mark: mark(applicant.testScore),
+      weight: settings.weights.test,
+    },
+  ]);
 }

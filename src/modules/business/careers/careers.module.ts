@@ -28,6 +28,14 @@ import {
   ReferencesPublicController,
 } from './references.controller';
 import { ReferencesScheduler } from './references.scheduler';
+import {
+  PracticalTestController,
+  PracticalTestPublicController,
+} from './practical-test.controller';
+import { PracticalTestListener } from './practical-test.listener';
+import { PracticalTestScheduler } from './practical-test.scheduler';
+import { PracticalTestService } from './practical-test.service';
+import { LlmModule } from '../../rag/llm/llm.module';
 import { ReferencesService } from './references.service';
 import { OfferLetterService } from './offer-letter.service';
 import { CandidateIdentityService } from './candidate-identity.service';
@@ -60,6 +68,8 @@ import { ReferrersService } from './referrers.service';
     IdentityCheckModule,
     FileModule,
     LogModule,
+    // « Suggérer des questions » for a practical test.
+    LlmModule,
   ],
   controllers: [
     CareersController,
@@ -67,10 +77,12 @@ import { ReferrersService } from './referrers.service';
     CandidateIdentityPublicController,
     OfferLetterPublicController,
     ReferencesPublicController,
+    PracticalTestPublicController,
     ExternalApplicationsController,
     CandidateIdentityController,
     OfferLetterController,
     ReferencesController,
+    PracticalTestController,
     ReferrersController,
     CareersPageController,
     AdminExternalApplicationsController,
@@ -87,6 +99,9 @@ import { ReferrersService } from './referrers.service';
     OfferLetterScheduler,
     ReferencesService,
     ReferencesScheduler,
+    PracticalTestService,
+    PracticalTestScheduler,
+    PracticalTestListener,
     ReferrersService,
   ],
   // For rabotka-admin's view of a business (AdminBusinessService).

@@ -145,6 +145,20 @@ export type NotificationInput =
       result: 'ANSWERED' | 'DECLINED';
     }
   | {
+      type: 'TEST_SUBMITTED';
+      attemptId: string;
+      /** When this test was sent: a test sent again is the same attempt, handed in afresh. */
+      sentAt: string;
+      applicationId: string;
+      jobOfferId: string;
+      jobTitle: string;
+      workerName: string;
+      /** Out of 100. */
+      score: number;
+      /** TIME_UP: graded on the answers saved when the time ran out. */
+      result: 'SUBMITTED' | 'TIME_UP';
+    }
+  | {
       type: 'OFFER_LETTER_ANSWERED';
       letterId: string;
       applicationId: string;
@@ -625,6 +639,16 @@ export function renderNotification(
           input.result === 'ANSWERED'
             ? `${input.refereeName} a répondu à propos de ${input.workerName}${quoted(input.jobTitle)}.`
             : `${input.refereeName} a préféré ne pas répondre à propos de ${input.workerName}${quoted(input.jobTitle)}.`,
+        link: `/candidatures/${input.applicationId}?offre=${input.jobOfferId}`,
+      };
+
+    case 'TEST_SUBMITTED':
+      return {
+        title: `Test pratique : ${input.score}/100`,
+        body:
+          input.result === 'SUBMITTED'
+            ? `${input.workerName} a terminé le test${quoted(input.jobTitle)}.`
+            : `Le temps du test de ${input.workerName}${quoted(input.jobTitle)} est écoulé : ses réponses enregistrées sont notées.`,
         link: `/candidatures/${input.applicationId}?offre=${input.jobOfferId}`,
       };
 

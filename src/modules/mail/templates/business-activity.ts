@@ -328,3 +328,47 @@ export function businessReferenceEmail(
     <p style="color:#6b7570;font-size:14px;">Le candidat ne voit jamais ce qu’une référence a écrit.</p>
   `;
 }
+
+export function businessTestSubject(
+  workerName: string,
+  score: number,
+  language: MailLanguage = 'fr',
+): string {
+  return language === 'en'
+    ? `${workerName} took the test: ${score}/100`
+    : `${workerName} a passé le test : ${score}/100`;
+}
+
+/** A candidate handed in their « Test pratique » (or their time ran out). */
+export function businessTestEmail(
+  name: string,
+  workerName: string,
+  jobTitle: string,
+  score: number,
+  timeUp: boolean,
+  url: string,
+  language: MailLanguage = 'fr',
+): string {
+  const who = `<strong>${escapeHtml(workerName)}</strong>`;
+  const job = `<strong>${escapeHtml(jobTitle)}</strong>`;
+  if (language === 'en') {
+    return `
+    <p>Hello${name ? ` ${escapeHtml(name)}` : ''},</p>
+    <p>${
+      timeUp
+        ? `${who}'s time for the ${job} test ran out: the answers they saved score <strong>${score}/100</strong>.`
+        : `${who} finished the ${job} test: <strong>${score}/100</strong>.`
+    }</p>
+    ${emailButton(url, 'See the answers')}
+  `;
+  }
+  return `
+    <p>Bonjour${name ? ` ${escapeHtml(name)}` : ''},</p>
+    <p>${
+      timeUp
+        ? `Le temps du test ${job} de ${who} est écoulé : ses réponses enregistrées obtiennent <strong>${score}/100</strong>.`
+        : `${who} a terminé le test ${job} : <strong>${score}/100</strong>.`
+    }</p>
+    ${emailButton(url, 'Voir les réponses')}
+  `;
+}
