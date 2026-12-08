@@ -707,6 +707,8 @@ export class CvScreeningService {
             candidate: outcome.assessment.candidate,
             cv_text: outcome.text,
             error: null,
+            // « Mes profils » search: embedded again from this analysis.
+            search_indexed_at: null,
           }
         : { status: outcome.status, error: outcome.error };
     // Only from QUEUED: a CV the stuck sweep already gave up on stays given up.

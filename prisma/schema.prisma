@@ -3989,6 +3989,11 @@ model CvScreeningResume {
   expires_at      DateTime?              @db.Timestamptz
   /// Deleted by the business: never rebuilt.
   removed_at      DateTime?              @db.Timestamptz
+  /// « Mes profils » search (ATS plan, item 12): when this CV's vector went
+  /// into the business_candidates collection; null = to index (or re-index
+  /// after a new analysis). Cleared when the CV is forgotten and its point
+  /// deleted.
+  search_indexed_at DateTime?            @db.Timestamptz
 
   subscription         BusinessSubscription? @relation(fields: [subscription_id], references: [id], onDelete: SetNull)
   external_application ExternalApplication?
@@ -3999,6 +4004,7 @@ model CvScreeningResume {
   interviews Interview[]
 
   @@index([screening_id], name: "idx_cv_screening_resume_screening")
+  @@index([search_indexed_at], name: "idx_cv_screening_resume_search_indexed")
   @@index([grid_id], name: "idx_cv_screening_resume_grid")
   @@map("cv_screening_resumes")
   kept_by BusinessTalent[]

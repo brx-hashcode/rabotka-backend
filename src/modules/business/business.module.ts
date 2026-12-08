@@ -33,6 +33,7 @@ import { MailboxModule } from './mailbox/mailbox.module';
 import { AdminBusinessController } from './admin/admin-business.controller';
 import { AdminBusinessService } from './admin/admin-business.service';
 import { CandidateNotesModule } from './candidate-notes/candidate-notes.module';
+import { CandidateSearchModule } from './candidate-search/candidate-search.module';
 
 /** Business accounts: the public catalog and the dashboard's own routes. */
 import { DemoRequestModule } from './demo-request/demo-request.module';
@@ -40,6 +41,8 @@ import { DemoRequestModule } from './demo-request/demo-request.module';
   // AuthModule for ProfileAuthGuard's JwtService.
   imports: [
     AuthModule,
+    // « Mes profils » search in plain words (PoolCandidatesService).
+    CandidateSearchModule,
     ProfileModule,
     PaymentRequestModule,
     LogModule,

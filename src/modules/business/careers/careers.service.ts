@@ -95,6 +95,7 @@ import { AnswerFilesService } from '../../answer-files/answer-files.service';
 import { businessEmailRecipientsOfProfile } from '../team/business-recipients';
 import { scoreView } from '../cv-screening/cv-marking';
 import { resolveReferral } from './referral';
+import { alsoApplied, emailKey, phoneKey } from './also-applied';
 
 const OPEN: JobOfferStatus[] = [
   JobOfferStatus.ACTIVE,
@@ -784,6 +785,72 @@ export class CareersService {
    * filter in the browser, polled every few seconds while a CV is read.
    * The newest MAX_LISTED.
    */
+  /**
+   * The same people among the business's other offers: careers-page and
+   * imported CVs alike, by e-mail or by number. One query for the whole list.
+   */
+  private async alsoAppliedOf(
+    profileId: string,
+    rows: {
+      id: string;
+      job_offer_id: string;
+      email: string | null;
+      phone: string | null;
+    }[],
+  ) {
+    const listed = rows.map((r) => ({
+      id: r.id,
+      jobOfferId: r.job_offer_id,
+      email: r.email,
+      phone: r.phone,
+    }));
+    const emails = [
+      ...new Set(
+        listed.map((r) => emailKey(r.email)).filter((x) => x !== null),
+      ),
+    ];
+    const phones = [
+      ...new Set(
+        listed.map((r) => phoneKey(r.phone)).filter((x) => x !== null),
+      ),
+    ];
+    if (emails.length === 0 && phones.length === 0) return new Map();
+    const others = await this.prisma.$queryRaw<
+      {
+        id: string;
+        job_offer_id: string;
+        title: string;
+        created_at: Date;
+        email: string | null;
+        phone: string | null;
+      }[]
+    >`
+      SELECT ea.id, ea.job_offer_id, jo.title, ea.created_at, ea.email, ea.phone
+      FROM external_applications ea
+      JOIN job_offers jo ON jo.id = ea.job_offer_id
+      WHERE jo.employer_id = ${profileId}::uuid AND jo.deleted_at IS NULL
+        AND (
+          lower(trim(ea.email)) = ANY(${emails}::text[])
+          OR (
+            length(regexp_replace(coalesce(ea.phone, ''), '\\D', '', 'g')) >= 8
+            AND right(regexp_replace(ea.phone, '\\D', '', 'g'), 9) = ANY(${phones}::text[])
+          )
+        )
+      ORDER BY ea.created_at DESC
+      LIMIT 2000`;
+    return alsoApplied(
+      listed,
+      others.map((o) => ({
+        id: o.id,
+        jobOfferId: o.job_offer_id,
+        offerTitle: o.title,
+        appliedAt: o.created_at,
+        email: o.email,
+        phone: o.phone,
+      })),
+    );
+  }
+
   async listForBusiness(profileId: string, offerId?: string) {
     const rows = await this.prisma.externalApplication.findMany({
       where: {
@@ -840,9 +907,10 @@ export class CareersService {
         },
       },
     });
-    const [rules, { cvWeight }] = await Promise.all([
+    const [rules, { cvWeight }, seenElsewhere] = await Promise.all([
       this.systemConfig.getRulesScoreSettings(),
       this.systemConfig.getTestSettings(),
+      this.alsoAppliedOf(profileId, rows),
     ]);
     // A CV not linked to its analysis yet may already be on its way: queued
     // at import or on applying, or being read now (claimed).
@@ -939,6 +1007,8 @@ export class CareersService {
             )
           : null,
         offer: a.job_offer,
+        /** « A déjà postulé à … »: their other offers here, by e-mail or number. */
+        alsoApplied: seenElsewhere.get(a.id) ?? [],
         // Being read, though no analysis shows yet: nothing to press, it comes.
         analysisQueued:
           !a.cv_resume &&
