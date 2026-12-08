@@ -62,7 +62,12 @@ export type StatsApplication = {
   rejection_source?: RejectionSource | null;
   /** Where the candidate came from: rabotka, agent, or the careers page's source. */
   source?: string;
+  /** « Cooptation »: the employee whose link brought them. */
+  referrer?: { id: string; name: string } | null;
 };
+
+/** The « Cooptation » row: the referrers who brought the most, at most this many. */
+export const TOP_REFERRERS = 3;
 
 export type StatsAssignment = {
   status: AssignmentStatus;
@@ -285,6 +290,30 @@ export function computeBusinessStats(input: StatsInput) {
   const sources = [...bySource]
     .map(([source, n]) => ({ source, ...n }))
     .sort((a, b) => b.received - a.received);
+  // ── Who among the staff brought them (« Cooptation ») ──
+  const byReferrer = new Map<
+    string,
+    { name: string; received: number; hired: number }
+  >();
+  for (const a of cohort) {
+    if (!a.referrer) continue;
+    const row = byReferrer.get(a.referrer.id) ?? {
+      name: a.referrer.name,
+      received: 0,
+      hired: 0,
+    };
+    row.received += 1;
+    if (isHired(a)) row.hired += 1;
+    byReferrer.set(a.referrer.id, row);
+  }
+  const referrers = [...byReferrer.values()]
+    .sort(
+      (a, b) =>
+        b.hired - a.hired ||
+        b.received - a.received ||
+        a.name.localeCompare(b.name),
+    )
+    .slice(0, TOP_REFERRERS);
 
   const categories = [...byCategory]
     .map(([name, count]) => ({ name, applications: count }))
@@ -355,6 +384,7 @@ export function computeBusinessStats(input: StatsInput) {
     topOffers,
     categories,
     sources,
+    referrers,
   };
 }
 
@@ -374,6 +404,7 @@ export function externalAsStats(a: {
   refused_at: Date | null;
   refusal_message: string | null;
   source: string | null;
+  referrer?: { id: string; name: string } | null;
 }): StatsApplication {
   const status =
     a.status === ExternalApplicationStatus.REFUSED
@@ -394,6 +425,7 @@ export function externalAsStats(a: {
     accepted_at: a.retained_at,
     rejected_at: a.refused_at,
     source: a.source ?? 'carrieres',
+    referrer: a.referrer ?? null,
     rejection_source:
       a.refusal_message === CLOSED_OFFER_REFUSAL
         ? RejectionSource.AUTO_FILL

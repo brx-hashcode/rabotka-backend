@@ -217,6 +217,10 @@ export type BusinessEntitlements = {
   /** Offers the AI may still write this period. Null: unlimited; 0: none. */
   offerDraftsRemaining: number | null;
   offerDraftsQuota: number | null;
+  /** « Vérifier l'identité » of outside candidates this period. Null: unlimited. */
+  identityChecksRemaining: number | null;
+  identityChecksQuota: number | null;
+  identityChecksUsed: number;
   includesPreselection: boolean;
   priorityVisibility: boolean;
   /** « Publier sur LinkedIn » from Rabotka (the share link is open to all). */
@@ -352,6 +356,7 @@ export class BusinessSubscriptionService implements OnModuleInit {
         cv_screened: 0,
         offer_drafts_used: 0,
         offers_published: 0,
+        identity_checks_used: 0,
         cv_from_credits: 0,
         offers_from_credits: 0,
         offer_drafts_from_credits: 0,
@@ -433,6 +438,9 @@ export class BusinessSubscriptionService implements OnModuleInit {
         cvChatQuestions: 0,
         offerDraftsRemaining: 0,
         offerDraftsQuota: 0,
+        identityChecksRemaining: 0,
+        identityChecksQuota: 0,
+        identityChecksUsed: 0,
         includesPreselection: false,
         priorityVisibility: false,
         linkedinPosting: false,
@@ -501,6 +509,12 @@ export class BusinessSubscriptionService implements OnModuleInit {
             credits.offerDrafts,
           ),
       offerDraftsQuota: draftsLocked ? 0 : sub.plan.offer_drafts_per_period,
+      identityChecksRemaining: remaining(
+        sub.plan.identity_checks_per_period,
+        sub.identity_checks_used,
+      ),
+      identityChecksQuota: sub.plan.identity_checks_per_period,
+      identityChecksUsed: sub.identity_checks_used,
       includesPreselection: sub.plan.includes_preselection,
       priorityVisibility: sub.plan.priority_visibility,
       linkedinPosting: sub.plan.linkedin_posting,
@@ -1614,6 +1628,58 @@ export class BusinessSubscriptionService implements OnModuleInit {
   /** Gives back an offer the AI could not write: to its pack first. */
   async releaseOfferDraft(subscriptionId: string): Promise<void> {
     await this.giveBack(subscriptionId, 'offer_drafts_used', 1);
+  }
+
+  /**
+   * One « Vérifier l'identité » request to an outside candidate, on the
+   * period's checks (no pack sells them). Conditional, like the CVs: two
+   * clicks can't share the last one. Null quota: unlimited.
+   */
+  async consumeIdentityCheck(
+    businessId: string,
+  ): Promise<{ subscriptionId: string }> {
+    const sub = await this.current(businessId);
+    if (!sub) {
+      throw new ForbiddenException(
+        'La vérification d’identité est incluse dans les formules. Choisissez une formule depuis votre espace, rubrique « Abonnement ».',
+      );
+    }
+    const quota = sub.plan.identity_checks_per_period;
+    if (quota !== 0) {
+      const { count } = await this.prisma.businessSubscription.updateMany({
+        where: {
+          id: sub.id,
+          ...(quota === null
+            ? {}
+            : { identity_checks_used: { lte: quota - 1 } }),
+        },
+        data: { identity_checks_used: { increment: 1 } },
+      });
+      if (count > 0) return { subscriptionId: sub.id };
+    }
+    throw new ForbiddenException(
+      quota === 0
+        ? 'La vérification d’identité est incluse dans les formules supérieures. Changez de formule depuis votre espace, rubrique « Abonnement ».'
+        : `Vous avez utilisé toutes les vérifications d’identité incluses dans votre formule jusqu’au ${frenchDay(countersEnd(sub))}.`,
+    );
+  }
+
+  /**
+   * Gives back a check the candidate never answered. Only to the period it
+   * was taken on, never below 0; a period since reset has nothing to give.
+   */
+  async releaseIdentityCheck(
+    subscriptionId: string,
+    takenAt: Date,
+  ): Promise<void> {
+    await this.prisma.businessSubscription.updateMany({
+      where: {
+        id: subscriptionId,
+        identity_checks_used: { gt: 0 },
+        OR: [{ counters_from: null }, { counters_from: { lte: takenAt } }],
+      },
+      data: { identity_checks_used: { decrement: 1 } },
+    });
   }
 
   /** Gives back CVs that could not be read: to their pack first. */

@@ -64,6 +64,7 @@ export class BusinessStatsService {
           refused_at: true,
           refusal_message: true,
           source: true,
+          referrer: { select: { id: true, name: true } },
         },
       }),
       this.prisma.assignment.findMany({

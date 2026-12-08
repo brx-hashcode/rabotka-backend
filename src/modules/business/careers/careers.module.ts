@@ -13,6 +13,13 @@ import {
 import { CareersService } from './careers.service';
 import { CandidateStatusService } from './candidate-status.service';
 import { CareersAlertsController } from './careers-alerts.controller';
+import {
+  CandidateIdentityController,
+  CandidateIdentityPublicController,
+} from './candidate-identity.controller';
+import { CandidateIdentityScheduler } from './candidate-identity.scheduler';
+import { CandidateIdentityService } from './candidate-identity.service';
+import { IdentityCheckModule } from '../../identity-check/identity-check.module';
 import { CareersAlertsScheduler } from './careers-alerts.scheduler';
 import { CareersAlertsService } from './careers-alerts.service';
 import { CareersPageController } from './careers-page.controller';
@@ -22,6 +29,9 @@ import { LogModule } from '../../log/log.module';
 import { AdminExternalApplicationsController } from './admin-external-applications.controller';
 
 /** A business's public careers page, and who applied from it. */
+import { ReferrersController } from './referrers.controller';
+import { ReferrersService } from './referrers.service';
+
 @Module({
   // AuthModule for ProfileAuthGuard's JwtService.
   imports: [
@@ -34,13 +44,18 @@ import { AdminExternalApplicationsController } from './admin-external-applicatio
     // « Fichier » answers sent with an application.
     AnswerFilesModule,
     BusinessSubscriptionModule,
+    // « Vérifier l'identité »: Rabotka's WhatsApp consent, for an outside candidate.
+    IdentityCheckModule,
     FileModule,
     LogModule,
   ],
   controllers: [
     CareersController,
     CareersAlertsController,
+    CandidateIdentityPublicController,
     ExternalApplicationsController,
+    CandidateIdentityController,
+    ReferrersController,
     CareersPageController,
     AdminExternalApplicationsController,
   ],
@@ -50,6 +65,9 @@ import { AdminExternalApplicationsController } from './admin-external-applicatio
     CandidateStatusService,
     CareersAlertsService,
     CareersAlertsScheduler,
+    CandidateIdentityService,
+    CandidateIdentityScheduler,
+    ReferrersService,
   ],
   // For rabotka-admin's view of a business (AdminBusinessService).
   // CareersService for the CV analysis queue (applicant-score).

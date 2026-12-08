@@ -1,4 +1,8 @@
-import { escapeHtml, type MailLanguage } from '../../mail/templates/layout';
+import {
+  emailButton,
+  escapeHtml,
+  type MailLanguage,
+} from '../../mail/templates/layout';
 import { writtenIn } from '../output-language';
 
 /**
@@ -336,9 +340,7 @@ export function interviewGuestEmail(
         ${escapeHtml(whenIn(i.startsAt, 'en'))} · ${i.durationMinutes} min
       </td></tr>
     </table>
-    <p style="margin:24px 0;">
-      <a href="${escapeHtml(url)}" style="display:inline-block;padding:12px 22px;border-radius:999px;background:#16a34a;color:#ffffff;font-weight:600;text-decoration:none;">Join the video call</a>
-    </p>
+    ${emailButton(url, 'Join the video call')}
     <p style="color:#6b7280;font-size:13px;">This link is personal: you join under your own name, without an account. It opens the day before the interview.</p>
     `;
   }
@@ -351,9 +353,7 @@ export function interviewGuestEmail(
         ${escapeHtml(frWhen(i.startsAt))} · ${i.durationMinutes} min
       </td></tr>
     </table>
-    <p style="margin:24px 0;">
-      <a href="${escapeHtml(url)}" style="display:inline-block;padding:12px 22px;border-radius:999px;background:#16a34a;color:#ffffff;font-weight:600;text-decoration:none;">Rejoindre la visio</a>
-    </p>
+    ${emailButton(url, 'Rejoindre la visio')}
     <p style="color:#6b7280;font-size:13px;">Ce lien est personnel : vous entrez sous votre nom, sans compte. Il s’ouvre la veille de l’entretien.</p>
     `;
 }

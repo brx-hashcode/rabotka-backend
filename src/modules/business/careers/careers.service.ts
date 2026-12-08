@@ -72,6 +72,8 @@ import {
 } from '../cv-screening/cv-screening.service';
 import { fillImportedContact } from './imported-contact';
 import { statusUrl } from './status-link';
+import { APPLICANT_PHONE_REFUSAL, applicantPhone } from './applicant-phone';
+import { businessIdentityView } from './candidate-identity.service';
 import {
   BusinessSubscriptionService,
   cvBatchRoom,
@@ -87,6 +89,7 @@ import type { ApplyDto } from './dto/apply.dto';
 import { AnswerFilesService } from '../../answer-files/answer-files.service';
 import { businessEmailRecipientsOfProfile } from '../team/business-recipients';
 import { scoreView } from '../cv-screening/cv-marking';
+import { resolveReferral } from './referral';
 
 const OPEN: JobOfferStatus[] = [
   JobOfferStatus.ACTIVE,
@@ -392,6 +395,8 @@ export class CareersService {
   ) {
     // The field only a bot fills: it is told it worked, and nothing is kept.
     if (dto.website) return { sent: true };
+    const phone = applicantPhone(dto.phone);
+    if (!phone) throw new BadRequestException(APPLICANT_PHONE_REFUSAL);
 
     const business = await this.business(slug);
     const offer = await this.prisma.jobOffer.findFirst({
@@ -481,6 +486,12 @@ export class CareersService {
 
     const firstName = dto.firstName.trim();
     const lastName = dto.lastName.trim();
+    // « Cooptation »: a `ref-<code>` link names the employee who shared it.
+    const referral = await resolveReferral(
+      this.prisma,
+      business.id,
+      dto.source,
+    );
     // « Garder ma candidature »: for a set time, with a link to take it back.
     const pool =
       dto.poolConsent === 'true' ? await this.poolTerms(new Date()) : null;
@@ -492,7 +503,7 @@ export class CareersService {
           first_name: firstName,
           last_name: lastName,
           email,
-          phone: dto.phone.trim(),
+          phone,
           answers: rows.map((r) => ({
             label: r.label,
             kind: r.kind,
@@ -504,7 +515,8 @@ export class CareersService {
           })),
           knocked_out: knockedOut,
           answers_score: answersScore,
-          source: dto.source ?? null,
+          source: referral.source,
+          referrer_id: referral.referrerId,
           consented_at: new Date(),
           ...(pool
             ? {
@@ -791,6 +803,19 @@ export class CareersService {
             screening_id: true,
           },
         },
+        // « Recommandé par … »
+        referrer: { select: { name: true } },
+        // « Vérifier l'identité »: the latest request only.
+        identity_requests: {
+          orderBy: { created_at: 'desc' },
+          take: 1,
+          select: {
+            status: true,
+            created_at: true,
+            expires_at: true,
+            decided_at: true,
+          },
+        },
       },
     });
     // A CV not linked to its analysis yet may already be on its way: queued
@@ -832,6 +857,8 @@ export class CareersService {
       /** Its answers' points out of 100; null when no question is scored. */
       answersScore: a.answers_score,
       source: a.source,
+      /** « Cooptation »: who brought them; null otherwise or once unknown. */
+      referrer: a.referrer?.name ?? null,
       origin: a.origin,
       hasCv: a.cv_storage_key !== null && !a.cv_removed_at,
       /** « Supprimer le CV »: by the business, the score stays. */
@@ -843,6 +870,8 @@ export class CareersService {
       shortlistedAt: a.shortlisted_at?.toISOString() ?? null,
       /** WITHDRAWN: when the candidate withdrew it from their status page. */
       withdrawnAt: a.withdrawn_at?.toISOString() ?? null,
+      /** « Vérifier l'identité »: the outcome only; null when never asked. */
+      identity: businessIdentityView(a.identity_requests[0]),
       offer: a.job_offer,
       // Being read, though no analysis shows yet: nothing to press, it comes.
       analysisQueued:
