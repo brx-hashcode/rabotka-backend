@@ -328,6 +328,57 @@ export function poolInviteEmail(args: {
   `;
 }
 
+/**
+ * « Vérifier l'identité »: the business asks the candidate to confirm who they
+ * are with their Rabotka account. The status page does the rest.
+ */
+export function identityRequestEmail(args: {
+  firstName: string;
+  businessName: string;
+  jobTitle: string;
+  url: string;
+  expiresAt: Date;
+  language?: MailLanguage;
+}): string {
+  const language = args.language ?? 'fr';
+  const day = args.expiresAt.toLocaleDateString(
+    language === 'en' ? 'en-GB' : 'fr-FR',
+    { day: 'numeric', month: 'long', timeZone: 'Africa/Brazzaville' },
+  );
+  if (language === 'en') {
+    return `
+    <p>Hello ${escapeHtml(args.firstName)},</p>
+    <p>
+      ${escapeHtml(args.businessName)} is considering your application for
+      <strong>${escapeHtml(args.jobTitle)}</strong> and asks you to confirm
+      your identity with Rabotka.
+    </p>
+    <p>
+      Open your application, enter your WhatsApp number, then approve the
+      request you receive on WhatsApp. ${escapeHtml(args.businessName)} only
+      learns whether your identity is verified, never your documents.
+    </p>
+    ${emailButton(args.url, 'Confirm my identity')}
+    <p style="color:#6b7570;font-size:14px;">Until ${escapeHtml(day)}. This takes a Rabotka account whose identity is verified.</p>
+  `;
+  }
+  return `
+    <p>Bonjour ${escapeHtml(args.firstName)},</p>
+    <p>
+      ${escapeHtml(args.businessName)} étudie votre candidature pour
+      <strong>${escapeHtml(args.jobTitle)}</strong> et vous demande de
+      confirmer votre identité avec Rabotka.
+    </p>
+    <p>
+      Ouvrez votre candidature, indiquez votre numéro WhatsApp, puis acceptez
+      la demande reçue sur WhatsApp. ${escapeHtml(args.businessName)} saura
+      seulement si votre identité est vérifiée, jamais vos documents.
+    </p>
+    ${emailButton(args.url, 'Confirmer mon identité')}
+    <p style="color:#6b7570;font-size:14px;">Jusqu’au ${escapeHtml(day)}. Il faut un compte Rabotka dont l’identité est vérifiée.</p>
+  `;
+}
+
 /** Subjects and preview texts of the e-mails to a careers-page applicant. */
 export const externalApplicationSubject = {
   received: (businessName: string, language: MailLanguage = 'fr') =>
@@ -347,6 +398,10 @@ export const externalApplicationSubject = {
     language === 'en'
       ? `${businessName} invites you to apply · ${jobTitle}`
       : `${businessName} vous invite à postuler · ${jobTitle}`,
+  identity: (businessName: string, language: MailLanguage = 'fr') =>
+    language === 'en'
+      ? `${businessName} asks you to confirm your identity`
+      : `${businessName} vous demande de confirmer votre identité`,
   poolInvitePreview: (jobTitle: string, language: MailLanguage = 'fr') =>
     language === 'en'
       ? `A job for you: ${jobTitle}`

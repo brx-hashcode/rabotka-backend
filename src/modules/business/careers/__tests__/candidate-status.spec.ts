@@ -168,11 +168,13 @@ describe('CandidateStatusService', () => {
       },
     };
     const events = { emit: jest.fn() };
+    const identity = { forCandidate: jest.fn().mockResolvedValue(null) };
     const service = new CandidateStatusService(
       prisma as never,
       events as never,
+      identity as never,
     );
-    return { prisma, events, service };
+    return { prisma, events, service, identity };
   };
 
   it('shows the application in the candidate’s words, without cancelled interviews or a video link', async () => {

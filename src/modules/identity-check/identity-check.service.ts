@@ -1,10 +1,12 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import {
   AccountStatus,
   IdentityCheck,
   IdentityCheckStatus,
   KycDocumentCategory,
   Prisma,
+  VerificationStatus,
 } from '@prisma/client';
 import type Redis from 'ioredis';
 import { PrismaService } from '../../common/services/prisma/prisma.service';
@@ -38,6 +40,13 @@ import {
 } from './scoring/score';
 import { profileIdForPhone } from '../person/person';
 
+/**
+ * A check a business asked (no partner app) has ended: approved, declined or
+ * expired. `CandidateIdentityService` takes it from there.
+ */
+export const IDENTITY_CHECK_SETTLED = 'identity_check.settled';
+export type IdentityCheckSettled = { checkId: string };
+
 export type IdentityCheckJob =
   | { type: 'send_consent'; checkId: string }
   | { type: 'deliver_webhook'; checkId: string }
@@ -57,6 +66,12 @@ export type ConsentView = {
 type RequestMeta = { ipAddress?: string; userAgent?: string };
 
 const E164_PATTERN = /^\+[1-9]\d{7,14}$/;
+
+/** A number as a candidate typed it, as E.164; null when it can't be one. */
+export function candidatePhone(raw: string): string | null {
+  const phone = toE164(raw.trim());
+  return E164_PATTERN.test(phone) ? phone : null;
+}
 const SWEEP_BATCH = 500;
 
 @Injectable()
@@ -71,6 +86,7 @@ export class IdentityCheckService {
     private readonly loginLink: WhatsAppLoginLinkService,
     private readonly logs: LogService,
     private readonly sandbox: OAuthSandboxService,
+    @Optional() private readonly events?: EventEmitter2,
   ) {}
 
   // ---------------------------------------------------------------------------
@@ -175,6 +191,77 @@ export class IdentityCheckService {
   }
 
   // ---------------------------------------------------------------------------
+  // Business side (an outside candidate, CandidateIdentityService)
+  // ---------------------------------------------------------------------------
+
+  /**
+   * The same WhatsApp consent as a partner's, for a business about one of its
+   * outside candidates: no app, no webhook. Only a KYC-verified, active
+   * profile is asked, at most MAX_CONSENT_REQUESTS_PER_PHONE_PER_DAY times a
+   * day per number. Null when nobody is asked: the caller tells the
+   * candidate the same thing either way. The request is linked before the
+   * message is queued, so the message names the business.
+   */
+  async openForCandidate(
+    requestId: string,
+    phoneE164: string,
+    claimed: { firstName: string; lastName: string },
+  ): Promise<string | null> {
+    const id = await profileIdForPhone(this.prisma, phoneE164);
+    const profile = id
+      ? await this.prisma.profile.findFirst({
+          where: {
+            id,
+            deleted_at: null,
+            status: { not: AccountStatus.BANNED },
+            verification_status: VerificationStatus.VERIFIED,
+          },
+          select: { id: true },
+        })
+      : null;
+    if (!profile) return null;
+
+    const recent = await this.prisma.identityCheck.count({
+      where: {
+        app_id: null,
+        phone_e164: phoneE164,
+        created_at: { gte: new Date(Date.now() - 24 * 60 * 60 * 1000) },
+      },
+    });
+    if (recent >= MAX_CONSENT_REQUESTS_PER_PHONE_PER_DAY) {
+      this.logger.warn(
+        `Candidate consent cap reached for ${maskPhone(phoneE164)}; no request sent`,
+      );
+      return null;
+    }
+
+    const check = await this.prisma.$transaction(async (tx) => {
+      const created = await tx.identityCheck.create({
+        data: {
+          profile_id: profile.id,
+          phone_e164: phoneE164,
+          claimed: {
+            firstName: claimed.firstName.trim(),
+            lastName: claimed.lastName.trim(),
+            countryCode: null,
+            city: null,
+            documentType: null,
+          } satisfies StoredClaim,
+          expires_at: new Date(Date.now() + IDENTITY_CHECK_TTL_MS),
+        },
+        select: { id: true },
+      });
+      await tx.candidateIdentityRequest.update({
+        where: { id: requestId },
+        data: { identity_check_id: created.id },
+      });
+      return created;
+    });
+    await this.enqueue({ type: 'send_consent', checkId: check.id });
+    return check.id;
+  }
+
+  // ---------------------------------------------------------------------------
   // Person side
   // ---------------------------------------------------------------------------
 
@@ -183,6 +270,7 @@ export class IdentityCheckService {
       where: { id, profile_id: profileId },
       include: {
         app: { select: { name: true, description: true, logo_url: true } },
+        candidate_request: { select: REQUESTER_SELECT },
       },
     });
     if (!check) throw partnerError(404, 'not_found', 'Demande introuvable.');
@@ -191,11 +279,7 @@ export class IdentityCheckService {
       id: check.id,
       status: consentStatus(check),
       expiresAt: check.expires_at.toISOString(),
-      app: {
-        name: check.app.name,
-        description: check.app.description,
-        logoUrl: check.app.logo_url,
-      },
+      app: requesterOf(check),
       claimed: (check.claimed as StoredClaim | null) ?? null,
     };
   }
@@ -264,6 +348,7 @@ export class IdentityCheckService {
       where: { id: checkId },
       include: {
         app: { select: { name: true, is_sandbox: true } },
+        candidate_request: { select: REQUESTER_SELECT },
         profile: {
           select: { phone: true, first_name: true, status: true },
         },
@@ -284,7 +369,7 @@ export class IdentityCheckService {
     const sent = await this.sendConsentMessage(check.profile_id!, {
       phone: profile.phone,
       firstName: profile.first_name,
-      partnerName: check.app.name,
+      partnerName: requesterOf(check).name,
       path,
     });
 
@@ -588,7 +673,7 @@ export class IdentityCheckService {
         "Cette demande n'est plus en attente de réponse.",
       );
     }
-    await this.enqueue({ type: 'deliver_webhook', checkId: id });
+    await this.announce(id);
   }
 
   private async finish(
@@ -600,8 +685,26 @@ export class IdentityCheckService {
       data: { ...data, decided_at: new Date() },
     });
     if (updated.count > 0) {
-      await this.enqueue({ type: 'deliver_webhook', checkId: id });
+      await this.announce(id);
     }
+  }
+
+  /**
+   * A check has ended: the partner's webhook, or, for a business's check
+   * (no app), the event its candidate request listens to.
+   */
+  private async announce(id: string): Promise<void> {
+    const check = await this.prisma.identityCheck.findUnique({
+      where: { id },
+      select: { app_id: true },
+    });
+    if (check && check.app_id === null) {
+      this.events?.emit(IDENTITY_CHECK_SETTLED, {
+        checkId: id,
+      } satisfies IdentityCheckSettled);
+      return;
+    }
+    await this.enqueue({ type: 'deliver_webhook', checkId: id });
   }
 
   private async closeExpired(id: string): Promise<IdentityCheck> {
@@ -614,10 +717,47 @@ export class IdentityCheckService {
       data: { status: IdentityCheckStatus.NOT_COMPLETED },
     });
     if (updated.count > 0) {
-      await this.enqueue({ type: 'deliver_webhook', checkId: id });
+      await this.announce(id);
     }
     return this.prisma.identityCheck.findUniqueOrThrow({ where: { id } });
   }
+}
+
+const REQUESTER_SELECT = {
+  business: {
+    select: { name: true, profile: { select: { avatar_url: true } } },
+  },
+  external_application: {
+    select: { job_offer: { select: { title: true } } },
+  },
+} as const;
+
+/**
+ * Who is asking, as the consent page and message name them: the partner app,
+ * or the business the candidate applied to.
+ */
+function requesterOf(check: {
+  app: { name: string; description?: string; logo_url?: string | null } | null;
+  candidate_request?: {
+    business: { name: string; profile: { avatar_url: string | null } };
+    external_application: { job_offer: { title: string } };
+  } | null;
+}): { name: string; description: string; logoUrl: string | null } {
+  if (check.app) {
+    return {
+      name: check.app.name,
+      description: check.app.description ?? '',
+      logoUrl: check.app.logo_url ?? null,
+    };
+  }
+  const r = check.candidate_request;
+  return {
+    name: r?.business.name ?? 'Une entreprise',
+    description: r
+      ? `Candidature : ${r.external_application.job_offer.title}`
+      : '',
+    logoUrl: r?.business.profile.avatar_url ?? null,
+  };
 }
 
 function isExpiredPending(

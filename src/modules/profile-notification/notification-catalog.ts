@@ -116,6 +116,18 @@ export type NotificationInput =
       workerName: string;
     }
   | {
+      /**
+       * « Vérifier l'identité » answered (or never answered) by an outside
+       * candidate. Only the outcome: never the profile's data nor the reason.
+       */
+      type: 'CANDIDATE_IDENTITY_RESULT';
+      applicationId: string;
+      jobOfferId: string;
+      jobTitle: string;
+      workerName: string;
+      result: 'VERIFIED' | 'TO_REVIEW' | 'NOT_VERIFIED';
+    }
+  | {
       type: 'APPLICATION_CANCELLED';
       jobOfferId: string;
       /** Lets the business space open the candidature itself. */
@@ -543,6 +555,23 @@ export function renderNotification(
         title: 'Candidature retirée',
         body: `${input.workerName} a retiré sa candidature à votre offre${quoted(input.jobTitle)}.`,
         // The business space reads `offre` and opens that offer on it.
+        link: `/candidatures/${input.applicationId}?offre=${input.jobOfferId}`,
+      };
+
+    case 'CANDIDATE_IDENTITY_RESULT':
+      return {
+        title:
+          input.result === 'VERIFIED'
+            ? 'Identité vérifiée'
+            : input.result === 'TO_REVIEW'
+              ? 'Identité à vérifier'
+              : 'Identité non vérifiée',
+        body:
+          input.result === 'VERIFIED'
+            ? `L’identité de ${input.workerName} est vérifiée par Rabotka, pour votre offre${quoted(input.jobTitle)}.`
+            : input.result === 'TO_REVIEW'
+              ? `L’identité de ${input.workerName} n’a pas pu être confirmée entièrement : vérifiez-la lors de l’entretien (offre${quoted(input.jobTitle)}).`
+              : `Rabotka n’a pas pu vérifier l’identité de ${input.workerName} (offre${quoted(input.jobTitle)}).`,
         link: `/candidatures/${input.applicationId}?offre=${input.jobOfferId}`,
       };
 

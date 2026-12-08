@@ -113,6 +113,7 @@ function setup() {
     shortLink: jest.fn().mockResolvedValue('https://rabotka.work/s/CODE'),
   };
   const logs = { create: jest.fn().mockResolvedValue(undefined) };
+  const events = { emit: jest.fn() };
   const sandbox = new OAuthSandboxService({
     get: () => 'salt',
   } as unknown as ConfigService);
@@ -125,9 +126,19 @@ function setup() {
     loginLink as unknown as WhatsAppLoginLinkService,
     logs as unknown as LogService,
     sandbox,
+    events as never,
   );
 
-  return { service, prisma, redis, whatsApp, loginLink, logs, queueAdd };
+  return {
+    service,
+    prisma,
+    redis,
+    whatsApp,
+    loginLink,
+    logs,
+    queueAdd,
+    events,
+  };
 }
 
 async function httpError(promise: Promise<unknown>) {
@@ -611,5 +622,87 @@ describe('IdentityCheckService.sweep', () => {
       { type: 'deliver_webhook', checkId: 'a' },
       expect.anything(),
     );
+  });
+});
+
+describe('IdentityCheckService.openForCandidate', () => {
+  const claimed = { firstName: ' Awa ', lastName: 'Mbemba' };
+  const withTx = (prisma: ReturnType<typeof setup>['prisma']) => {
+    const linked = { update: jest.fn().mockResolvedValue({}) };
+    Object.assign(prisma, {
+      candidateIdentityRequest: linked,
+      $transaction: jest.fn((fn: (tx: unknown) => unknown) =>
+        fn({
+          identityCheck: prisma.identityCheck,
+          candidateIdentityRequest: linked,
+        }),
+      ),
+    });
+    return linked;
+  };
+
+  it('asks a verified account, linked to the request before the message is queued', async () => {
+    const { service, prisma, queueAdd } = setup();
+    const linked = withTx(prisma);
+    prisma.person.findUnique.mockResolvedValue(personOf('prof-1'));
+    prisma.profile.findFirst.mockResolvedValue({ id: 'prof-1' });
+
+    const id = await service.openForCandidate('r1', '+242061234567', claimed);
+
+    expect(id).toBe('check-1');
+    expect(prisma.profile.findFirst.mock.calls[0][0].where).toMatchObject({
+      id: 'prof-1',
+      verification_status: VerificationStatus.VERIFIED,
+      status: { not: AccountStatus.BANNED },
+    });
+    const data = prisma.identityCheck.create.mock.calls[0][0].data;
+    expect(data.app_id).toBeUndefined();
+    expect(data.claimed).toMatchObject({
+      firstName: 'Awa',
+      lastName: 'Mbemba',
+    });
+    expect(linked.update).toHaveBeenCalledWith({
+      where: { id: 'r1' },
+      data: { identity_check_id: 'check-1' },
+    });
+    expect(linked.update.mock.invocationCallOrder[0]).toBeLessThan(
+      queueAdd.mock.invocationCallOrder[0],
+    );
+  });
+
+  it('asks nobody without a verified account, or past the per-number cap', async () => {
+    const { service, prisma, queueAdd } = setup();
+    withTx(prisma);
+    await expect(
+      service.openForCandidate('r1', '+242061234567', claimed),
+    ).resolves.toBeNull();
+
+    prisma.person.findUnique.mockResolvedValue(personOf('prof-1'));
+    prisma.profile.findFirst.mockResolvedValue({ id: 'prof-1' });
+    prisma.identityCheck.count.mockResolvedValue(3);
+    await expect(
+      service.openForCandidate('r1', '+242061234567', claimed),
+    ).resolves.toBeNull();
+    expect(prisma.identityCheck.create).not.toHaveBeenCalled();
+    expect(queueAdd).not.toHaveBeenCalled();
+  });
+});
+
+describe('a business’s check (no partner app)', () => {
+  it('ends with an event for its candidate request, never a webhook', async () => {
+    const { service, prisma, queueAdd, events } = setup();
+    prisma.identityCheck.findMany.mockResolvedValue([{ id: 'a' }]);
+    prisma.identityCheck.findUniqueOrThrow.mockResolvedValue(row());
+    prisma.identityCheck.findUnique.mockResolvedValue({ app_id: null });
+    prisma.identityCheck.updateMany
+      .mockResolvedValueOnce({ count: 1 })
+      .mockResolvedValueOnce({ count: 0 });
+
+    await service.sweep();
+
+    expect(events.emit).toHaveBeenCalledWith('identity_check.settled', {
+      checkId: 'a',
+    });
+    expect(queueAdd).not.toHaveBeenCalled();
   });
 });

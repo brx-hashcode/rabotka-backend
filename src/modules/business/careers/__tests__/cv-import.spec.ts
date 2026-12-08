@@ -375,6 +375,7 @@ describe('a CV on its way to its analysis', () => {
     analysis_claimed_at: null,
     job_offer: { id: 'o1', title: 'Comptable', status: 'ACTIVE' },
     cv_resume: null,
+    identity_requests: [],
     ...over,
   });
 

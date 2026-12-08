@@ -53,6 +53,8 @@ export const INTERVIEW_REPORT_QUEUE = 'interview-report-queue';
 export const LINKEDIN_POST_QUEUE = 'linkedin-post-queue';
 /** « Recevoir les nouvelles offres »: the daily digest of a careers page's new offers. */
 export const CAREERS_ALERT_QUEUE = 'careers-alert-queue';
+/** « Vérifier l'identité »: closes the requests no candidate answered in time. */
+export const CANDIDATE_IDENTITY_QUEUE = 'candidate-identity-queue';
 
 @Module({})
 export class QueueModule {

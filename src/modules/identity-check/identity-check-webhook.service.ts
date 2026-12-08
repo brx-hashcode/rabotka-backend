@@ -75,7 +75,9 @@ export class IdentityCheckWebhookService {
     if (check.status === 'PENDING_CONSENT') return;
 
     const { app } = check;
+    // A business's check has no partner to call (CandidateIdentityService).
     if (
+      !app ||
       !app.webhook_url ||
       app.deleted_at ||
       app.status !== OAuthAppStatus.ACTIVE

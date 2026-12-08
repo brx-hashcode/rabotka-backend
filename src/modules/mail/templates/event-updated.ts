@@ -1,6 +1,6 @@
 import { recurrenceLabel } from '../../../common/utils/recurrence-label.util';
 import { visioHtml, type EventEmailParams } from './event-created';
-import { escapeHtml } from './layout';
+import { emailButton, escapeHtml } from './layout';
 
 function formatDate(iso: string): string {
   const d = new Date(iso);
@@ -46,7 +46,7 @@ export function eventUpdatedEmail({
     ${visioHtml(visioUrl, visioInAdmin)}
     ${description ? `<p><strong>Description :</strong> ${escapeHtml(description)}</p>` : ''}
 
-    ${googleCalendarUrl ? `<p><a href="${escapeHtml(googleCalendarUrl)}" style="display: inline-block; padding: 10px 20px; background-color: #4285F4; color: white; text-decoration: none; border-radius: 4px; font-weight: bold;">📅 Mettre à jour dans Google Calendar</a></p>` : ''}
+    ${googleCalendarUrl ? emailButton(googleCalendarUrl, 'Mettre à jour dans Google Calendar') : ''}
 
     <p>Merci de bien vouloir mettre à jour votre agenda.</p>
     <p>Cordialement,<br /><strong>L'équipe Rabotka</strong></p>

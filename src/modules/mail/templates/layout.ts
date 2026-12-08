@@ -313,15 +313,15 @@ export function emailFooter(
  * A table rather than a styled `<a>`: Outlook ignores padding on inline
  * elements, so a bare anchor collapses to underlined text there. Colours are
  * inline and literal because email clients strip `<style>` blocks and have no
- * access to the design tokens — `#2a322e` is the body text colour used by
- * `wrapEmailHtml` above.
+ * access to the design tokens. Every email's button: the green pill first
+ * used by « Rejoindre la visio » (Outlook squares its corners).
  */
 export function emailButton(href: string, label: string): string {
   return `
     <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:24px 0;">
       <tr>
-        <td align="center" bgcolor="#2a322e" style="border-radius:6px;">
-          <a href="${escapeHtml(href)}" style="display:inline-block;padding:12px 28px;font-family:'Ubuntu',Arial,sans-serif;font-size:15px;font-weight:600;color:#ffffff;text-decoration:none;border-radius:6px;">${escapeHtml(label)}</a>
+        <td align="center" bgcolor="#16a34a" style="border-radius:999px;">
+          <a href="${escapeHtml(href)}" style="display:inline-block;padding:12px 22px;font-family:'Ubuntu',Arial,sans-serif;font-size:15px;font-weight:600;color:#ffffff;text-decoration:none;border-radius:999px;">${escapeHtml(label)}</a>
         </td>
       </tr>
     </table>`;

@@ -544,6 +544,71 @@ describe('BusinessSubscriptionService', () => {
     });
   });
 
+  describe('identity checks', () => {
+    it('takes one on the current period, never past the plan, unlimited when unset', async () => {
+      const { service, prisma } = make({
+        sub: running({
+          identity_checks_used: 4,
+          plan: plan({ identity_checks_per_period: 5 }),
+        }),
+      });
+      await expect(service.consumeIdentityCheck('b1')).resolves.toEqual({
+        subscriptionId: 'sub-1',
+      });
+      expect(prisma.businessSubscription.updateMany).toHaveBeenCalledWith({
+        where: { id: 'sub-1', identity_checks_used: { lte: 4 } },
+        data: { identity_checks_used: { increment: 1 } },
+      });
+      prisma.businessSubscription.updateMany.mockResolvedValue({ count: 0 });
+      await expect(service.consumeIdentityCheck('b1')).rejects.toThrow(
+        /toutes les vérifications d’identité/,
+      );
+
+      const unlimited = make({
+        sub: running({
+          identity_checks_used: 400,
+          plan: plan({ identity_checks_per_period: null }),
+        }),
+      });
+      await unlimited.service.consumeIdentityCheck('b1');
+      expect(
+        unlimited.prisma.businessSubscription.updateMany,
+      ).toHaveBeenCalledWith({
+        where: { id: 'sub-1' },
+        data: { identity_checks_used: { increment: 1 } },
+      });
+    });
+
+    it('is refused without a plan or with a plan that has none', async () => {
+      const none = make({
+        sub: running({ plan: plan({ identity_checks_per_period: 0 }) }),
+      });
+      await expect(none.service.consumeIdentityCheck('b1')).rejects.toThrow(
+        /formules supérieures/,
+      );
+      expect(
+        none.prisma.businessSubscription.updateMany,
+      ).not.toHaveBeenCalled();
+      await expect(make().service.consumeIdentityCheck('b1')).rejects.toThrow(
+        /Choisissez une formule/,
+      );
+    });
+
+    it('gives one back only to the period it was taken on', async () => {
+      const { service, prisma } = make();
+      const taken = new Date('2026-12-01T09:00:00Z');
+      await service.releaseIdentityCheck('sub-1', taken);
+      expect(prisma.businessSubscription.updateMany).toHaveBeenCalledWith({
+        where: {
+          id: 'sub-1',
+          identity_checks_used: { gt: 0 },
+          OR: [{ counters_from: null }, { counters_from: { lte: taken } }],
+        },
+        data: { identity_checks_used: { decrement: 1 } },
+      });
+    });
+  });
+
   describe('consumeSeat', () => {
     const message = (limit: number) => `limit ${limit}`;
     const team = (recruiters: number, reviewers: number) =>
@@ -1226,6 +1291,7 @@ describe('BusinessSubscriptionService', () => {
           cv_screened: 0,
           offer_drafts_used: 0,
           offers_published: 0,
+          identity_checks_used: 0,
           cv_from_credits: 0,
           offers_from_credits: 0,
           offer_drafts_from_credits: 0,

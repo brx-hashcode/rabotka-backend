@@ -2362,6 +2362,8 @@ enum ProfileNotificationType {
   APPLICATION_CANCELLED
   /// An outside candidate withdrew their application (status page).
   APPLICATION_WITHDRAWN
+  /// An outside candidate's identity check has its result.
+  CANDIDATE_IDENTITY_RESULT
   MISSION_COMPLETED
   // Both
   CONTACT_UNLOCKED
@@ -3009,9 +3011,12 @@ enum IdentityCheckStatus {
 /// approve is the claim scored against their verified profile, and the partner
 /// receives match levels and a score — never the stored data itself.
 model IdentityCheck {
-  id     String   @id @default(uuid()) @db.Uuid
-  app_id String   @db.Uuid
-  app    OAuthApp @relation(fields: [app_id], references: [id], onDelete: Cascade)
+  id                String                    @id @default(uuid()) @db.Uuid
+  /// The partner app; null when a business asked about an outside candidate
+  /// (`candidate_request`): no webhook then, the request is updated instead.
+  app_id            String?                   @db.Uuid
+  app               OAuthApp?                 @relation(fields: [app_id], references: [id], onDelete: Cascade)
+  candidate_request CandidateIdentityRequest?
 
   /// The profile the number resolved to, or null when it resolved to none.
   /// Never returned to the partner.
@@ -3627,7 +3632,7 @@ model Business {
   rejection_reason    String?
   deleted_at          DateTime?          @db.Timestamptz
 
-  profile       Profile                @relation(fields: [profile_id], references: [id], onDelete: Cascade)
+  profile            Profile                    @relation(fields: [profile_id], references: [id], onDelete: Cascade)
   documents     BusinessDocument[]
   subscriptions BusinessSubscription[]
   /// Plans made for it alone (« sur mesure »).
@@ -3646,6 +3651,8 @@ model Business {
   candidate_opinions CandidateOpinion[]
   admin_notes        AdminBusinessNote[]
   careers_alerts     CareersAlert[]
+  identity_requests  CandidateIdentityRequest[]
+  referrers          BusinessReferrer[]
 
   @@index([verification_status], name: "idx_business_verification_status")
   @@index([category], name: "idx_business_category")
@@ -3698,57 +3705,59 @@ enum BusinessBillingPeriod {
 /// A business plan, edited in admin: prices, quotas and what it includes.
 /// Never hard-coded — the catalog is this table.
 model BusinessPlan {
-  id                    String   @id @default(uuid()) @db.Uuid
-  created_at            DateTime @default(now())
-  updated_at            DateTime @updatedAt
-  code                  String   @unique
-  name                  String
-  description           String?  @db.Text
-  monthly_price_fcfa    Int
-  annual_price_fcfa     Int
+  id                         String    @id @default(uuid()) @db.Uuid
+  created_at                 DateTime  @default(now())
+  updated_at                 DateTime  @updatedAt
+  code                       String    @unique
+  name                       String
+  description                String?   @db.Text
+  monthly_price_fcfa         Int
+  annual_price_fcfa          Int
   /// Contact unlocks covered per period (employer side). Null: unlimited.
-  unlocks_per_period    Int?
+  unlocks_per_period         Int?
   /// Job offers published per period. Null: unlimited.
-  active_offers_limit   Int?
-  includes_preselection Boolean  @default(false)
-  priority_visibility   Boolean  @default(false)
+  active_offers_limit        Int?
+  includes_preselection      Boolean   @default(false)
+  priority_visibility        Boolean   @default(false)
   /// « Publier sur LinkedIn »: the business's team posts its offers on their
   /// own LinkedIn from Rabotka. The share link stays open to every plan.
-  linkedin_posting      Boolean  @default(false)
+  linkedin_posting           Boolean   @default(false)
   /// « Exports RH »: an offer's candidates, the staff register.
-  hr_exports            Boolean  @default(false)
+  hr_exports                 Boolean   @default(false)
   /// « Visio dans Rabotka »: a link made in Rabotka, guests, transcription.
   /// A Meet or Zoom link pasted by hand stays open to every plan.
-  video_interviews      Boolean  @default(false)
+  video_interviews           Boolean   @default(false)
   /// CVs the AI screening reads per period. Null: unlimited; 0: not included.
-  cv_screenings_per_period Int?  @default(0)
+  cv_screenings_per_period   Int?      @default(0)
   /// CVs in one screening, 100 at most: sent in several requests when many.
-  cv_batch_max          Int      @default(5)
+  cv_batch_max               Int       @default(5)
   /// Largest CV file accepted, in MB.
-  cv_file_max_mb        Int      @default(5)
+  cv_file_max_mb             Int       @default(5)
   /// Unused since CVs stay until the business deletes them
   /// (business.cv_limit_months): dropped once no running process reads it.
-  cv_retention_days     Int      @default(30)
+  cv_retention_days          Int       @default(30)
   /// Questions a business may ask about one analysed CV (its chat).
-  cv_chat_questions     Int      @default(20)
+  cv_chat_questions          Int       @default(20)
   /// Offers the AI writes per period (« Rédiger avec l'IA »). Null: unlimited; 0: not included.
-  offer_drafts_per_period Int?   @default(20)
+  offer_drafts_per_period    Int?      @default(20)
   /// Administrateurs a business may add besides its account holder. Null: unlimited; 0: none.
-  admins_limit          Int?     @default(0)
+  admins_limit               Int?      @default(0)
   /// Recruteurs a business may invite. Null: unlimited; 0: none.
-  recruiters_limit      Int?     @default(0)
+  recruiters_limit           Int?      @default(0)
   /// Évaluateurs a business may invite. Null: unlimited; 0: none.
-  reviewers_limit       Int?     @default(0)
+  reviewers_limit            Int?      @default(0)
   /// Mailboxes the team may connect, all together, to import CVs from.
   /// Null: unlimited; 0: not included.
-  mailboxes_limit       Int?     @default(3)
-  is_active             Boolean  @default(true)
-  sort_order            Int      @default(0)
+  mailboxes_limit            Int?      @default(3)
+  /// « Vérifier l'identité » of outside candidates per period. Null: unlimited.
+  identity_checks_per_period Int?
+  is_active                  Boolean   @default(true)
+  sort_order                 Int       @default(0)
   /// Deleted by an admin: hidden everywhere, kept for the periods and payments that point to it.
-  deleted_at            DateTime?
+  deleted_at                 DateTime?
   /// A custom plan (« sur mesure »): made for this business alone, which is
   /// the only one to see, buy or be granted it. Null: the public catalog.
-  business_id           String?  @db.Uuid
+  business_id                String?   @db.Uuid
 
   business      Business?             @relation(fields: [business_id], references: [id], onDelete: Cascade)
   subscriptions BusinessSubscription[]
@@ -3775,6 +3784,9 @@ model BusinessSubscription {
   cv_screened         Int                        @default(0)
   /// Offers the AI wrote for this period.
   offer_drafts_used   Int                        @default(0)
+  /// Identity checks asked of outside candidates this period (given back
+  /// when the candidate never answers).
+  identity_checks_used      Int                        @default(0)
   /// Offers published (or republished) during this period.
   offers_published    Int                        @default(0)
   /// Of the units above, those paid from the business's credits (packs),
@@ -4563,6 +4575,72 @@ model CareersAlert {
   @@map("careers_alerts")
 }
 
+enum CandidateIdentityStatus {
+  /// Waiting for the candidate: their status page, then WhatsApp.
+  REQUESTED
+  /// They approved and the names match their KYC-verified profile.
+  VERIFIED
+  /// They approved; the names are close but not the same.
+  TO_REVIEW
+  /// Declined, a name that doesn't match, or no answer in time.
+  NOT_VERIFIED
+}
+
+/// « Vérifier l'identité » on an outside application (ATS plan, item 1,
+/// option A). The candidate confirms their WhatsApp number on their status
+/// page; when it belongs to a KYC-verified Rabotka profile, Rabotka asks
+/// them on WhatsApp (an IdentityCheck with no partner app) and, once they
+/// approve, compares the application's name with the profile's. The
+/// business only ever sees the outcome.
+model CandidateIdentityRequest {
+  id                      String                  @id @default(uuid()) @db.Uuid
+  created_at              DateTime                @default(now()) @db.Timestamptz
+  updated_at              DateTime                @updatedAt
+  business_id             String                  @db.Uuid
+  external_application_id String                  @db.Uuid
+  /// The period charged; given back when the candidate never answers.
+  subscription_id         String?                 @db.Uuid
+  status                  CandidateIdentityStatus @default(REQUESTED)
+  /// The candidate's time to answer; then NOT_VERIFIED and the quota back.
+  expires_at              DateTime                @db.Timestamptz
+  /// The WhatsApp consent in progress, or the one they answered.
+  identity_check_id       String?                 @unique @db.Uuid
+  /// WhatsApp requests sent for it, capped.
+  consent_requests        Int                     @default(0)
+  last_consent_at         DateTime?               @db.Timestamptz
+  decided_at              DateTime?               @db.Timestamptz
+  /// Never shown: approved, declined or expired.
+  outcome                 String?
+  business                Business                @relation(fields: [business_id], references: [id], onDelete: Cascade)
+  external_application    ExternalApplication     @relation(fields: [external_application_id], references: [id], onDelete: Cascade)
+  identity_check          IdentityCheck?          @relation(fields: [identity_check_id], references: [id], onDelete: SetNull)
+
+  @@index([external_application_id, created_at], map: "idx_candidate_identity_application")
+  @@index([status, expires_at])
+  @@map("candidate_identity_requests")
+}
+
+/// « Cooptation »: an employee who brings candidates with a personal link.
+/// No account: a member adds them by name. Their link is the offer's careers
+/// link with `?source=ref-<code>`; any bonus stays between the business and
+/// them, Rabotka only shows who brought whom.
+model BusinessReferrer {
+  id           String                @id @default(uuid()) @db.Uuid
+  created_at   DateTime              @default(now()) @db.Timestamptz
+  updated_at   DateTime              @updatedAt
+  business_id  String                @db.Uuid
+  name         String
+  /// In their links; never reused, even once removed.
+  code         String                @unique
+  /// Removed: their links stop naming them; their candidates keep the name.
+  archived_at  DateTime?             @db.Timestamptz
+  business     Business              @relation(fields: [business_id], references: [id], onDelete: Cascade)
+  applications ExternalApplication[]
+
+  @@index([business_id])
+  @@map("business_referrers")
+}
+
 /// An application from a business's public careers page, by someone with no
 /// Rabotka account: `Application` needs a Profile, and no hidden account is
 /// made for them. They gave their contact themselves, so it costs no unlock.
@@ -4630,11 +4708,16 @@ model ExternalApplication {
   interviews Interview[]
   team_notes    CandidateNote[]
   team_opinions CandidateOpinion[]
+  identity_requests CandidateIdentityRequest[]
+  /// « Cooptation »: the employee whose link brought them (`ref-<code>`).
+  referrer_id     String?                   @db.Uuid
+  referrer        BusinessReferrer?         @relation(fields: [referrer_id], references: [id], onDelete: SetNull)
 
   @@unique([job_offer_id, email])
   @@index([created_at], name: "idx_external_application_created")
   // Per offer and status: the offer page, the sweeps every few minutes.
   @@index([job_offer_id, status], name: "idx_external_application_offer_status")
+  @@index([referrer_id])
   @@map("external_applications")
   kept_by BusinessTalent[]
 }
