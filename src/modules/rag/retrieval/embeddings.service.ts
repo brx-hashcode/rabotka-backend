@@ -135,6 +135,15 @@ export class HelpEmbeddingsService {
     return this.loading;
   }
 
+  /**
+   * Whether vectors come from the shared embedder (VOVA_EMBEDDER_URL). Callers
+   * outside VoVa (« Mes profils » search) use the model only then: without
+   * it, the first call would load ~1GB into the API process.
+   */
+  isRemote(): boolean {
+    return this.remoteUrl() !== undefined;
+  }
+
   private remoteUrl(): string | undefined {
     const url = this.config.get<string>('VOVA_EMBEDDER_URL')?.trim();
     return url ? url.replace(/\/+$/, '') : undefined;

@@ -45,14 +45,60 @@ function make() {
   const layout: any = {
     wrap: jest.fn((html: string) => Promise.resolve(html)),
   };
+  // No embedder by default: search stays by keyword.
+  const index: any = { search: jest.fn().mockResolvedValue(null) };
   return {
-    service: new PoolCandidatesService(prisma, mail, layout),
+    service: new PoolCandidatesService(prisma, mail, layout, index),
     prisma,
     mail,
+    index,
   };
 }
 
 describe('PoolCandidatesService', () => {
+  it('searches by keyword when plain-words search is unavailable', async () => {
+    const { service, prisma, index } = make();
+    prisma.$queryRaw = jest.fn().mockResolvedValue([{ id: 'r1' }]);
+    const rows = jest
+      .spyOn(service as any, 'cvRows')
+      .mockResolvedValue([{ id: 'r1' }]);
+    const res = await service.search('p1', { q: 'comptable', source: 'cv' });
+    expect(index.search).toHaveBeenCalledWith('p1', 'comptable');
+    expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
+    expect(rows).toHaveBeenCalledWith('p1', ['r1']);
+    expect(res).toEqual({ items: [{ id: 'r1' }], page: 1, hasMore: false });
+  });
+
+  it('ranks words and meaning together, only among rows SQL allows', async () => {
+    const { service, prisma, index } = make();
+    index.search.mockResolvedValue([
+      { key: 'cv-2', score: 0.9 },
+      { key: 'cv-gone', score: 0.88 },
+    ]);
+    // SQL re-checks every hit: « cv-gone » (another business, expired) is not returned.
+    prisma.$queryRaw = jest.fn().mockResolvedValue([
+      { id: 'ea-1', key: 'cv-1', keyword: true },
+      { id: 'ea-2', key: 'cv-2', keyword: true },
+      { id: 'ea-3', key: null, keyword: false },
+    ]);
+    const rows = jest
+      .spyOn(service as any, 'externalRows')
+      .mockResolvedValue([]);
+    await service.search('p1', {
+      q: 'comptable Pointe-Noire',
+      source: 'external',
+    });
+    expect(rows).toHaveBeenCalledWith('p1', ['ea-2', 'ea-1']);
+  });
+
+  it('does not ask for meaning without a query', async () => {
+    const { service, prisma, index } = make();
+    prisma.$queryRaw = jest.fn().mockResolvedValue([]);
+    jest.spyOn(service as any, 'cvRows').mockResolvedValue([]);
+    await service.search('p1', { source: 'cv' });
+    expect(index.search).not.toHaveBeenCalled();
+  });
+
   it('keeps a careers candidate only within their consent, and only its own', async () => {
     const { service, prisma } = make();
     await expect(

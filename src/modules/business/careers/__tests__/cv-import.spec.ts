@@ -341,6 +341,7 @@ describe('a CV on its way to its analysis', () => {
         findMany: jest.fn().mockResolvedValue(rows),
         findFirst: jest.fn().mockResolvedValue(findFirst),
       },
+      $queryRaw: jest.fn().mockResolvedValue([]),
     };
     const service = new CareersService(
       prisma as never,
@@ -362,7 +363,7 @@ describe('a CV on its way to its analysis', () => {
       { businessOf: jest.fn().mockResolvedValue(null) } as never,
       { getQueue: jest.fn(() => ({ getJob })) } as never,
     );
-    return { service, getJob };
+    return { service, getJob, prisma };
   };
   const row = (over: Record<string, unknown>) => ({
     id: 'a1',
@@ -411,6 +412,46 @@ describe('a CV on its way to its analysis', () => {
     ]);
     // Only the unread ones are looked up.
     expect(getJob).toHaveBeenCalledTimes(3);
+  });
+
+  it('says who already applied to another offer, by e-mail or number', async () => {
+    const { service, prisma } = make(
+      [
+        row({ id: 'a1', job_offer_id: 'o1', phone: '06 123 45 67' }),
+        row({ id: 'a2', job_offer_id: 'o1', email: 'jo@example.com' }),
+      ],
+      [],
+    );
+    prisma.$queryRaw.mockResolvedValue([
+      {
+        id: 'x1',
+        job_offer_id: 'o2',
+        title: 'Caissière',
+        created_at: new Date('2026-03-02'),
+        email: null,
+        phone: '+242061234567',
+      },
+    ]);
+    const list = await service.listForBusiness('p1', 'o1');
+    expect(
+      list.map((a) => [a.id, a.alsoApplied.map((x) => x.offerTitle)]),
+    ).toEqual([
+      ['a1', ['Caissière']],
+      ['a2', []],
+    ]);
+    // Postgres gets the regex « \D » (a template literal would cook a lone « \D » into « D »).
+    const sql = (prisma.$queryRaw.mock.calls[0][0] as string[]).join('?');
+    expect(sql).toContain(String.raw`regexp_replace(ea.phone, '\D', '', 'g')`);
+    const [, , emails, phones] = prisma.$queryRaw.mock.calls[0];
+    expect(emails).toEqual(['jo@example.com']);
+    expect(phones).toEqual(['061234567']);
+  });
+
+  it('looks for no one when nobody listed has a contact', async () => {
+    const { service, prisma } = make([row({ id: 'a1' })], []);
+    const [a] = await service.listForBusiness('p1', 'o1');
+    expect(a.alsoApplied).toEqual([]);
+    expect(prisma.$queryRaw).not.toHaveBeenCalled();
   });
 
   it('is never queued when the queue is out of reach', async () => {
