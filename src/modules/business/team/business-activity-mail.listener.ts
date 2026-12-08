@@ -203,10 +203,12 @@ export class BusinessActivityMailListener {
       );
       if (first !== 'OK') return;
 
+      // An offer with a « responsable du recrutement »: them and the administrators.
       const recipients = await businessEmailRecipientsOfProfile(
         this.prisma,
         recipientId,
         'recruiting',
+        'jobOfferId' in input ? input.jobOfferId : null,
       );
       for (const r of recipients) {
         await this.mail.sendMail({

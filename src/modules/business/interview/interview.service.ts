@@ -583,17 +583,21 @@ export class InterviewService {
       },
     });
     // To the business's team: each in the language they read the app in, not the job's.
-    await this.sendToBusiness(updated.business.profile_id, (language) => ({
-      subject:
-        language === 'en'
-          ? `${updated.candidate_name} — ${answer === 'CONFIRMED' ? 'interview confirmed' : answer === 'DECLINED' ? 'interview declined' : 'another time requested'}`
-          : `${updated.candidate_name} — ${answer === 'CONFIRMED' ? 'entretien confirmé' : answer === 'DECLINED' ? 'entretien décliné' : 'autre moment demandé'}`,
-      content: interviewAnsweredEmail(
-        { ...this.mailOf(updated), language },
-        answer,
-        clean,
-      ),
-    }));
+    await this.sendToBusiness(
+      updated.business.profile_id,
+      (language) => ({
+        subject:
+          language === 'en'
+            ? `${updated.candidate_name} — ${answer === 'CONFIRMED' ? 'interview confirmed' : answer === 'DECLINED' ? 'interview declined' : 'another time requested'}`
+            : `${updated.candidate_name} — ${answer === 'CONFIRMED' ? 'entretien confirmé' : answer === 'DECLINED' ? 'entretien décliné' : 'autre moment demandé'}`,
+        content: interviewAnsweredEmail(
+          { ...this.mailOf(updated), language },
+          answer,
+          clean,
+        ),
+      }),
+      updated.offer_id,
+    );
     return publicView(updated);
   }
 
@@ -631,13 +635,17 @@ export class InterviewService {
           mail.language,
         );
       }
-      await this.sendToBusiness(interview.business.profile_id, (language) => ({
-        subject:
-          language === 'en'
-            ? `Reminder: interview with ${interview.candidate_name} tomorrow`
-            : `Rappel : entretien avec ${interview.candidate_name} demain`,
-        content: interviewReminderEmail({ ...mail, language }, 'business'),
-      }));
+      await this.sendToBusiness(
+        interview.business.profile_id,
+        (language) => ({
+          subject:
+            language === 'en'
+              ? `Reminder: interview with ${interview.candidate_name} tomorrow`
+              : `Rappel : entretien avec ${interview.candidate_name} demain`,
+          content: interviewReminderEmail({ ...mail, language }, 'business'),
+        }),
+        interview.offer_id,
+      );
       sent++;
     }
     return sent;
@@ -946,11 +954,14 @@ export class InterviewService {
     profileId: string,
     /** The e-mail, written for one reader's language. */
     write: (language: MailLanguage) => { subject: string; content: string },
+    /** Its offer: with a « responsable du recrutement », them and the administrators. */
+    offerId?: string | null,
   ) {
     const recipients = await businessEmailRecipientsOfProfile(
       this.prisma,
       profileId,
       'recruiting',
+      offerId,
     ).catch(() => []);
     for (const r of recipients) {
       const { subject, content } = write(r.language);

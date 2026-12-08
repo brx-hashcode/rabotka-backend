@@ -145,6 +145,22 @@ export type NotificationInput =
       result: 'ANSWERED' | 'DECLINED';
     }
   | {
+      /** A Recruteur's offer waits for an Administrateur (ATS plan, item 13). */
+      type: 'OFFER_APPROVAL_REQUESTED';
+      jobOfferId: string;
+      jobTitle: string;
+      /** The Recruteur who wrote it; null when unknown. */
+      memberName: string | null;
+    }
+  | {
+      /** An Administrateur approved the offer, or sent it back with a reason. */
+      type: 'OFFER_APPROVAL_DECIDED';
+      jobOfferId: string;
+      jobTitle: string;
+      approved: boolean;
+      reason: string | null;
+    }
+  | {
       type: 'TEST_SUBMITTED';
       attemptId: string;
       /** When this test was sent: a test sent again is the same attempt, handed in afresh. */
@@ -641,6 +657,26 @@ export function renderNotification(
             : `${input.refereeName} a préféré ne pas répondre à propos de ${input.workerName}${quoted(input.jobTitle)}.`,
         link: `/candidatures/${input.applicationId}?offre=${input.jobOfferId}`,
       };
+
+    case 'OFFER_APPROVAL_REQUESTED':
+      return {
+        title: 'Offre à valider',
+        body: `${input.memberName ?? 'Un recruteur'} a écrit l'offre${quoted(input.jobTitle)} : elle sera en ligne dès que vous la validez.`,
+        link: `/offres/${input.jobOfferId}`,
+      };
+
+    case 'OFFER_APPROVAL_DECIDED':
+      return input.approved
+        ? {
+            title: 'Offre validée',
+            body: `L'offre${quoted(input.jobTitle)} est en ligne.`,
+            link: `/offres/${input.jobOfferId}`,
+          }
+        : {
+            title: 'Offre à revoir',
+            body: `L'offre${quoted(input.jobTitle)} n'a pas été validée${input.reason ? ` : ${input.reason}` : '.'}`,
+            link: `/offres/${input.jobOfferId}`,
+          };
 
     case 'TEST_SUBMITTED':
       return {

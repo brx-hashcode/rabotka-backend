@@ -48,7 +48,9 @@ export class JobOfferController {
     // Publishing sends no WhatsApp message: the employer is already on the web
     // form and gets the reference on the success screen, so a push adds nothing
     // but noise. The bot's own publish flow still answers inline, in-conversation.
-    return this.jobOfferService.create(req.user.profileId, dto);
+    return this.jobOfferService.create(req.user.profileId, dto, {
+      memberId: req.user.memberId,
+    });
   }
 
   @Get('amount-rules')
@@ -122,6 +124,7 @@ export class JobOfferController {
       id,
       req.user.profileId,
       dto.scheduledAt ? new Date(dto.scheduledAt) : null,
+      { memberId: req.user.memberId },
     );
   }
 
@@ -138,7 +141,7 @@ export class JobOfferController {
     @Req() req: ProfileAuthenticatedRequest,
     @Param('id', ParseUUIDPipe) id: string,
   ) {
-    const offer = await this.jobOfferService.findById(id);
+    const offer = await this.jobOfferService.findById(id, req.user?.profileId);
     if (!offer) {
       throw new NotFoundException('Offre introuvable');
     }

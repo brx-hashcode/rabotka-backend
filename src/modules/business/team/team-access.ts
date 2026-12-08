@@ -32,6 +32,10 @@ const ADMIN_CHANGES: RegExp[] = [
   // The organisation's automations; an offer's own « Refus automatique » is
   // part of editing the offer.
   /^\/business\/me\/automations$/,
+  // Offer approval: the setting, and approving or sending an offer back. A
+  // Recruteur sends its own again (`/submit`) and picks its manager.
+  /^\/business\/me\/offer-approval$/,
+  /^\/business\/me\/job-offers\/[^/]+\/(approve|refuse)$/,
   /^\/business\/me\/interviews\/calendar\/reset$/,
   /^\/business\/me\/team(\/|$)/,
   /^\/(pay|payments|wallet|invoices)(\/|$)/,

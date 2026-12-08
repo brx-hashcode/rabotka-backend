@@ -230,8 +230,16 @@ export class CareersAlertsService {
           employer_id: business.profile_id,
           status: { in: OPEN },
           deleted_at: null,
-          created_at: { gt: since, lte: now },
-          OR: [{ scheduled_at: null }, { scheduled_at: { gte: now } }],
+          // Published then: written then, or approved then (item 13).
+          AND: [
+            {
+              OR: [
+                { approved_at: null, created_at: { gt: since, lte: now } },
+                { approved_at: { gt: since, lte: now } },
+              ],
+            },
+            { OR: [{ scheduled_at: null }, { scheduled_at: { gte: now } }] },
+          ],
         },
         orderBy: { created_at: 'desc' },
         select: {
@@ -243,6 +251,7 @@ export class CareersAlertsService {
           country_name: true,
           category_id: true,
           created_at: true,
+          approved_at: true,
         },
       });
       if (!offers.length) continue;
@@ -252,7 +261,7 @@ export class CareersAlertsService {
           alert: a,
           offers: offers.filter(
             (o) =>
-              o.created_at > cursorOf(a) &&
+              (o.approved_at ?? o.created_at) > cursorOf(a) &&
               (!a.category_id || o.category_id === a.category_id),
           ),
         }))

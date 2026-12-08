@@ -65,6 +65,8 @@ export const REFERENCE_QUEUE = 'reference-queue';
 export const PRACTICAL_TEST_QUEUE = 'practical-test-queue';
 /** « Mes profils » search: CVs into the business_candidates vectors, and out again once forgotten. */
 export const CANDIDATE_SEARCH_QUEUE = 'candidate-search-queue';
+/** « Réponse vocale »: recordings written out by speech-to-text, a few a minute. */
+export const ANSWER_TRANSCRIBE_QUEUE = 'answer-transcribe-queue';
 
 @Module({})
 export class QueueModule {

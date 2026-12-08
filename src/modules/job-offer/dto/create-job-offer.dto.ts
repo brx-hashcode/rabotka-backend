@@ -17,6 +17,7 @@ import {
   ArrayMaxSize,
   ValidateNested,
   Matches,
+  IsUUID,
 } from 'class-validator';
 import { Type } from 'class-transformer';
 import { EmploymentType, OfferQuestionKind, PaymentFlow } from '@prisma/client';
@@ -212,6 +213,15 @@ export class CreateJobOfferDto extends LocationDto {
   @IsOptional()
   @IsString()
   category_id?: string;
+
+  @ApiPropertyOptional({
+    format: 'uuid',
+    description:
+      '« Responsable du recrutement » (a business): an active member of its team who gets this offer’s e-mails with the administrators.',
+  })
+  @IsOptional()
+  @IsUUID()
+  hiring_manager_member_id?: string;
 
   @ApiProperty({ example: 2, description: 'Number of persons needed' })
   @IsInt()
