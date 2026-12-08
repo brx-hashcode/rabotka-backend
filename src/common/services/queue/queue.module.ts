@@ -55,6 +55,8 @@ export const LINKEDIN_POST_QUEUE = 'linkedin-post-queue';
 export const CAREERS_ALERT_QUEUE = 'careers-alert-queue';
 /** « Vérifier l'identité »: closes the requests no candidate answered in time. */
 export const CANDIDATE_IDENTITY_QUEUE = 'candidate-identity-queue';
+/** « Proposition d'emploi »: closes the ones no candidate answered in time. */
+export const OFFER_LETTER_QUEUE = 'offer-letter-queue';
 
 @Module({})
 export class QueueModule {
