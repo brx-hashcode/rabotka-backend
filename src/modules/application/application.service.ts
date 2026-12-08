@@ -80,6 +80,7 @@ import {
   answerFileId,
   answerText,
   checkAnswers,
+  STORED_ANSWER_KINDS,
   type AnswerInput,
 } from '../job-offer/offer-questions';
 import { ContractService } from '../contract/contract.service';
@@ -562,9 +563,9 @@ export class ApplicationService {
         `Vous avez atteint votre limite de ${fees.maxDailyApplications} candidatures aujourd'hui. Réessayez demain.`,
       );
     }
-    // « Fichier » answers: each the worker's own upload for this offer.
+    // « Fichier » and « Réponse vocale » answers: each the worker's own upload for this offer.
     const fileValues = answered.rows
-      .filter((r) => r.kind === OfferQuestionKind.FILE)
+      .filter((r) => STORED_ANSWER_KINDS.includes(r.kind))
       .map((r) => r.value);
     if (fileValues.length > 0) {
       if (!this.answerFiles) {
@@ -1435,13 +1436,10 @@ export class ApplicationService {
               in: isReversibleHire
                 ? [
                     ApplicationStatus.ACCEPTED,
-                    'WAITING_PAYMENT' as ApplicationStatus,
+                    'WAITING_PAYMENT',
                     ApplicationStatus.END,
                   ]
-                : [
-                    ApplicationStatus.ACCEPTED,
-                    'WAITING_PAYMENT' as ApplicationStatus,
-                  ],
+                : [ApplicationStatus.ACCEPTED, 'WAITING_PAYMENT'],
             },
             id: { not: applicationId },
           },
@@ -2935,13 +2933,10 @@ export class ApplicationService {
             in: isReversibleHire
               ? [
                   ApplicationStatus.ACCEPTED,
-                  'WAITING_PAYMENT' as ApplicationStatus,
+                  'WAITING_PAYMENT',
                   ApplicationStatus.END,
                 ]
-              : [
-                  ApplicationStatus.ACCEPTED,
-                  'WAITING_PAYMENT' as ApplicationStatus,
-                ],
+              : [ApplicationStatus.ACCEPTED, 'WAITING_PAYMENT'],
           },
           id: { not: applicationId },
         },

@@ -372,3 +372,93 @@ export function businessTestEmail(
     ${emailButton(url, 'Voir les réponses')}
   `;
 }
+
+// ── Offer approval (ATS plan, item 13) ──────────────────────────────────
+
+export function offerApprovalRequestedSubject(
+  jobTitle: string,
+  language: MailLanguage = 'fr',
+): string {
+  return language === 'en'
+    ? `A job to approve: ${jobTitle}`
+    : `Une offre à valider : ${jobTitle}`;
+}
+
+/** To the administrators: a Recruteur's offer waits for them. */
+export function offerApprovalRequestedEmail(
+  name: string,
+  memberName: string | null,
+  jobTitle: string,
+  url: string,
+  language: MailLanguage = 'fr',
+): string {
+  if (language === 'en') {
+    return `
+    <p>Hello${name ? ` ${escapeHtml(name)}` : ''},</p>
+    <p>
+      ${memberName ? `<strong>${escapeHtml(memberName)}</strong>` : 'A recruiter'} wrote the job
+      <strong>${escapeHtml(jobTitle)}</strong>. It goes online, on your careers page and on Rabotka, as soon as an administrator approves it.
+    </p>
+    ${emailButton(url, 'Review the job')}
+    <p style="color:#6b7570;font-size:14px;">Your organisation asks for recruiters’ jobs to be approved (Team page).</p>
+  `;
+  }
+  return `
+    <p>Bonjour${name ? ` ${escapeHtml(name)}` : ''},</p>
+    <p>
+      ${memberName ? `<strong>${escapeHtml(memberName)}</strong>` : 'Un recruteur'} a écrit l'offre
+      <strong>${escapeHtml(jobTitle)}</strong>. Elle sera en ligne, sur votre page carrières et sur Rabotka, dès qu'un administrateur la valide.
+    </p>
+    ${emailButton(url, "Voir l'offre")}
+    <p style="color:#6b7570;font-size:14px;">Votre organisation demande que les offres des recruteurs soient validées (page Équipe).</p>
+  `;
+}
+
+export function offerApprovalDecidedSubject(
+  jobTitle: string,
+  approved: boolean,
+  language: MailLanguage = 'fr',
+): string {
+  if (language === 'en') {
+    return approved
+      ? `Your job is online: ${jobTitle}`
+      : `Your job needs changes: ${jobTitle}`;
+  }
+  return approved
+    ? `Votre offre est en ligne : ${jobTitle}`
+    : `Votre offre est à revoir : ${jobTitle}`;
+}
+
+/** To the Recruteur who wrote it: approved, or sent back with the reason. */
+export function offerApprovalDecidedEmail(
+  name: string,
+  jobTitle: string,
+  approved: boolean,
+  reason: string | null,
+  url: string,
+  language: MailLanguage = 'fr',
+): string {
+  const why = reason
+    ? `<p style="padding:12px 16px;background:#f4f6f3;border-radius:12px;">${escapeHtml(reason)}</p>`
+    : '';
+  if (language === 'en') {
+    return `
+    <p>Hello${name ? ` ${escapeHtml(name)}` : ''},</p>
+    ${
+      approved
+        ? `<p>Your job <strong>${escapeHtml(jobTitle)}</strong> was approved: it is online.</p>`
+        : `<p>Your job <strong>${escapeHtml(jobTitle)}</strong> was not approved yet.</p>${why}<p>Edit it, then send it again for approval.</p>`
+    }
+    ${emailButton(url, 'Open the job')}
+  `;
+  }
+  return `
+    <p>Bonjour${name ? ` ${escapeHtml(name)}` : ''},</p>
+    ${
+      approved
+        ? `<p>Votre offre <strong>${escapeHtml(jobTitle)}</strong> a été validée : elle est en ligne.</p>`
+        : `<p>Votre offre <strong>${escapeHtml(jobTitle)}</strong> n'a pas encore été validée.</p>${why}<p>Modifiez-la, puis renvoyez-la pour validation.</p>`
+    }
+    ${emailButton(url, "Ouvrir l'offre")}
+  `;
+}

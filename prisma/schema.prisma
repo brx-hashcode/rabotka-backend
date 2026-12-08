@@ -131,6 +131,11 @@ enum KycDocumentCategory {
 }
 
 enum JobOfferStatus {
+  /// « En attente de validation » (ATS plan, item 13): a Recruteur's offer
+  /// while its organisation asks for approval. Hidden everywhere an offer is
+  /// public, since every such query asks for ACTIVE / PARTIALLY_FILLED.
+  /// `refused_at` set: an Administrateur sent it back, with `refusal_reason`.
+  PENDING_APPROVAL
   ACTIVE
   PARTIALLY_FILLED
   FILLED
@@ -1521,6 +1526,21 @@ model JobOffer {
   closed_at               DateTime?              @db.Timestamptz
   /// The business was told its candidates' CVs go soon.
   cv_notice_at            DateTime?              @db.Timestamptz
+  /// The business member who wrote it; null for the account holder, an older
+  /// offer, or a member since removed (ATS plan, item 13).
+  created_by_member_id    String?                @db.Uuid
+  /// « Responsable du recrutement »: gets this offer's e-mails, with the
+  /// Administrateurs, instead of the whole team.
+  hiring_manager_member_id String?               @db.Uuid
+  /// Put online by an Administrateur after waiting for approval. The careers
+  /// alerts read it as the offer's publication date.
+  approved_at             DateTime?              @db.Timestamptz
+  /// Sent back by an Administrateur; cleared when sent again for approval.
+  refused_at              DateTime?              @db.Timestamptz
+  refusal_reason          String?
+
+  created_by_member     BusinessMember? @relation("OfferCreatedBy", fields: [created_by_member_id], references: [id], onDelete: SetNull)
+  hiring_manager_member BusinessMember? @relation("OfferHiringManager", fields: [hiring_manager_member_id], references: [id], onDelete: SetNull)
 
   @@index([employer_id], name: "idx_job_offer_employer")
   @@index([status], name: "idx_job_offer_status")
@@ -2444,6 +2464,10 @@ enum ProfileNotificationType {
   BUSINESS_CREDITS_ADDED
   /// CVs reach the end of their time in a month (email + in-app only).
   CV_EXPIRING
+  /// A Recruteur's offer waits for approval (to the organisation).
+  OFFER_APPROVAL_REQUESTED
+  /// An Administrateur approved or sent back an offer (to the organisation).
+  OFFER_APPROVAL_DECIDED
 }
 
 /// The in-app feed behind the bell in rabotka-client.
@@ -3621,6 +3645,9 @@ model Business {
   /// « Rappel hebdomadaire »: the team hears every Monday of the candidates
   /// waiting for more than 7 days.
   waiting_reminder    Boolean            @default(false)
+  /// « Les offres des recruteurs doivent être validées » (ATS plan, item 13):
+  /// a Recruteur's new offer waits for an Administrateur. Off by default.
+  offers_need_approval Boolean           @default(false)
   /// The careers page's wide photo, above the company's name.
   cover_url           String?
   /// Up to six photos of the place and the team, on the careers page.
@@ -4495,6 +4522,8 @@ model BusinessMember {
   opinions   CandidateOpinion[]
   ratings    CriterionRating[]
   message_templates BusinessMessageTemplate[]
+  offers_created    JobOffer[]          @relation("OfferCreatedBy")
+  offers_managed    JobOffer[]          @relation("OfferHiringManager")
 
   @@unique([business_id, email])
   @@index([email, status], name: "idx_business_member_email_status")
@@ -4997,6 +5026,10 @@ enum OfferQuestionKind {
   /// A document sent with the application (a diploma, a letter, a portfolio).
   /// The answer's value is `<AnswerFile id>:<file name>`.
   FILE
+  /// A recording of up to 2 minutes, made in the browser (ATS plan, item 5).
+  /// Stored as an AnswerFile like FILE (same value); transcribed in the
+  /// background (answer-transcription.service.ts). Never scored nor a knockout.
+  VOICE
 }
 
 /// A file a candidate sent as the answer to a FILE question. Uploaded before
@@ -5014,8 +5047,13 @@ model AnswerFile {
   /// Null once purged.
   storage_key    String?
   storage_bucket String?
-  /// Its text (PDF, Word), read by the CV analysis with the CV.
+  /// Its text (PDF, Word), read by the CV analysis with the CV. For a VOICE
+  /// answer: its transcript, once `transcribed_at` is set.
   text           String?   @db.Text
+  /// VOICE: when the transcript was written (empty text: nothing was said).
+  transcribed_at      DateTime? @db.Timestamptz
+  /// VOICE: tries so far; given up at 3 (answer-transcription.service.ts).
+  transcribe_attempts Int       @default(0)
   /// Set once an application answered with it.
   attached_at    DateTime? @db.Timestamptz
   /// When it goes, once attached: as the CVs do (cv-retention.service.ts).

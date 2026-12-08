@@ -205,7 +205,7 @@ function normalizeScoring(
       throw bad(`« ${label} » : donnez des points à chaque réponse proposée.`);
     }
     if (!points.every(isPoints)) throw wrong();
-    scoring = { points: points as number[] };
+    scoring = { points: points };
   } else if (kind === OfferQuestionKind.YES_NO) {
     if (!isPoints(r['yes']) || !isPoints(r['no'])) throw wrong();
     scoring = { yes: r['yes'], no: r['no'] };
@@ -383,6 +383,9 @@ export function checkAnswers(
     if (q.kind === OfferQuestionKind.FILE && !fileAnswer(value)) {
       throw bad(`« ${q.label} » : joignez un fichier.`);
     }
+    if (q.kind === OfferQuestionKind.VOICE && !fileAnswer(value)) {
+      throw bad(`« ${q.label} » : enregistrez votre réponse.`);
+    }
     const free =
       q.kind === OfferQuestionKind.SHORT_TEXT ||
       q.kind === OfferQuestionKind.LONG_TEXT;
@@ -436,12 +439,18 @@ export function fileAnswerValue(id: string, name: string): string {
   }`;
 }
 
-/** A FILE answer's file, for the business to open it; null for any other answer. */
+/** The kinds answered with a stored file: a document (FILE) or a recording (VOICE). */
+export const STORED_ANSWER_KINDS: readonly OfferQuestionKind[] = [
+  OfferQuestionKind.FILE,
+  OfferQuestionKind.VOICE,
+];
+
+/** A FILE or VOICE answer's file, for the business to open it; null for any other answer. */
 export function answerFileId(a: {
   kind: OfferQuestionKind;
   value: string;
 }): string | null {
-  return a.kind === OfferQuestionKind.FILE
+  return STORED_ANSWER_KINDS.includes(a.kind)
     ? (fileAnswer(a.value)?.id ?? null)
     : null;
 }
@@ -451,6 +460,7 @@ export function answerText(a: { kind: OfferQuestionKind; value: string }) {
   if (a.kind === OfferQuestionKind.FILE) {
     return fileAnswer(a.value)?.name ?? a.value;
   }
+  if (a.kind === OfferQuestionKind.VOICE) return 'Réponse vocale';
   if (a.kind === OfferQuestionKind.YES_NO)
     return a.value === YES ? 'Oui' : 'Non';
   if (a.kind === OfferQuestionKind.DATE && isDay(a.value)) {

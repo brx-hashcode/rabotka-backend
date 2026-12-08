@@ -15,6 +15,12 @@ function make({ business = true } = {}) {
         profile: { email: 'boss@zua.cg', first_name: 'Awa' },
       }),
     },
+    // No « responsable du recrutement »: the whole team.
+    jobOffer: {
+      findFirst: jest
+        .fn()
+        .mockResolvedValue({ hiring_manager_member_id: null }),
+    },
     businessMember: {
       findMany: jest
         .fn()

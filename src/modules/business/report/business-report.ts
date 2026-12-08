@@ -45,6 +45,7 @@ const BODY = '#2B342F';
 const SUBTLE = '#5A655F';
 
 export const OFFER_STATUS_LABEL: Record<JobOfferStatus, string> = {
+  PENDING_APPROVAL: 'En attente de validation',
   ACTIVE: 'En ligne',
   PARTIALLY_FILLED: 'En partie pourvue',
   FILLED: 'Pourvue',

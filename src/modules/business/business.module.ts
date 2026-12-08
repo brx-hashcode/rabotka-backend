@@ -34,6 +34,7 @@ import { AdminBusinessController } from './admin/admin-business.controller';
 import { AdminBusinessService } from './admin/admin-business.service';
 import { CandidateNotesModule } from './candidate-notes/candidate-notes.module';
 import { CandidateSearchModule } from './candidate-search/candidate-search.module';
+import { OfferApprovalModule } from './offer-approval/offer-approval.module';
 
 /** Business accounts: the public catalog and the dashboard's own routes. */
 import { DemoRequestModule } from './demo-request/demo-request.module';
@@ -43,6 +44,8 @@ import { DemoRequestModule } from './demo-request/demo-request.module';
     AuthModule,
     // « Mes profils » search in plain words (PoolCandidatesService).
     CandidateSearchModule,
+    // Offer approval and the « responsable du recrutement » (item 13).
+    OfferApprovalModule,
     ProfileModule,
     PaymentRequestModule,
     LogModule,

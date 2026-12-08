@@ -90,7 +90,7 @@ describe('TeamService', () => {
       ),
       $executeRaw: jest.fn().mockResolvedValue(1),
     };
-    (prisma.business as any).update = jest.fn().mockResolvedValue({});
+    prisma.business.update = jest.fn().mockResolvedValue({});
     limits = { ADMIN: 1, RECRUITER: 2, REVIEWER: 0 };
     taken = { ADMIN: 0, RECRUITER: 0, REVIEWER: 0 };
     subscriptions = {
@@ -428,7 +428,7 @@ describe('TeamService', () => {
         },
       });
       // The shared interview calendar link is renewed: they had it.
-      expect((prisma.business as any).update).toHaveBeenCalledWith({
+      expect(prisma.business.update).toHaveBeenCalledWith({
         where: { id: expect.any(String) },
         data: { calendar_token: null },
       });

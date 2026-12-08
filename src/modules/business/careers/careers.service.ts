@@ -38,6 +38,7 @@ import {
   answerFileId,
   checkAnswers,
   fileAnswerValue,
+  STORED_ANSWER_KINDS,
 } from '../../job-offer/offer-questions';
 import { businessSiteUrl, businessDashboardUrl } from '../../mail/audience';
 import { LayoutService } from '../../mail/layout.service';
@@ -454,13 +455,13 @@ export class CareersService {
       }
     }
 
-    // A « Fichier » answer names its file by index: checked like the others
+    // A « Fichier » or « Réponse vocale » answer names its file by index: checked like the others
     // with a stand-in, the file stored only once every answer is valid.
     const fileIndex = new Map<string, number>();
     const answers = this.parseAnswers(dto.answers).map((a) => {
       const m = /^file:(\d)$/.exec(String(a?.value ?? ''));
       const q = offer.questions.find((x) => x.id === a?.questionId);
-      if (!m || q?.kind !== OfferQuestionKind.FILE) return a;
+      if (!m || !q || !STORED_ANSWER_KINDS.includes(q.kind)) return a;
       fileIndex.set(q.id, Number(m[1]));
       return { ...a, value: fileAnswerValue(NO_FILE_YET, `#${m[1]}`) };
     });
@@ -471,9 +472,14 @@ export class CareersService {
     for (const row of rows) {
       const i = fileIndex.get(row.question_id);
       if (i === undefined) continue;
-      const stored = await this.answerFiles.upload(offer.id, answerFiles[i], {
-        attached: true,
-      });
+      const stored = await this.answerFiles.upload(
+        offer.id,
+        answerFiles[i],
+        { attached: true },
+        row.kind === OfferQuestionKind.VOICE
+          ? OfferQuestionKind.VOICE
+          : OfferQuestionKind.FILE,
+      );
       row.value = stored.value;
     }
 
@@ -583,6 +589,7 @@ export class CareersService {
       this.prisma,
       business.profile_id,
       'recruiting',
+      offer.id,
     )
       .then(async (recipients) => {
         for (const r of recipients) {

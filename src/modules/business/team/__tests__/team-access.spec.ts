@@ -133,4 +133,31 @@ describe('the holder’s own fields', () => {
     expect(holderOnlyRefusal('m-2', {})).toBeNull();
     expect(holderOnlyRefusal(undefined, { email: 'me@x.cg' })).toBeNull();
   });
+
+  describe('offer approval (ATS plan, item 13)', () => {
+    it('keeps approving offers and the setting with the Administrateurs', () => {
+      for (const [method, path] of [
+        ['POST', '/business/me/job-offers/:id/approve'],
+        ['POST', '/business/me/job-offers/:id/refuse'],
+        ['PUT', '/business/me/offer-approval'],
+      ]) {
+        expect(may('RECRUITER', method, path)).toBe(false);
+        expect(may('REVIEWER', method, path)).toBe(false);
+        expect(may('ADMIN', method, path)).toBe(true);
+      }
+    });
+
+    it('lets a Recruteur send its offer again and pick its manager', () => {
+      expect(
+        may('RECRUITER', 'POST', '/business/me/job-offers/:id/submit'),
+      ).toBe(true);
+      expect(
+        may('RECRUITER', 'PUT', '/business/me/job-offers/:id/manager'),
+      ).toBe(true);
+      expect(may('RECRUITER', 'GET', '/business/me/offer-approval')).toBe(true);
+      expect(
+        may('REVIEWER', 'POST', '/business/me/job-offers/:id/submit'),
+      ).toBe(false);
+    });
+  });
 });

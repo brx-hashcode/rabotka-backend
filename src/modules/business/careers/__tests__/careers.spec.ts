@@ -805,9 +805,12 @@ describe('CareersService', () => {
         [diploma],
       );
 
-      expect(answerFiles.upload).toHaveBeenCalledWith('o1', diploma, {
-        attached: true,
-      });
+      expect(answerFiles.upload).toHaveBeenCalledWith(
+        'o1',
+        diploma,
+        { attached: true },
+        'FILE',
+      );
       const stored = prisma.externalApplication.create.mock.calls[0][0].data
         .answers as { kind: string; value: string }[];
       expect(stored[1]).toMatchObject({

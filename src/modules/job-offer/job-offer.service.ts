@@ -110,6 +110,13 @@ import {
   type ProfilesArchivedEvent,
   type ProfilesRestoredEvent,
 } from '../profile/profile-lifecycle.events';
+import {
+  hiddenWhilePending,
+  OFFER_APPROVAL_REQUESTED_EVENT,
+  offerApproval,
+  type OfferActor,
+  publishStatus,
+} from './offer-approval';
 
 const REFERENCE_MAX_ATTEMPTS = 5;
 
@@ -628,6 +635,8 @@ export class JobOfferService {
   async create(
     employerId: string,
     dto: CreateJobOfferDto,
+    /** The business member publishing (its token's `mid`); none for the holder. */
+    actor?: OfferActor,
   ): Promise<JobOfferListItem> {
     const employer = await this.prisma.profile.findUnique({
       where: { id: employerId },
@@ -710,6 +719,12 @@ export class JobOfferService {
       throw new BadRequestException(DATE_NOT_AHEAD_MESSAGE);
     }
 
+    const approval = await offerApproval(
+      this.prisma,
+      employerId,
+      actor,
+      dto.hiring_manager_member_id,
+    );
     const baseData = {
       employer_id: employerId,
       // « Refus automatique »: a business's ATS setting only.
@@ -745,7 +760,10 @@ export class JobOfferService {
           }),
       note: dto.note?.trim() ?? null,
       quantity: dto.quantity ?? 1,
-      status: JobOfferStatus.ACTIVE,
+      // A Recruteur's offer waits for an Administrateur when the organisation asks (item 13).
+      status: publishStatus(approval.pending),
+      created_by_member_id: approval.createdBy,
+      hiring_manager_member_id: approval.managerId,
       priority_until: priorityUntil,
       ...(dto.category_id ? { category_id: dto.category_id } : {}),
     };
@@ -837,6 +855,15 @@ export class JobOfferService {
       source: InteractionSource.SERVER,
       surface: 'job_offer_create',
     });
+
+    // Waiting for approval: the administrators are told; workers hear of it
+    // once it is approved (OfferApprovalService).
+    if (approval.pending) {
+      this.eventEmitter.emit(OFFER_APPROVAL_REQUESTED_EVENT, {
+        offerId: offer.id,
+      });
+      return this.toListItem(offer);
+    }
 
     // Queued rather than chained onto the index above, so an indexing failure
     // no longer takes the notification down with it and the fan-out survives a
@@ -1217,9 +1244,16 @@ export class JobOfferService {
     return offer ? autoRefuseView(offer) : null;
   }
 
-  async findById(id: string): Promise<JobOfferDetail | null> {
+  /**
+   * `viewerId`: who reads it. An offer waiting for approval (item 13) exists
+   * only for its own employer; to everyone else it is not found.
+   */
+  async findById(
+    id: string,
+    viewerId?: string | null,
+  ): Promise<JobOfferDetail | null> {
     const offer = await this.prisma.jobOffer.findFirst({
-      where: { id, deleted_at: null },
+      where: { id, deleted_at: null, ...hiddenWhilePending(viewerId) },
       include: {
         questions: { orderBy: { position: 'asc' } },
         employer: {
@@ -1262,11 +1296,12 @@ export class JobOfferService {
     };
   }
 
+  /** Never an offer waiting for approval: read by workers and VoVa only. */
   async findByReference(ref: string): Promise<JobOfferDetail | null> {
     const normalized = normalizeJobReference(ref);
     if (!isValidReferenceShape(normalized)) return null;
-    const offer = await this.prisma.jobOffer.findUnique({
-      where: { reference: normalized },
+    const offer = await this.prisma.jobOffer.findFirst({
+      where: { reference: normalized, ...hiddenWhilePending(null) },
       include: {
         employer: {
           select: {
@@ -1500,6 +1535,8 @@ export class JobOfferService {
     id: string,
     actorProfileId: string,
     scheduledAt: Date | null,
+    /** The business member republishing: a Recruteur may have to wait for approval. */
+    member?: OfferActor,
   ): Promise<JobOfferListItem> {
     const [offer, actor] = await Promise.all([
       this.prisma.jobOffer.findUnique({ where: { id } }),
@@ -1568,7 +1605,9 @@ export class JobOfferService {
       throw new BadRequestException(DATE_NOT_AHEAD_MESSAGE);
     }
 
-    // Republishing is publishing: it counts for the period too.
+    // Republishing is publishing: approved again when the organisation asks.
+    const approval = await offerApproval(this.prisma, actorProfileId, member);
+    // It counts for the period too.
     const charged =
       (await this.subscriptions?.consumeOffer(actorProfileId)) ?? null;
     let updated: Awaited<ReturnType<typeof this.prisma.jobOffer.update>>;
@@ -1577,10 +1616,10 @@ export class JobOfferService {
         where: { id },
         data: {
           scheduled_at: scheduledAt,
-          status:
-            seatsTaken > 0
-              ? JobOfferStatus.PARTIALLY_FILLED
-              : JobOfferStatus.ACTIVE,
+          status: publishStatus(approval.pending, seatsTaken),
+          ...(approval.pending
+            ? { approved_at: null, refused_at: null, refusal_reason: null }
+            : {}),
           priority_until: priorityUntil,
           closed_at: null,
         },
@@ -1599,8 +1638,52 @@ export class JobOfferService {
       entityId: String(updated.id),
       timestamp: new Date().toISOString(),
     });
+    if (approval.pending) {
+      this.eventEmitter.emit(OFFER_APPROVAL_REQUESTED_EVENT, {
+        offerId: updated.id,
+      });
+    }
 
     return this.toListItem(updated);
+  }
+
+  /**
+   * « Valider l'offre » (ATS plan, item 13): an offer waiting for approval
+   * goes online, and what publishing skipped runs now — the vector index
+   * (its payload carries the status) and the workers' « nouvelle offre ».
+   * Who may approve is the caller's (OfferApprovalService) to check.
+   */
+  async approve(id: string, employerId: string): Promise<JobOfferListItem> {
+    const { count } = await this.prisma.jobOffer.updateMany({
+      where: {
+        id,
+        employer_id: employerId,
+        deleted_at: null,
+        status: JobOfferStatus.PENDING_APPROVAL,
+      },
+      data: {
+        status: JobOfferStatus.ACTIVE,
+        approved_at: new Date(),
+        refused_at: null,
+        refusal_reason: null,
+      },
+    });
+    if (count === 0) {
+      throw new BadRequestException("Cette offre n'attend pas de validation.");
+    }
+    const offer = await this.prisma.jobOffer.findUniqueOrThrow({
+      where: { id },
+    });
+    void this.matchingService
+      .indexJobOffer(offer.id)
+      .catch((err: unknown) =>
+        this.logger.warn(
+          `index failed for offer ${offer.id}`,
+          err instanceof Error ? err.message : String(err),
+        ),
+      );
+    await this.jobNotification.enqueue(offer.id);
+    return this.toListItem(offer);
   }
 
   async updateStatusByAdmin(
@@ -2692,10 +2775,13 @@ export class JobOfferService {
       );
     }
     // Still recruiting, with some posts already filled, it can be edited too:
-    // a description to fix, a post to add.
+    // a description to fix, a post to add. And while it waits for approval
+    // (item 13): a Recruteur fixes what an Administrateur sent back.
+    const pending = offer.status === JobOfferStatus.PENDING_APPROVAL;
     if (
       offer.status !== JobOfferStatus.ACTIVE &&
-      offer.status !== JobOfferStatus.PARTIALLY_FILLED
+      offer.status !== JobOfferStatus.PARTIALLY_FILLED &&
+      !pending
     ) {
       throw new BadRequestException(
         'Seule une offre en ligne peut être modifiée.',
@@ -2807,7 +2893,10 @@ export class JobOfferService {
     if (dto.note !== undefined) data.note = dto.note.trim() || null;
     if (dto.quantity !== undefined) {
       data.quantity = dto.quantity;
-      // The posts taken against the new number: full, partly, or none yet.
+    }
+    // The posts taken against the new number: full, partly, or none yet. An
+    // offer waiting for approval keeps waiting: editing never publishes it.
+    if (dto.quantity !== undefined && !pending) {
       data.status =
         slotsTaken === 0
           ? JobOfferStatus.ACTIVE

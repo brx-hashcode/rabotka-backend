@@ -1,10 +1,13 @@
 import type { PrismaClient } from '@prisma/client';
 import { mailLanguage, type MailLanguage } from '../../mail/templates/layout';
 
-/** What an e-mail to a business is about: hiring, or the plan and payments. */
-export type BusinessMailKind = 'recruiting' | 'billing';
+/**
+ * What an e-mail to a business is about: hiring, the plan and payments, or
+ * something only administrators decide (an offer to approve).
+ */
+export type BusinessMailKind = 'recruiting' | 'billing' | 'admins';
 
-type Db = Pick<PrismaClient, 'businessMember' | 'business'>;
+type Db = Pick<PrismaClient, 'businessMember' | 'business' | 'jobOffer'>;
 
 /** One person to write to, greeted by their first name. */
 export type BusinessRecipient = {
@@ -21,6 +24,10 @@ export type BusinessRecipient = {
  * administrators only. Never empty while the holder has an address and keeps
  * its e-mails on; never WhatsApp — a business is reached by e-mail and in-app.
  *
+ * About one offer (`offerId`) that has a « responsable du recrutement »
+ * (ATS plan, item 13): its manager and the administrators, not the whole
+ * team. Offers without one write to everyone, as before.
+ *
  * A plain function on Prisma, not a service: the senders live in modules
  * (subscription, reminders, interviews) the team module itself depends on.
  */
@@ -28,7 +35,17 @@ export async function businessEmailRecipients(
   db: Db,
   businessId: string,
   kind: BusinessMailKind,
+  offerId?: string | null,
 ): Promise<BusinessRecipient[]> {
+  const managerId =
+    kind === 'recruiting' && offerId
+      ? ((
+          await db.jobOffer.findFirst({
+            where: { id: offerId },
+            select: { hiring_manager_member_id: true },
+          })
+        )?.hiring_manager_member_id ?? null)
+      : null;
   const [business, members] = await Promise.all([
     db.business.findUnique({
       where: { id: businessId },
@@ -39,7 +56,12 @@ export async function businessEmailRecipients(
         business_id: businessId,
         status: 'ACTIVE',
         emails_on: true,
-        ...(kind === 'billing' ? { role: 'ADMIN' as const } : {}),
+        ...(kind === 'billing' || kind === 'admins'
+          ? { role: 'ADMIN' as const }
+          : {}),
+        ...(managerId
+          ? { OR: [{ role: 'ADMIN' as const }, { id: managerId }] }
+          : {}),
       },
       select: { email: true, name: true, is_owner: true, language: true },
     }),
@@ -77,10 +99,13 @@ export async function businessEmailRecipientsOfProfile(
   db: Db,
   profileId: string,
   kind: BusinessMailKind,
+  offerId?: string | null,
 ): Promise<BusinessRecipient[]> {
   const business = await db.business.findUnique({
     where: { profile_id: profileId },
     select: { id: true },
   });
-  return business ? businessEmailRecipients(db, business.id, kind) : [];
+  return business
+    ? businessEmailRecipients(db, business.id, kind, offerId)
+    : [];
 }
