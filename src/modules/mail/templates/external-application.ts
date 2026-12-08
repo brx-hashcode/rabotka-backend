@@ -498,6 +498,48 @@ export function refereeEmail(args: {
   `;
 }
 
+/** « Envoyer le test »: the candidate takes it from their application page. */
+export function practicalTestEmail(args: {
+  firstName: string;
+  businessName: string;
+  jobTitle: string;
+  questions: number;
+  timeLimitMinutes: number | null;
+  expiresAt: Date;
+  url: string;
+  language?: MailLanguage;
+}): string {
+  const en = args.language === 'en';
+  const day = args.expiresAt.toLocaleDateString(en ? 'en-GB' : 'fr-FR', {
+    day: 'numeric',
+    month: 'long',
+    timeZone: 'Africa/Brazzaville',
+  });
+  const limit = args.timeLimitMinutes;
+  if (en) {
+    return `
+    <p>Hello ${escapeHtml(args.firstName)},</p>
+    <p>
+      ${escapeHtml(args.businessName)} invites you to take a short test for your application
+      for <strong>${escapeHtml(args.jobTitle)}</strong>: ${args.questions} question${args.questions > 1 ? 's' : ''}${limit ? `, ${limit} minutes once you start` : ''}.
+    </p>
+    <p>Take it from your application page${limit ? ' when you have the time: the clock keeps running even if you leave the page' : ''}.</p>
+    ${emailButton(args.url, 'Take the test')}
+    <p style="color:#6b7570;font-size:14px;">You can take it until ${escapeHtml(day)}.</p>
+  `;
+  }
+  return `
+    <p>Bonjour ${escapeHtml(args.firstName)},</p>
+    <p>
+      ${escapeHtml(args.businessName)} vous propose un court test pour votre candidature
+      au poste <strong>${escapeHtml(args.jobTitle)}</strong> : ${args.questions} question${args.questions > 1 ? 's' : ''}${limit ? `, ${limit} minutes une fois commencé` : ''}.
+    </p>
+    <p>Passez-le depuis le suivi de votre candidature${limit ? ', quand vous avez le temps : le temps continue de courir même si vous quittez la page' : ''}.</p>
+    ${emailButton(args.url, 'Passer le test')}
+    <p style="color:#6b7570;font-size:14px;">Vous pouvez le passer jusqu’au ${escapeHtml(day)}.</p>
+  `;
+}
+
 /** Subjects and preview texts of the e-mails to a careers-page applicant. */
 export const externalApplicationSubject = {
   received: (businessName: string, language: MailLanguage = 'fr') =>
@@ -521,6 +563,10 @@ export const externalApplicationSubject = {
     language === 'en'
       ? `${businessName} asks for your references`
       : `${businessName} vous demande des références`,
+  practicalTest: (businessName: string, language: MailLanguage = 'fr') =>
+    language === 'en'
+      ? `${businessName} invites you to a test`
+      : `${businessName} vous propose un test`,
   referee: (
     candidateName: string,
     reminder: boolean,

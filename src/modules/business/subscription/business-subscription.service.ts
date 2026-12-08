@@ -221,6 +221,10 @@ export type BusinessEntitlements = {
   identityChecksRemaining: number | null;
   identityChecksQuota: number | null;
   identityChecksUsed: number;
+  /** « Test pratique » sent to outside candidates this period. Null: unlimited. */
+  testsRemaining: number | null;
+  testsQuota: number | null;
+  testsUsed: number;
   includesPreselection: boolean;
   priorityVisibility: boolean;
   /** « Publier sur LinkedIn » from Rabotka (the share link is open to all). */
@@ -357,6 +361,7 @@ export class BusinessSubscriptionService implements OnModuleInit {
         offer_drafts_used: 0,
         offers_published: 0,
         identity_checks_used: 0,
+        tests_used: 0,
         cv_from_credits: 0,
         offers_from_credits: 0,
         offer_drafts_from_credits: 0,
@@ -441,6 +446,9 @@ export class BusinessSubscriptionService implements OnModuleInit {
         identityChecksRemaining: 0,
         identityChecksQuota: 0,
         identityChecksUsed: 0,
+        testsRemaining: 0,
+        testsQuota: 0,
+        testsUsed: 0,
         includesPreselection: false,
         priorityVisibility: false,
         linkedinPosting: false,
@@ -515,6 +523,9 @@ export class BusinessSubscriptionService implements OnModuleInit {
       ),
       identityChecksQuota: sub.plan.identity_checks_per_period,
       identityChecksUsed: sub.identity_checks_used,
+      testsRemaining: remaining(sub.plan.tests_per_period, sub.tests_used),
+      testsQuota: sub.plan.tests_per_period,
+      testsUsed: sub.tests_used,
       includesPreselection: sub.plan.includes_preselection,
       priorityVisibility: sub.plan.priority_visibility,
       linkedinPosting: sub.plan.linkedin_posting,
@@ -1679,6 +1690,50 @@ export class BusinessSubscriptionService implements OnModuleInit {
         OR: [{ counters_from: null }, { counters_from: { lte: takenAt } }],
       },
       data: { identity_checks_used: { decrement: 1 } },
+    });
+  }
+
+  /**
+   * « Envoyer le test »: one of the period's tests. Conditional, like the
+   * identity checks: two clicks can't share the last one. Null quota: unlimited.
+   */
+  async consumeTest(businessId: string): Promise<{ subscriptionId: string }> {
+    const sub = await this.current(businessId);
+    if (!sub) {
+      throw new ForbiddenException(
+        'Le test pratique est inclus dans les formules. Choisissez une formule depuis votre espace, rubrique « Abonnement ».',
+      );
+    }
+    const quota = sub.plan.tests_per_period;
+    if (quota !== 0) {
+      const { count } = await this.prisma.businessSubscription.updateMany({
+        where: {
+          id: sub.id,
+          ...(quota === null ? {} : { tests_used: { lte: quota - 1 } }),
+        },
+        data: { tests_used: { increment: 1 } },
+      });
+      if (count > 0) return { subscriptionId: sub.id };
+    }
+    throw new ForbiddenException(
+      quota === 0
+        ? 'Le test pratique est inclus dans les formules supérieures. Changez de formule depuis votre espace, rubrique « Abonnement ».'
+        : `Vous avez envoyé tous les tests inclus dans votre formule jusqu’au ${frenchDay(countersEnd(sub))}.`,
+    );
+  }
+
+  /**
+   * Gives back a test the candidate never started. Only to the period it was
+   * taken on, never below 0; a period since reset has nothing to give.
+   */
+  async releaseTest(subscriptionId: string, takenAt: Date): Promise<void> {
+    await this.prisma.businessSubscription.updateMany({
+      where: {
+        id: subscriptionId,
+        tests_used: { gt: 0 },
+        OR: [{ counters_from: null }, { counters_from: { lte: takenAt } }],
+      },
+      data: { tests_used: { decrement: 1 } },
     });
   }
 

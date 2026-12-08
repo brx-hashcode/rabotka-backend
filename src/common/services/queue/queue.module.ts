@@ -61,6 +61,8 @@ export const OFFER_LETTER_QUEUE = 'offer-letter-queue';
 export const BUSINESS_AUTOMATION_QUEUE = 'business-automation-queue';
 /** « Références »: referees' reminder and lapse, hourly. */
 export const REFERENCE_QUEUE = 'reference-queue';
+/** « Test pratique »: tests that lapsed, ran out of time, or whose application ended. */
+export const PRACTICAL_TEST_QUEUE = 'practical-test-queue';
 
 @Module({})
 export class QueueModule {

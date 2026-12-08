@@ -253,6 +253,31 @@ export const DEFAULT_SYSTEM_CONFIGS: ConfigDefault[] = [
       "Entreprises – Durée maximale de conservation des CV après la clôture de l'offre (mois, 1 à 60)",
     isSecret: false,
   },
+  // « Test pratique »: days a candidate has to take it once sent, and how
+  // many « Suggérer des questions » one organisation may ask a day.
+  {
+    key: 'business.test_answer_days',
+    value: '7',
+    category: ConfigCategory.FEES,
+    label: 'Entreprises – Test pratique : délai pour le passer (jours)',
+    isSecret: false,
+  },
+  {
+    key: 'business.test_cv_weight',
+    value: '30',
+    category: ConfigCategory.FEES,
+    label:
+      'Entreprises – Test pratique : part du test dans le score avec l’analyse du CV (%, 0 = le CV seul)',
+    isSecret: false,
+  },
+  {
+    key: 'business.test_suggestions_per_day',
+    value: '20',
+    category: ConfigCategory.FEES,
+    label:
+      'Entreprises – Test pratique : suggestions de questions par l’IA, par organisation et par jour',
+    isSecret: false,
+  },
   // « Références »: one reminder to a referee after this many days, and the
   // request lapses after this many.
   {
@@ -335,6 +360,14 @@ export const DEFAULT_SYSTEM_CONFIGS: ConfigDefault[] = [
     category: ConfigCategory.FEES,
     label:
       'Entreprises – Score Rabotka : poids des points sur les réponses aux questions (0 à 100)',
+    isSecret: false,
+  },
+  {
+    key: 'business.rules_weight_test',
+    value: '30',
+    category: ConfigCategory.FEES,
+    label:
+      'Entreprises – Score Rabotka : poids du test pratique, candidats de la page carrières (0 à 100)',
     isSecret: false,
   },
   {

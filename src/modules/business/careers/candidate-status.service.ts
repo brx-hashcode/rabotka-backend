@@ -18,6 +18,7 @@ import { CandidateIdentityService } from './candidate-identity.service';
 import { OfferLetterService } from './offer-letter.service';
 import { REFERENCES_OPEN } from './references';
 import { ReferencesService } from './references.service';
+import { PracticalTestService } from './practical-test.service';
 import { CLOSED_OFFER_REFUSAL } from './refuse-closed-offer';
 import { applicationOfStatusToken } from './status-link';
 
@@ -79,6 +80,7 @@ export class CandidateStatusService {
     private readonly identity: CandidateIdentityService,
     private readonly letters: OfferLetterService,
     private readonly references: ReferencesService,
+    private readonly tests: PracticalTestService,
   ) {}
 
   async view(token: string) {
@@ -140,6 +142,11 @@ export class CandidateStatusService {
       offerLetter,
       /** « Références » asked by the business; null: none. Never the answers. */
       references,
+      /** « Test pratique »: whether there is one to take; never the score. */
+      test: await this.tests.forCandidate(
+        a.id,
+        REFERENCES_OPEN.includes(a.status),
+      ),
     };
   }
 

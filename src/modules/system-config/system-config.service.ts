@@ -266,6 +266,8 @@ export class SystemConfigService implements OnModuleInit {
     'business.pay_benchmark_min_businesses',
     'business.reference_reminder_days',
     'business.reference_expiry_days',
+    'business.test_answer_days',
+    'business.test_suggestions_per_day',
   ]);
 
   /**
@@ -300,6 +302,8 @@ export class SystemConfigService implements OnModuleInit {
     'business.offer_expiry_reminder_days',
     // 0 = converted prices carry no margin.
     'payment.fx_margin_percent',
+    // 0 = a test never changes the CV analysis's score.
+    'business.test_cv_weight',
   ]);
 
   /** Keys whose value is one of a fixed set; anything else is refused. */
@@ -719,6 +723,7 @@ export class SystemConfigService implements OnModuleInit {
       halfLife,
       saturation,
       answers,
+      test,
     ] = await Promise.all([
       this.get('business.rules_weight_trade', String(d.weights.trade)),
       this.get(
@@ -736,6 +741,7 @@ export class SystemConfigService implements OnModuleInit {
         String(d.missionsSaturation),
       ),
       this.get('business.rules_weight_answers', String(d.weights.answers)),
+      this.get('business.rules_weight_test', String(d.weights.test)),
     ]);
     const bounded = (v: string, min: number, max: number, fallback: number) => {
       const n = Number(v);
@@ -748,6 +754,7 @@ export class SystemConfigService implements OnModuleInit {
         location: bounded(location, 0, 100, d.weights.location),
         reliability: bounded(reliability, 0, 100, d.weights.reliability),
         answers: bounded(answers, 0, 100, d.weights.answers),
+        test: bounded(test, 0, 100, d.weights.test),
       },
       halfLifeKm: bounded(halfLife, 1, 500, d.halfLifeKm),
       missionsSaturation: bounded(saturation, 1, 50, d.missionsSaturation),
@@ -930,6 +937,34 @@ export class SystemConfigService implements OnModuleInit {
       expiry - 1,
     );
     return { reminder, expiry };
+  }
+
+  /**
+   * « Test pratique »: days to take a test once sent (1 to 60, 7 by
+   * default), and the AI suggestions one organisation may ask a day (20).
+   */
+  async getTestSettings(): Promise<{
+    answerDays: number;
+    suggestionsPerDay: number;
+    /** The test's share, in %, of the score mixed with the CV analysis (0–100). */
+    cvWeight: number;
+  }> {
+    const read = async (key: string, fallback: number, max: number) => {
+      const n = Number.parseInt(
+        (await this.get(key, String(fallback))).trim(),
+        10,
+      );
+      return Number.isFinite(n) && n >= 1 ? Math.min(n, max) : fallback;
+    };
+    const [answerDays, suggestionsPerDay, rawWeight] = await Promise.all([
+      read('business.test_answer_days', 7, 60),
+      read('business.test_suggestions_per_day', 20, 500),
+      this.get('business.test_cv_weight', '30'),
+    ]);
+    const weight = Number.parseInt(rawWeight.trim(), 10);
+    const cvWeight =
+      Number.isFinite(weight) && weight >= 0 ? Math.min(weight, 100) : 30;
+    return { answerDays, suggestionsPerDay, cvWeight };
   }
 
   /**

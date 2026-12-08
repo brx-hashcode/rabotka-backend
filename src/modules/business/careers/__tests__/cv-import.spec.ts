@@ -1,3 +1,4 @@
+import { RULES_DEFAULTS } from '../../applicant-score/rules-settings';
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { ExternalApplicationOrigin, Prisma } from '@prisma/client';
 import { CareersService, placeholderName } from '../careers.service';
@@ -344,7 +345,15 @@ describe('a CV on its way to its analysis', () => {
     const service = new CareersService(
       prisma as never,
       {} as never,
-      { get: jest.fn() } as never,
+      {
+        get: jest.fn(),
+        getRulesScoreSettings: jest.fn().mockResolvedValue(RULES_DEFAULTS),
+        getTestSettings: jest.fn().mockResolvedValue({
+          answerDays: 7,
+          suggestionsPerDay: 20,
+          cvWeight: 30,
+        }),
+      } as never,
       { get: jest.fn() } as never,
       {} as never,
       { wrap: jest.fn() } as never,
