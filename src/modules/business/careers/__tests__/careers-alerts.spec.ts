@@ -306,7 +306,7 @@ describe('CareersAlertsService', () => {
       expect(byTo['a@x.co'].subject).toBe('Acme : 2 nouvelles offres');
       expect(byTo['b@x.co'].subject).toBe('Acme recrute : Poste R2');
       expect(byTo['c@x.co']).toBeUndefined();
-      expect(byTo['a@x.co'].html).toContain('/careers/acme/R2?source=alerte');
+      expect(byTo['a@x.co'].html).toContain('/careers/acme/R2?source=alert');
       expect(byTo['a@x.co'].headers['List-Unsubscribe']).toContain(
         `/public/careers/alerts/${alertToken('stop', 'a1')}/stop`,
       );

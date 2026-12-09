@@ -55,7 +55,7 @@ const stats = {
   topOffers: [],
   categories: [],
   sources: [
-    { source: 'carrieres', received: 5, hired: 1 },
+    { source: 'careers', received: 5, hired: 1 },
     { source: 'rabotka', received: 40, hired: 7 },
   ],
 } as unknown as ReportInput['stats'];

@@ -35,7 +35,7 @@ const HIRED: ApplicationStatus[] = [
 
 /** Where a careers-page candidate came from, as the candidates list says it. */
 function careersOrigin(source: string | null): string {
-  return !source || source === 'carrieres' || source === 'direct'
+  return !source || source === 'careers' || source === 'direct'
     ? 'Page carrières'
     : `Page carrières · ${sourceLabel(source)}`;
 }

@@ -355,21 +355,21 @@ describe('externalAsStats', () => {
       input({
         offers: [offer({ id: 'a' })],
         applications: [
-          app({ job_offer_id: 'a', source: 'cooptation', referrer: ben }),
-          app({ job_offer_id: 'a', source: 'cooptation', referrer: ben }),
+          app({ job_offer_id: 'a', source: 'referral', referrer: ben }),
+          app({ job_offer_id: 'a', source: 'referral', referrer: ben }),
           app({
             job_offer_id: 'a',
-            source: 'cooptation',
+            source: 'referral',
             referrer: awa,
             status: ApplicationStatus.ACCEPTED,
             accepted_at: ago(1 * D),
           }),
           // A removed referrer's link: cooptation, nobody named.
-          app({ job_offer_id: 'a', source: 'cooptation', referrer: null }),
+          app({ job_offer_id: 'a', source: 'referral', referrer: null }),
           // Before the period: not counted.
           app({
             job_offer_id: 'a',
-            source: 'cooptation',
+            source: 'referral',
             referrer: awa,
             created_at: ago(40 * D),
           }),
@@ -380,7 +380,7 @@ describe('externalAsStats', () => {
       { name: 'Awa', received: 1, hired: 1 },
       { name: 'Ben', received: 2, hired: 0 },
     ]);
-    expect(s.sources.find((x) => x.source === 'cooptation')?.received).toBe(4);
+    expect(s.sources.find((x) => x.source === 'referral')?.received).toBe(4);
   });
 
   it('carries an outside application’s referrer into the stats', () => {
@@ -392,7 +392,7 @@ describe('externalAsStats', () => {
       retained_at: null,
       refused_at: null,
       refusal_message: null,
-      source: 'cooptation',
+      source: 'referral',
       referrer: { id: 'r1', name: 'Awa' },
     });
     expect(row.referrer).toEqual({ id: 'r1', name: 'Awa' });

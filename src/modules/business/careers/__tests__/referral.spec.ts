@@ -65,4 +65,19 @@ describe('cooptation links', () => {
     });
     expect(findFirst).not.toHaveBeenCalled();
   });
+
+  it('reads a French key from a page opened before 2026-12-09 in English', async () => {
+    const { db: d } = db(null);
+    expect(REFERRAL_SOURCE).toBe('referral');
+    for (const [fr, en] of [
+      ['alerte', 'alert'],
+      ['carrieres', 'careers'],
+      ['cooptation', 'referral'],
+    ]) {
+      await expect(resolveReferral(d, 'b1', fr)).resolves.toEqual({
+        source: en,
+        referrerId: null,
+      });
+    }
+  });
 });
