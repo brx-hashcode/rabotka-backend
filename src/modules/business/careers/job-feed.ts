@@ -75,7 +75,7 @@ export function jobsFeedXml(
   const { site, baseUrl, now } = options;
   const oldest = new Date(now.getTime() - MAX_AGE_DAYS * DAY_MS);
   const items = jobs.map((job) => {
-    const url = `${baseUrl}/carrieres/${encodeURIComponent(job.slug)}/${encodeURIComponent(job.reference)}?source=${site}`;
+    const url = `${baseUrl}/careers/${encodeURIComponent(job.slug)}/${encodeURIComponent(job.reference)}?source=${site}`;
     const date = job.createdAt < oldest ? oldest : job.createdAt;
     const pay = salary(job);
     return [

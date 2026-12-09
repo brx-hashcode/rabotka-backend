@@ -204,7 +204,7 @@ export class OfferApprovalService {
           memberName,
         },
       });
-      const url = `${businessDashboardUrl()}/offres/${o.id}`;
+      const url = `${businessDashboardUrl()}/jobs/${o.id}`;
       for (const r of await businessEmailRecipients(
         this.prisma,
         business.id,
@@ -280,7 +280,7 @@ export class OfferApprovalService {
             o.title,
             approved,
             reason,
-            `${businessDashboardUrl()}/offres/${offerId}`,
+            `${businessDashboardUrl()}/jobs/${offerId}`,
             language,
           ),
           { previewText: subject, product: 'business', language },

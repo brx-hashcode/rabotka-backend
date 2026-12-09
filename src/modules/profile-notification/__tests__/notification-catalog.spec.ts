@@ -168,7 +168,7 @@ describe('renderNotification', () => {
       counterpartName: 'Awa K.',
       jobTitle: 'Plombier',
     });
-    expect(out.link).toBe('/espace/candidatures?candidature=a-1');
+    expect(out.link).toBe('/app/applications?application=a-1');
     expect(out.body).not.toContain('WhatsApp');
     // The space's words, not the mechanics.
     expect(`${out.title} ${out.body}`).not.toMatch(/débloqu|déblocage/i);
@@ -350,7 +350,7 @@ describe('admin subscription notices', () => {
     expect(out.title).toBe('Formule attribuée');
     expect(out.body).toContain('prendra le relais');
     // Brought into view on « Abonnement ».
-    expect(out.link).toBe('/espace/abonnement?periode=s-42');
+    expect(out.link).toBe('/app/subscription?period=s-42');
   });
 
   it('says a plan granted to start now is active', () => {
@@ -413,7 +413,7 @@ describe('business notices open the candidature they are about', () => {
       counterpartName: 'Bakari Y.',
       jobTitle: 'Encadreur',
     });
-    expect(out.link).toBe('/espace/candidatures?candidature=a-1');
+    expect(out.link).toBe('/app/applications?application=a-1');
   });
 
   it('falls back to the list without an application', () => {
@@ -424,7 +424,7 @@ describe('business notices open the candidature they are about', () => {
       counterpartName: 'Bakari Y.',
       jobTitle: null,
     });
-    expect(out.link).toBe('/espace/candidatures');
+    expect(out.link).toBe('/app/applications');
   });
 
   it('carries the candidature on mission notices, keeping the mission path', () => {
@@ -453,10 +453,10 @@ describe('business notices open the candidature they are about', () => {
       answer: 'CONFIRMED',
     } as const;
     expect(renderNotification({ ...base, applicationId: 'a-1' }).link).toBe(
-      '/espace/candidatures?candidature=a-1',
+      '/app/applications?application=a-1',
     );
     expect(renderNotification({ ...base, applicationId: null }).link).toBe(
-      '/espace/entretiens',
+      '/app/interviews',
     );
   });
 });

@@ -311,7 +311,7 @@ describe('posterHtml', () => {
     currency: 'XAF',
     paymentFlow: null,
     qrDataUrl: 'data:image/png;base64,AAA',
-    url: 'business.rabotka.work/carrieres/kamoa/RBT-1',
+    url: 'business.rabotka.work/careers/kamoa/RBT-1',
   };
 
   it('sizes each format, and breaks the URL only after a slash', () => {
@@ -320,7 +320,7 @@ describe('posterHtml', () => {
     expect(story).toContain('width:1080px;height:1920px');
     expect(posterHtml(offer)).toContain('width:210mm;height:296.5mm');
     expect(story).toContain(
-      '<span>business.rabotka.work/</span><wbr><span>carrieres/</span>',
+      '<span>business.rabotka.work/</span><wbr><span>careers/</span>',
     );
     // An ongoing contract runs until its date; no fonts fetched online.
     expect(story).toContain("Jusqu'au 1 décembre");
@@ -340,7 +340,7 @@ describe('posterHtml', () => {
       currency: 'XAF',
       paymentFlow: 'DAILY',
       qrDataUrl: 'data:image/png;base64,AAA',
-      url: 'business.rabotka.work/carrieres/kamoa/RBT-1',
+      url: 'business.rabotka.work/careers/kamoa/RBT-1',
     });
     expect(html).toContain('KAMOA &lt;b&gt; &amp; Co recrute');
     expect(html).not.toContain('<b>');

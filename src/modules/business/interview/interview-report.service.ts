@@ -491,7 +491,7 @@ export class InterviewReportService {
             candidateName: interview.candidate_name,
             jobTitle: interview.job_title,
             when: (await this.held(interview, language)).when,
-            url: `${businessDashboardUrl()}/entretiens?compte-rendu=${encodeURIComponent(interview.id)}`,
+            url: `${businessDashboardUrl()}/interviews?report=${encodeURIComponent(interview.id)}`,
             language,
           }),
           {
@@ -577,7 +577,7 @@ export class InterviewReportService {
             candidateName: interview.candidate_name,
             jobTitle: interview.job_title,
             when: (await this.held(interview, language)).when,
-            url: `${businessDashboardUrl()}/entretiens?onglet=passes`,
+            url: `${businessDashboardUrl()}/interviews?tab=past`,
             language,
           }),
           {

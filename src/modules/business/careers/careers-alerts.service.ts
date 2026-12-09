@@ -275,7 +275,7 @@ export class CareersAlertsService {
       for (const d of due) {
         const list: DigestOffer[] = d.offers.map((o) => ({
           title: o.title,
-          url: `${businessSiteUrl()}/carrieres/${encodeURIComponent(slug)}/${encodeURIComponent(o.reference)}?source=alerte`,
+          url: `${businessSiteUrl()}/careers/${encodeURIComponent(slug)}/${encodeURIComponent(o.reference)}?source=alerte`,
           employmentType: o.employment_type,
           isRemote: o.is_remote,
           city: o.city,
@@ -287,7 +287,7 @@ export class CareersAlertsService {
           alertDigestEmail({
             businessName: business.name,
             offers: list,
-            careersUrl: `${businessSiteUrl()}/carrieres/${encodeURIComponent(slug)}`,
+            careersUrl: `${businessSiteUrl()}/careers/${encodeURIComponent(slug)}`,
             stopUrl: alertStopUrl(d.alert.id),
             language,
           }),

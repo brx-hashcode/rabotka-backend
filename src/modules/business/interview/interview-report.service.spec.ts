@@ -380,7 +380,7 @@ describe('InterviewReportService', () => {
     expect(sent.to).toBe('paul@example.com');
     expect(sent.subject).toContain('Votre compte rendu est prêt');
     expect(sent.html).toContain('Candidate motivée');
-    expect(sent.html).toContain('entretiens?compte-rendu=i1');
+    expect(sent.html).toContain('interviews?report=i1');
   });
 
   it('e-mails the recruiting contacts when no member ran it, never when it failed', async () => {

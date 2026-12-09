@@ -66,7 +66,7 @@ describe('LinkedIn API helpers', () => {
   });
 
   const URL_ =
-    'https://business.rabotka.work/carrieres/akieni/OF-1?source=linkedin';
+    'https://business.rabotka.work/careers/akieni/OF-1?source=linkedin';
 
   it('posts the picture large, with the link to apply in the text', () => {
     const body = postBody({
@@ -133,7 +133,7 @@ describe('linkedin helpers', () => {
 
   it('tags the careers link as LinkedIn', () => {
     expect(careersOfferUrl('akieni', 'OF-1')).toMatch(
-      /\/carrieres\/akieni\/OF-1\?source=linkedin$/,
+      /\/careers\/akieni\/OF-1\?source=linkedin$/,
     );
   });
 
@@ -510,10 +510,10 @@ describe('LinkedinService', () => {
     expect(body.author).toBe('urn:li:person:abc');
     // No picture reachable: a link card, and the link in the text too.
     expect(body.commentary).toMatch(
-      /^Nous recrutons \{hashtag\|\\#\|emploi\}\n\n👉 Postulez en ligne : .*\/carrieres\/akieni\/OF-1\?source=linkedin$/,
+      /^Nous recrutons \{hashtag\|\\#\|emploi\}\n\n👉 Postulez en ligne : .*\/careers\/akieni\/OF-1\?source=linkedin$/,
     );
     expect(body.content.article.source).toMatch(
-      /\/carrieres\/akieni\/OF-1\?source=linkedin$/,
+      /\/careers\/akieni\/OF-1\?source=linkedin$/,
     );
     expect(
       prisma.jobOfferLinkedinPost.update.mock.calls[0][0].data,

@@ -29,12 +29,12 @@ describe('email audience', () => {
   it('sends a business to its dashboard, the others to the client app', () => {
     process.env.BUSINESS_DASHBOARD_URL = 'https://business.example/';
     process.env.FRONTEND_URL = 'https://app.example/';
-    expect(appUrlFor('business')).toBe('https://business.example/espace');
+    expect(appUrlFor('business')).toBe('https://business.example/app');
     expect(businessOrganisationUrl()).toBe(
-      'https://business.example/espace/organisation',
+      'https://business.example/app/organization',
     );
     expect(businessApplicationUrl('o1', 'a1')).toBe(
-      'https://business.example/espace/offres/o1?candidature=a1',
+      'https://business.example/app/jobs/o1?application=a1',
     );
     expect(appUrlFor('employer')).toBe('https://app.example');
     expect(appUrlFor('worker')).toBe('https://app.example');
@@ -43,7 +43,7 @@ describe('email audience', () => {
   it('falls back to production hosts', () => {
     delete process.env.BUSINESS_DASHBOARD_URL;
     delete process.env.FRONTEND_URL;
-    expect(businessDashboardUrl()).toBe('https://business.rabotka.work/espace');
+    expect(businessDashboardUrl()).toBe('https://business.rabotka.work/app');
     expect(appUrlFor('worker')).toBe('https://www.rabotka.work');
   });
 

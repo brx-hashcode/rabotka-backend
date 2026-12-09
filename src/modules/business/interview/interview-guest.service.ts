@@ -26,7 +26,8 @@ export const MAX_INTERVIEW_GUESTS = 5;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /** The room part of a visio link made by « Créer un lien de visio ». */
-const ROOM_OF = /\/visio\/(Rabotka-[A-Za-z0-9]{6,32})$/;
+// `/visio/` in the interviews made before 2026-12-09.
+const ROOM_OF = /\/vi(?:deo|sio)\/(Rabotka-[A-Za-z0-9]{6,32})$/;
 
 export type GuestView = {
   id: string;

@@ -54,5 +54,5 @@ export function statusUrl(application: {
 }): string | null {
   if (application.origin !== ExternalApplicationOrigin.CAREERS) return null;
   if (!process.env.JWT_SECRET) return null;
-  return `${businessSiteUrl()}/carrieres/suivi/${statusToken(application.id)}`;
+  return `${businessSiteUrl()}/careers/status/${statusToken(application.id)}`;
 }

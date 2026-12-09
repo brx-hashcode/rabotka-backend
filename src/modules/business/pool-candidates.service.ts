@@ -189,7 +189,7 @@ export class PoolCandidatesService {
     if (kind === 'external' && who.offerId === offerId) {
       throw new ConflictException('Ce candidat a déjà postulé à cette offre.');
     }
-    const url = `${businessSiteUrl()}/carrieres/${encodeURIComponent(business.public_slug)}/${encodeURIComponent(offer.reference)}?source=invitation`;
+    const url = `${businessSiteUrl()}/careers/${encodeURIComponent(business.public_slug)}/${encodeURIComponent(offer.reference)}?source=invitation`;
     const language = offerLanguage(offer);
     await this.mail.sendMail({
       to: who.email,

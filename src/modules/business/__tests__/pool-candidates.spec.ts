@@ -162,7 +162,7 @@ describe('PoolCandidatesService', () => {
     });
     const sent = mail.sendMail.mock.calls[0][0];
     expect(sent.to).toBe('awa@example.com');
-    expect(sent.html).toContain('/carrieres/kamoa/RBT-1?source=invitation');
+    expect(sent.html).toContain('/careers/kamoa/RBT-1?source=invitation');
     expect(sent.html).toContain('Bonjour Awa');
   });
 
@@ -180,7 +180,7 @@ describe('PoolCandidatesService', () => {
     const sent = mail.sendMail.mock.calls[0][0];
     expect(sent.subject).toBe('KAMOA invites you to apply · Cashier');
     expect(sent.html).toContain('Hello Awa');
-    expect(sent.html).toContain('/carrieres/kamoa/RBT-1?source=invitation');
+    expect(sent.html).toContain('/careers/kamoa/RBT-1?source=invitation');
   });
 
   it('refuses an offer they already applied to, a closed one, and no careers page', async () => {

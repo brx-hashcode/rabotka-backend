@@ -24,7 +24,15 @@ const LATE_MS = 2 * 60 * 60 * 1000;
 
 /** The room's own link, as kept in `Interview.location`. */
 export function visioUrl(room: string): string {
-  return `${businessDashboardUrl().replace(/\/espace$/, '')}/visio/${room}`;
+  return `${businessDashboardUrl().replace(/\/app$/, '')}/video/${room}`;
+}
+
+/** The room's links: `/video/` since 2026-12-09, `/visio/` in the interviews made before. */
+export function visioUrls(room: string): string[] {
+  return [
+    visioUrl(room),
+    `${businessDashboardUrl().replace(/\/app$/, '')}/visio/${room}`,
+  ];
 }
 
 /** The interview as the visio pages read it. */
@@ -187,7 +195,7 @@ export class InterviewVisioService {
     if (!ROOM.test(room)) throw new NotFoundException('Visio introuvable.');
     const interview = await this.prisma.interview.findFirst({
       where: {
-        location: visioUrl(room),
+        location: { in: visioUrls(room) },
         mode: InterviewMode.VIDEO,
         ...(businessId ? { business_id: businessId } : {}),
       },

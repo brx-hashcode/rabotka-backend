@@ -1,6 +1,6 @@
 /**
  * What a company can ask to see in a demo: the business site's feature pages
- * (/fonctionnalites/<slug>), in display order.
+ * (/features/<slug>), in display order.
  */
 export const DEMO_INTERESTS = [
   'analyse-cv',

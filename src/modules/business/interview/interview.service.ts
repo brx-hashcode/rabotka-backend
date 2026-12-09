@@ -38,7 +38,7 @@ import {
   type InterviewMail,
 } from './interview-emails';
 import { interviewIcs } from './interview-ics';
-import { visioUrl } from './interview-visio.service';
+import { visioUrls } from './interview-visio.service';
 import { assertVideoPlan } from './interview-plan';
 
 export const INTERVIEW_DURATIONS = [15, 30, 45, 60, 90, 120];
@@ -725,12 +725,18 @@ export class InterviewService {
     location: string | null,
     current: string | null = null,
   ) {
-    if (!location || !location.startsWith(visioUrl(''))) return;
+    const prefix =
+      location && visioUrls('').find((p) => location.startsWith(p));
+    if (!location || !prefix) return;
     if (location !== current) {
       await assertVideoPlan(this.subscriptions, businessId);
     }
+    // The room under either of its links (`/video/`, `/visio/` before).
     const taken = await this.prisma.interview.findFirst({
-      where: { location, business_id: { not: businessId } },
+      where: {
+        location: { in: visioUrls(location.slice(prefix.length)) },
+        business_id: { not: businessId },
+      },
       select: { id: true },
     });
     if (taken) {
@@ -1022,7 +1028,7 @@ export function hashToken(token: string): string {
 }
 
 function answerUrl(token: string): string {
-  return `${businessDashboardUrl().replace(/\/espace$/, '')}/entretien/${token}`;
+  return `${businessDashboardUrl().replace(/\/app$/, '')}/interview/${token}`;
 }
 
 /** For the business. An applicant's e-mail is never part of it. */

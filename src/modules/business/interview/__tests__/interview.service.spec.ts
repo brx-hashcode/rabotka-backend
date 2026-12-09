@@ -112,7 +112,7 @@ describe('InterviewService', () => {
       const sent = mail.sendMail.mock.calls[0][0];
       expect(sent.to).toBe('grace@example.com');
       expect(sent.subject).toContain('Invitation à un entretien');
-      expect(sent.html).toMatch(/\/entretien\/[A-Za-z0-9_-]{32}/);
+      expect(sent.html).toMatch(/\/interview\/[A-Za-z0-9_-]{32}/);
       // The message only: the answers as links in the text, no button.
       expect(sent.html).toContain('Je confirme ma présence</strong></a>');
       expect(sent.html).toContain('Proposer un autre moment</a>');
@@ -465,7 +465,7 @@ describe('InterviewService', () => {
     });
 
     it('a new Rabotka visio link needs the plan; Meet, or the room it has, does not', async () => {
-      const room = `${process.env.BUSINESS_DASHBOARD_URL ?? 'https://business.rabotka.work'}/visio/Rabotka-abcdef1234`;
+      const room = `${process.env.BUSINESS_DASHBOARD_URL ?? 'https://business.rabotka.work'}/video/Rabotka-abcdef1234`;
       const video = { ...slot, mode: 'VIDEO' as const };
       const { service, prisma, subscriptions } = make();
       await expect(

@@ -39,7 +39,7 @@ function expectEnglish(html: string, sentence: string) {
 }
 
 const ends = new Date('2026-12-05T10:00:00Z');
-const url = 'https://business.example/espace/abonnement';
+const url = 'https://business.example/app/subscription';
 
 describe('business subscription emails', () => {
   it('speak English on request and stay French by default', () => {

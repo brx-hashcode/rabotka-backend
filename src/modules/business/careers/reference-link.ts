@@ -40,5 +40,5 @@ export function referenceOfToken(token: string, key?: string): string | null {
 
 /** The referee's page on the business site, among the candidates' pages (no session). */
 export function referenceUrl(referenceId: string): string {
-  return `${businessSiteUrl()}/carrieres/reference/${referenceToken(referenceId)}`;
+  return `${businessSiteUrl()}/careers/reference/${referenceToken(referenceId)}`;
 }
