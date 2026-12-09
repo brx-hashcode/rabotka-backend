@@ -32,6 +32,13 @@ import {
   parseInterviewPracticePrices,
   type InterviewPracticePriceTable,
 } from './interview-practice-prices';
+import {
+  CONTACT_FEES_KEY,
+  contactFeesFor,
+  parseContactFees,
+  type ContactFees,
+  type ContactFeeTable,
+} from './contact-fees';
 import { SOCIAL_NETWORKS } from '../mail/templates/social-icons-asset';
 import {
   RULES_DEFAULTS,
@@ -403,6 +410,13 @@ export class SystemConfigService implements OnModuleInit {
         throw new BadRequestException((err as Error).message);
       }
     }
+    if (key === CONTACT_FEES_KEY) {
+      try {
+        parseContactFees(value);
+      } catch (err) {
+        throw new BadRequestException((err as Error).message);
+      }
+    }
     if (key === INTERVIEW_PRACTICE_PRICES_KEY) {
       try {
         parseInterviewPracticePrices(value);
@@ -459,20 +473,38 @@ export class SystemConfigService implements OnModuleInit {
       'fees.contact_unlock_fee_employer',
       'fees.contact_unlock_fee_worker',
     ];
-    if (!keys.some((key) => key in updates)) return;
+    if (![...keys, CONTACT_FEES_KEY].some((key) => key in updates)) return;
 
     const stored = await this.mgetBatch([
       { key: AGENT_COMMISSION_AMOUNT_KEY, fallback: '400' },
       { key: 'fees.contact_unlock_fee_employer', fallback: '500' },
       { key: 'fees.contact_unlock_fee_worker', fallback: '100' },
+      { key: CONTACT_FEES_KEY, fallback: '{}' },
     ]);
     const [commission, employerFee, workerFee] = keys.map((key, i) =>
       Number(updates[key] ?? stored[i]),
     );
-    if (commission > 0 && commission >= employerFee + workerFee) {
+    if (commission <= 0) return;
+    if (commission >= employerFee + workerFee) {
       throw new BadRequestException(
         `La commission de l'agent (${commission} FCFA) doit rester inférieure au total des frais de déverrouillage (${employerFee + workerFee} FCFA)`,
       );
+    }
+    // One commission for every country: each country's two fees must cover it.
+    // The table is validated before this runs; a stored one that no longer
+    // parses checks nothing more.
+    let table: ContactFeeTable = {};
+    try {
+      table = parseContactFees(updates[CONTACT_FEES_KEY] ?? stored[3] ?? '{}');
+    } catch {
+      table = {};
+    }
+    for (const [code, fees] of Object.entries(table)) {
+      if (commission >= fees.employer + fees.worker) {
+        throw new BadRequestException(
+          `La commission de l'agent (${commission} FCFA) doit rester inférieure au total des frais de déverrouillage de ${code} (${fees.employer + fees.worker} FCFA)`,
+        );
+      }
     }
   }
 
@@ -1167,7 +1199,12 @@ export class SystemConfigService implements OnModuleInit {
     return Number(await this.get('fees.penalty_hard_block_days', '3'));
   }
 
-  async getContactUnlockFees() {
+  /**
+   * The contact unlock fees for an offer's country (contact-fees.ts): its row
+   * of `fees.contact_fees_by_country`, else the defaults. No country: the
+   * defaults.
+   */
+  async getContactUnlockFees(countryCode?: string | null) {
     const [employerFee, workerFee, expiryHours] = await this.mgetBatch([
       { key: 'fees.contact_unlock_fee_employer', fallback: '500' },
       { key: 'fees.contact_unlock_fee_worker', fallback: '100' },
@@ -1178,11 +1215,31 @@ export class SystemConfigService implements OnModuleInit {
         'fees.contact_unlock_expiry_hours is not configured in SystemConfig',
       );
     }
+    const row = await this.contactFeesOf(countryCode);
     return {
-      employerFeeFcfa: Number(employerFee),
-      workerFeeFcfa: Number(workerFee),
+      employerFeeFcfa: row?.employer ?? Number(employerFee),
+      workerFeeFcfa: row?.worker ?? Number(workerFee),
       expiryHours: Number(expiryHours),
     };
+  }
+
+  /**
+   * A country's row of the contact fee table; null: the default fees apply.
+   * A stored table that no longer parses charges the defaults, and says so.
+   */
+  private async contactFeesOf(
+    countryCode: string | null | undefined,
+  ): Promise<ContactFees | null> {
+    if (!countryCode) return null;
+    const raw = await this.get(CONTACT_FEES_KEY, '{}');
+    try {
+      return contactFeesFor(parseContactFees(raw), countryCode);
+    } catch (err) {
+      this.logger.error(
+        `${CONTACT_FEES_KEY} is invalid, the default contact fees apply: ${(err as Error).message}`,
+      );
+      return null;
+    }
   }
 
   async getMatchingReliabilityThreshold(): Promise<number> {
@@ -1190,12 +1247,16 @@ export class SystemConfigService implements OnModuleInit {
     return Number(val);
   }
 
-  async getRecommendationContactFee(): Promise<number> {
+  /** The recommendation contact fee for the employer's country (contact-fees.ts). */
+  async getRecommendationContactFee(
+    countryCode?: string | null,
+  ): Promise<number> {
     const val = await this.get(
       'fees.contact_recommendation_fee_employer',
       '1000',
     );
-    return Number(val);
+    const row = await this.contactFeesOf(countryCode);
+    return row?.recommendation ?? Number(val);
   }
 
   /** The field-agent pipeline settings, read together by the lead service. */

@@ -66,7 +66,9 @@ async function handleAcceptRefuseStep1(args: StepArgs): Promise<FlowResult> {
       const attempt =
         await ctx.contactUnlockService.getByApplicationId(applicationId);
       if (attempt) {
-        const fees = await ctx.systemConfigService.getContactUnlockFees();
+        // What this unlock charges: set with the attempt, at the offer's
+        // country's fee (contact-fees.ts).
+        const employerFee = Number(attempt.employer_amount);
         const workerData = await ctx.prisma.profile
           .findUnique({
             where: { id: attempt.worker_id },
@@ -116,12 +118,8 @@ async function handleAcceptRefuseStep1(args: StepArgs): Promise<FlowResult> {
         // so the 24h window is open and this needs no approval. The outbound
         // processor rewrites the link into a one-tap `/s/<code>` so the page
         // opens signed in.
-        const money = await ctx.localMoney?.(profile.id, [
-          fees.employerFeeFcfa,
-        ]);
-        const fee = money
-          ? money(fees.employerFeeFcfa)
-          : `${fees.employerFeeFcfa} FCFA`;
+        const money = await ctx.localMoney?.(profile.id, [employerFee]);
+        const fee = money ? money(employerFee) : `${employerFee} FCFA`;
         const scopeNote = isMultiPerson
           ? `\nCe paiement couvre *tous les candidats acceptés* pour ce poste.`
           : '';

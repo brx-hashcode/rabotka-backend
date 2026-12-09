@@ -390,6 +390,32 @@ describe('SystemConfigService', () => {
       ).rejects.toThrow(BadRequestException);
     });
 
+    it('refuses a country whose two fees would not cover the commission', async () => {
+      await expect(
+        service.setMany(
+          {
+            'fees.contact_fees_by_country': JSON.stringify({
+              CD: { employer: 300, worker: 50, recommendation: 800 },
+            }),
+          },
+          'admin-1',
+        ),
+      ).rejects.toThrow('de CD (350 FCFA)');
+      expect(mockPrisma.systemConfig.update).not.toHaveBeenCalled();
+    });
+
+    it('accepts a country whose fees cover the commission', async () => {
+      await service.setMany(
+        {
+          'fees.contact_fees_by_country': JSON.stringify({
+            CD: { employer: 400, worker: 100, recommendation: 800 },
+          }),
+        },
+        'admin-1',
+      );
+      expect(mockPrisma.systemConfig.update).toHaveBeenCalledTimes(1);
+    });
+
     it('accepts a commission below the fees, and 0 to turn it off', async () => {
       await service.setMany({ [AMOUNT]: '450' }, 'admin-1');
       await service.setMany({ [AMOUNT]: '0' }, 'admin-1');
@@ -676,6 +702,69 @@ describe('SystemConfigService', () => {
       await expect(service.getContactUnlockFees()).rejects.toThrow(
         'fees.contact_unlock_expiry_hours',
       );
+    });
+  });
+
+  describe('contact fees per country', () => {
+    const TABLE = JSON.stringify({
+      CD: { employer: 900, worker: 200, recommendation: 1500 },
+    });
+
+    it('charges a listed country its own unlock fees', async () => {
+      mockRedis.mget.mockResolvedValue(['500', '100', '24']);
+      mockRedis.get.mockResolvedValue(TABLE);
+      const result = await service.getContactUnlockFees('cd');
+      expect(result).toEqual({
+        employerFeeFcfa: 900,
+        workerFeeFcfa: 200,
+        expiryHours: 24,
+      });
+    });
+
+    it('charges the defaults to a country not listed, or none given', async () => {
+      mockRedis.mget.mockResolvedValue(['500', '100', '24']);
+      mockRedis.get.mockResolvedValue(TABLE);
+      expect(await service.getContactUnlockFees('CG')).toMatchObject({
+        employerFeeFcfa: 500,
+        workerFeeFcfa: 100,
+      });
+      expect(await service.getContactUnlockFees(null)).toMatchObject({
+        employerFeeFcfa: 500,
+        workerFeeFcfa: 100,
+      });
+    });
+
+    it('charges the defaults when the stored table no longer parses', async () => {
+      mockRedis.mget.mockResolvedValue(['500', '100', '24']);
+      mockRedis.get.mockResolvedValue('{not json');
+      expect(await service.getContactUnlockFees('CD')).toMatchObject({
+        employerFeeFcfa: 500,
+      });
+    });
+
+    it('prices the recommendation contact by country, else the default', async () => {
+      mockRedis.get.mockImplementation((key: string) =>
+        Promise.resolve(
+          key.endsWith('fees.contact_fees_by_country') ? TABLE : '1000',
+        ),
+      );
+      expect(await service.getRecommendationContactFee('CD')).toBe(1500);
+      expect(await service.getRecommendationContactFee('CG')).toBe(1000);
+    });
+
+    it('refuses to save a malformed table', async () => {
+      await expect(
+        service.set(
+          'fees.contact_fees_by_country',
+          JSON.stringify({ CD: { employer: 900, worker: 200 } }),
+        ),
+      ).rejects.toThrow('« recommendation »');
+      await expect(
+        service.set(
+          'fees.contact_fees_by_country',
+          JSON.stringify({ cd: { employer: 1, worker: 1, recommendation: 1 } }),
+        ),
+      ).rejects.toThrow('Code pays invalide');
     });
   });
 

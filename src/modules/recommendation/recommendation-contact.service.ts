@@ -75,9 +75,11 @@ export class RecommendationContactService {
     workerId: string,
     countries: CountryRequest = {},
   ): Promise<{ ok: true }> {
-    await this.assertEmployerActive(employerId);
+    const { countryCode } = await this.assertEmployerActive(employerId);
     const worker = await this.getActiveWorker(workerId, employerId, countries);
-    const fee = await this.systemConfig.getRecommendationContactFee();
+    // The employer pays it: their country's fee (contact-fees.ts).
+    const fee =
+      await this.systemConfig.getRecommendationContactFee(countryCode);
     const workerName = `${worker.first_name} ${worker.last_name}`.trim();
 
     const profileWallet =
@@ -220,9 +222,11 @@ export class RecommendationContactService {
     workerId: string,
     countries: CountryRequest = {},
   ): Promise<{ token: string }> {
-    await this.assertEmployerActive(employerId);
+    const { countryCode } = await this.assertEmployerActive(employerId);
     const worker = await this.getActiveWorker(workerId, employerId, countries);
-    const fee = await this.systemConfig.getRecommendationContactFee();
+    // The employer pays it: their country's fee (contact-fees.ts).
+    const fee =
+      await this.systemConfig.getRecommendationContactFee(countryCode);
     const workerName = `${worker.first_name} ${worker.last_name}`.trim();
 
     const url = await this.paymentRequest.createPaymentUrl(
@@ -248,16 +252,24 @@ export class RecommendationContactService {
    * disagree, and a mobile-money payment can settle long after the request that
    * started it.
    */
-  private async assertEmployerActive(employerId: string) {
+  private async assertEmployerActive(
+    employerId: string,
+  ): Promise<{ countryCode: string | null }> {
     const employer = await this.prisma.profile.findUnique({
       where: { id: employerId },
-      select: { status: true, suspension_reason: true, deleted_at: true },
+      select: {
+        status: true,
+        suspension_reason: true,
+        deleted_at: true,
+        country_code: true,
+      },
     });
     // An archived employer is gone, whatever its status says.
     if (!employer || employer.deleted_at) {
       throw new NotFoundException('Employeur introuvable');
     }
     assertAccountActive(employer.status, employer.suspension_reason);
+    return { countryCode: employer.country_code ?? null };
   }
 
   /**

@@ -499,7 +499,12 @@ export function buildTools(
   const tarifDeblocage = tool(
     async () => {
       try {
-        const fees = await deps.systemConfig.getContactUnlockFees();
+        // The fee is the offer's country's; with no offer in hand, the
+        // person's own country is the one they ask about (contact-fees.ts).
+        const profile = await deps.profiles.findById(ctx.profileId);
+        const fees = await deps.systemConfig.getContactUnlockFees(
+          profile?.countryCode,
+        );
         return ok({
           prix_du_deblocage_fcfa: isWorker
             ? fees.workerFeeFcfa
