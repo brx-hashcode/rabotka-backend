@@ -4,6 +4,10 @@ import {
   WELCOME_CREDITS_KEY,
 } from './welcome-credits';
 import { INTERVIEW_PRACTICE_PRICES_KEY } from './interview-practice-prices';
+import {
+  PRACTICE_QUESTIONS_DEFAULT,
+  PRACTICE_QUESTIONS_KEY,
+} from './practice-questions';
 import { CONTACT_FEES_KEY } from './contact-fees';
 
 export interface ConfigDefault {
@@ -234,6 +238,14 @@ export const DEFAULT_SYSTEM_CONFIGS: ConfigDefault[] = [
     value: '{}',
     category: ConfigCategory.FEES,
     label: 'Entraînement à l’entretien, séance supplémentaire par pays (XAF)',
+    isSecret: false,
+  },
+  {
+    key: PRACTICE_QUESTIONS_KEY,
+    value: String(PRACTICE_QUESTIONS_DEFAULT),
+    category: ConfigCategory.FEES,
+    label:
+      'Entraînement à l’entretien : nombre de questions par séance (3 à 10)',
     isSecret: false,
   },
   // Business subscriptions. The plans themselves (prices, quotas) are the

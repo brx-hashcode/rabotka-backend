@@ -1,7 +1,5 @@
 import { InterviewStatus } from '@prisma/client';
 
-/** The questions of one session. */
-export const PRACTICE_QUESTIONS = 5;
 /** Sessions an invitation may start in 24 hours, even free: bounds the AI cost. */
 export const PRACTICE_DAILY_CAP = 3;
 /** The free session every invitation gives. */

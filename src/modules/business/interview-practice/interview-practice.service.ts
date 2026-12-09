@@ -44,7 +44,6 @@ import {
   practiceReceiptSubject,
 } from './practice-emails';
 import {
-  PRACTICE_QUESTIONS,
   PRACTICE_RETENTION_DAYS,
   practiceAllowance,
   type PracticeAllowance,
@@ -109,9 +108,10 @@ type Price = { xaf: number; amount: number; currency: string; label: string };
 
 /**
  * « S'entraîner à l'entretien »: a candidate practises their interview with
- * the AI, 5 questions said aloud, answers recorded then transcribed, and a
- * debrief. One free session per invitation; more are bought at the offer's
- * country's price (free where none is set), always capped per day.
+ * the AI, a few questions said aloud (business.practice_questions), answers
+ * recorded then transcribed, and a debrief. One free session per
+ * invitation; more are bought at the offer's country's price (free where
+ * none is set), always capped per day.
  *
  * The candidate's alone: nothing here is read by a business route, and the
  * business is never told a session took place.
@@ -198,7 +198,7 @@ export class InterviewPracticeService implements OnModuleInit {
     return {
       ...allowance,
       language: this.language(interview),
-      questions: PRACTICE_QUESTIONS,
+      questions: await this.systemConfig.getPracticeQuestions(),
       maxSeconds: PRACTICE_MAX_SECONDS,
       price: price && {
         amount: price.amount,
@@ -311,7 +311,7 @@ export class InterviewPracticeService implements OnModuleInit {
 
   // ── A session ────────────────────────────────────────────────────────
 
-  /** Starts a session: the five questions are written for it, fresh. */
+  /** Starts a session: its questions are written for it, fresh. */
   async start(interview: PracticeInterviewRow) {
     const before = await this.allowance(interview);
     if (before.block === 'IN_PROGRESS') {
@@ -330,10 +330,12 @@ export class InterviewPracticeService implements OnModuleInit {
       },
       select: { id: true },
     }));
-    const questions = await this.writeQuestions({
-      ...this.brief(interview, language),
-      introduced,
-    });
+    // Read now: the session keeps this count even if the setting changes.
+    const count = await this.systemConfig.getPracticeQuestions();
+    const questions = await this.writeQuestions(
+      { ...this.brief(interview, language), introduced },
+      count,
+    );
 
     // Checked again under a lock: two taps, or two tabs, start one session.
     const id = await this.prisma.$transaction(async (tx) => {
@@ -421,7 +423,8 @@ export class InterviewPracticeService implements OnModuleInit {
       );
     }
 
-    const last = index === PRACTICE_QUESTIONS - 1;
+    const count = this.questionsOf(practice.questions).length;
+    const last = index === count - 1;
     try {
       await this.prisma.$transaction(async (tx) => {
         await tx.interviewPracticeAnswer.create({
@@ -467,7 +470,7 @@ export class InterviewPracticeService implements OnModuleInit {
             `Debrief not queued for ${practiceId}: ${String(err)}`,
           ),
         );
-      await this.speech.forget(practiceId, PRACTICE_QUESTIONS);
+      await this.speech.forget(practiceId, count);
     }
     const reaction = await this.react(
       interview,
@@ -722,15 +725,12 @@ export class InterviewPracticeService implements OnModuleInit {
     if (!practice) return false;
     const language = practice.language === 'en' ? 'en' : 'fr';
     const brief = this.brief(practice.interview, language);
-    const messages = debriefMessages(
-      brief,
-      this.questionsOf(practice.questions),
-      practice.answers,
-    );
+    const questions = this.questionsOf(practice.questions);
+    const messages = debriefMessages(brief, questions, practice.answers);
     const debrief = await this.askJson(
       messages,
       language,
-      parseDebrief,
+      (raw) => parseDebrief(raw, questions.length),
       `practice-debrief:${practiceId}`,
     );
     if (!debrief) {
@@ -920,11 +920,14 @@ export class InterviewPracticeService implements OnModuleInit {
       : [];
   }
 
-  private async writeQuestions(brief: PracticeBrief): Promise<string[]> {
+  private async writeQuestions(
+    brief: PracticeBrief,
+    count: number,
+  ): Promise<string[]> {
     const questions = await this.askJson(
-      questionMessages(brief, randomInt(1, 10_000)),
+      questionMessages(brief, randomInt(1, 10_000), count),
       brief.language,
-      parseQuestions,
+      (raw) => parseQuestions(raw, count),
       'practice-questions',
     ).catch((err: unknown) => {
       this.logger.warn(`Practice questions failed: ${String(err)}`);

@@ -45,6 +45,7 @@ function setup(
     sessions?: { created_at: Date; status: InterviewPracticeStatus }[];
     bought?: number;
     prices?: Record<string, number>;
+    practiceQuestions?: number;
   } = {},
 ) {
   const prisma: any = {
@@ -94,6 +95,9 @@ function setup(
     getInterviewPracticePrices: jest
       .fn()
       .mockResolvedValue(opts.prices ?? { CG: 1000 }),
+    getPracticeQuestions: jest
+      .fn()
+      .mockResolvedValue(opts.practiceQuestions ?? 5),
   };
   const payments = {
     localPricesFor: jest.fn().mockResolvedValue({
@@ -168,12 +172,12 @@ describe('InterviewPracticeService', () => {
           (llm.invoke.mock.calls[0][0] as { content: unknown }[])[0].content,
         );
       };
-      expect(await ask()).toContain('se présenter, motivation');
+      expect(await ask()).toContain('« Présentez-vous »');
 
       prisma.interviewPracticeAnswer.findFirst.mockResolvedValue({ id: 'a-0' });
       const again = await ask();
       expect(again).toContain('déjà présenté');
-      expect(again).not.toContain('se présenter, motivation');
+      expect(again).not.toContain('« Présentez-vous »');
       expect(prisma.interviewPracticeAnswer.findFirst).toHaveBeenCalledWith({
         where: {
           index: 0,
@@ -211,6 +215,33 @@ describe('InterviewPracticeService', () => {
       });
       expect(prisma.$executeRaw).toHaveBeenCalled(); // the lock
       expect(view.questions).toHaveLength(5);
+    });
+
+    it('asks as many questions as the setting says, read at start', async () => {
+      const seven = Array.from({ length: 8 }, (_, i) => `Q${i + 1} ?`);
+      const { service, prisma, llm } = setup({ practiceQuestions: 7 });
+      llm.invoke.mockResolvedValue({
+        output: new AIMessage(JSON.stringify({ questions: seven })),
+      });
+      prisma.interviewPractice.findFirst.mockResolvedValue({
+        id: 'practice-1',
+        status: InterviewPracticeStatus.IN_PROGRESS,
+        language: 'fr',
+        created_at: new Date(),
+        finished_at: null,
+        questions: seven.slice(0, 7).map((text) => ({ text })),
+        answers: [],
+        debrief: null,
+        debrief_attempts: 0,
+      });
+
+      await service.start(interview());
+
+      const asked = llm.invoke.mock.calls[0][0][0].content as string;
+      expect(asked).toContain('exactement 7 questions');
+      expect(
+        prisma.interviewPractice.create.mock.calls[0][0].data.questions,
+      ).toHaveLength(7);
     });
 
     it('asks to pay once the free session is used', async () => {
@@ -391,6 +422,25 @@ describe('InterviewPracticeService', () => {
         { jobId: 'debrief-practice-1' },
       );
       expect(view.debriefStatus).toBe('WRITING');
+    });
+
+    it('finishes a shorter session on its own last question', async () => {
+      const { service, prisma, speech } = setup({ practiceQuestions: 7 });
+      prisma.interviewPractice.findFirst
+        .mockResolvedValueOnce({
+          ...inProgress(2),
+          questions: QUESTIONS.slice(0, 3).map((text) => ({ text })),
+        })
+        .mockResolvedValue({
+          ...viewRow,
+          status: InterviewPracticeStatus.DONE,
+        });
+      await service.answer(interview(), 'practice-1', 2, file, 30);
+      expect(prisma.interviewPractice.update).toHaveBeenCalledWith({
+        where: { id: 'practice-1' },
+        data: expect.objectContaining({ status: InterviewPracticeStatus.DONE }),
+      });
+      expect(speech.forget).toHaveBeenCalledWith('practice-1', 3);
     });
 
     it('takes the questions in order', async () => {

@@ -129,6 +129,26 @@ describe('SystemConfigService', () => {
       expect(mockPrisma.systemConfig.update).not.toHaveBeenCalled();
     });
 
+    it.each(['2', '11', '5.5', 'cinq', ''])(
+      'refuses %p practice questions a session',
+      async (value) => {
+        await expect(
+          service.set('business.practice_questions', value, 'admin-1'),
+        ).rejects.toThrow(/entre 3 et 10/);
+        expect(mockPrisma.systemConfig.update).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each(['3', '7', '10'])(
+      'accepts %p practice questions a session',
+      async (value) => {
+        mockPrisma.systemConfig.update.mockResolvedValue({});
+        await expect(
+          service.set('business.practice_questions', value, 'admin-1'),
+        ).resolves.toBeUndefined();
+      },
+    );
+
     it('allows setting non-fee keys to any string value', async () => {
       mockPrisma.systemConfig.update.mockResolvedValue({});
       await expect(
