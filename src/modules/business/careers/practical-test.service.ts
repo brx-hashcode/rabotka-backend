@@ -43,7 +43,12 @@ import {
   type TestInput,
   type TestQuestion,
 } from './practical-test';
-import { parseSuggestions, suggestMessages } from './practical-test-suggest';
+import {
+  parseSuggestions,
+  SUGGEST_COUNT,
+  SUGGEST_COUNT_MAX,
+  suggestMessages,
+} from './practical-test-suggest';
 import { REFERENCES_OPEN } from './references';
 import { applicationOfStatusToken, statusUrl } from './status-link';
 
@@ -223,7 +228,12 @@ export class PracticalTestService {
    * saved. `avoid`: the questions already in the editor. A few a day per
    * business (business.test_suggestions_per_day).
    */
-  async suggest(profileId: string, offerId: string, avoid: string[]) {
+  async suggest(
+    profileId: string,
+    offerId: string,
+    avoid: string[],
+    ask: { instructions?: string | null; count?: number } = {},
+  ) {
     const businessId = await this.subscriptions.businessOf(profileId);
     if (!businessId) {
       throw new ForbiddenException('Espace réservé aux comptes entreprise.');
@@ -243,7 +253,7 @@ export class PracticalTestService {
       .map((a) => a.trim())
       .filter(Boolean)
       .slice(0, 40);
-    const questions = await this.askAi(offer, kept);
+    const questions = await this.askAi(offer, kept, ask);
     if (!questions || questions.length === 0) {
       // Not the business's fault: this one does not count.
       await this.redis.decr(key);
@@ -314,6 +324,7 @@ export class PracticalTestService {
       category: { name: string } | null;
     },
     avoid: string[],
+    ask: { instructions?: string | null; count?: number } = {},
   ): Promise<TestQuestion[] | null> {
     const messages = suggestMessages(
       {
@@ -323,6 +334,8 @@ export class PracticalTestService {
       },
       offerLanguage(offer),
       avoid,
+      Math.min(SUGGEST_COUNT_MAX, Math.max(1, ask.count ?? SUGGEST_COUNT)),
+      ask.instructions,
     );
     try {
       const out = await this.llm.invoke(messages, {

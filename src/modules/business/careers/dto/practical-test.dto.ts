@@ -18,6 +18,10 @@ import {
   TEST_TIME_LIMIT_MAX,
   TEST_TIME_LIMIT_MIN,
 } from '../practical-test';
+import {
+  SUGGEST_COUNT_MAX,
+  SUGGEST_INSTRUCTIONS_MAX,
+} from '../practical-test-suggest';
 
 export class SaveOfferTestDto {
   @ApiProperty({
@@ -87,6 +91,27 @@ export class SuggestTestDto {
   @IsString({ each: true })
   @MaxLength(TEST_LABEL_MAX, { each: true })
   avoid?: string[];
+
+  @ApiPropertyOptional({
+    description:
+      'What the recruiter wants, in their words: subject, level, kinds of questions.',
+    maxLength: SUGGEST_INSTRUCTIONS_MAX,
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(SUGGEST_INSTRUCTIONS_MAX)
+  instructions?: string;
+
+  @ApiPropertyOptional({
+    description: 'How many questions to suggest (the ones being replaced).',
+    minimum: 1,
+    maximum: SUGGEST_COUNT_MAX,
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(SUGGEST_COUNT_MAX)
+  count?: number;
 }
 
 export class TestAnswersDto {
