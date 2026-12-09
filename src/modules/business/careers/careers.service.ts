@@ -401,7 +401,15 @@ export class CareersService {
     answerFiles: Express.Multer.File[] = [],
   ) {
     // The field only a bot fills: it is told it worked, and nothing is kept.
-    if (dto.website) return { sent: true };
+    // Said in the logs, so a real person caught by it (autofill) can be traced:
+    // the offer and the address's domain only, never the address.
+    if (dto.website) {
+      const domain = dto.email?.split('@')[1]?.trim().toLowerCase() || '?';
+      this.logger.warn(
+        `Careers honeypot filled on ${slug}/${reference} (e-mail @${domain}): application not kept`,
+      );
+      return { sent: true };
+    }
     const phone = applicantPhone(dto.phone);
     if (!phone) throw new BadRequestException(APPLICANT_PHONE_REFUSAL);
 

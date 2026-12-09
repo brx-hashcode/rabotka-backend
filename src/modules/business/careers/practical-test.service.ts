@@ -278,6 +278,9 @@ export class PracticalTestService {
         title: true,
         description: true,
         employment_type: true,
+        currency: true,
+        city: true,
+        country_name: true,
         category: { select: { name: true } },
         employer: { select: { is_business: true } },
       },
@@ -321,6 +324,9 @@ export class PracticalTestService {
       id: string;
       title: string;
       description: string;
+      currency: string;
+      city: string | null;
+      country_name: string | null;
       category: { name: string } | null;
     },
     avoid: string[],
@@ -331,6 +337,9 @@ export class PracticalTestService {
         title: offer.title,
         description: offer.description,
         trade: offer.category?.name ?? null,
+        currency: offer.currency,
+        place:
+          [offer.city, offer.country_name].filter(Boolean).join(', ') || null,
       },
       offerLanguage(offer),
       avoid,
@@ -662,6 +671,58 @@ export class PracticalTestService {
     return graded;
   }
 
+  /**
+   * Grades the handed-in tests again with today's rules, so a change in how
+   * answers are read (« 10 000 000 FCFA » now counts) reaches the scores
+   * already stored. Writes only what changed and tells no one. Returns how
+   * many changed.
+   */
+  async regradeSubmitted(): Promise<number> {
+    const PAGE = 500;
+    let changed = 0;
+    let cursor: string | undefined;
+    for (;;) {
+      const page = await this.prisma.testAttempt.findMany({
+        where: { status: TestAttemptStatus.SUBMITTED },
+        select: {
+          id: true,
+          questions: true,
+          answers: true,
+          score: true,
+          points: true,
+          max_points: true,
+        },
+        orderBy: { id: 'asc' },
+        take: PAGE,
+        ...(cursor ? { skip: 1, cursor: { id: cursor } } : {}),
+      });
+      for (const t of page) {
+        const graded = gradeTest(
+          readQuestions(t.questions),
+          readTestAnswers(t.answers),
+        );
+        if (
+          graded.score === t.score &&
+          graded.points === t.points &&
+          graded.maxPoints === t.max_points
+        ) {
+          continue;
+        }
+        const { count } = await this.prisma.testAttempt.updateMany({
+          where: { id: t.id, status: TestAttemptStatus.SUBMITTED },
+          data: {
+            score: graded.score,
+            points: graded.points,
+            max_points: graded.maxPoints,
+          },
+        });
+        changed += count;
+      }
+      if (page.length < PAGE) return changed;
+      cursor = page[page.length - 1].id;
+    }
+  }
+
   // ---------------------------------------------------------------------------
 
   private async finish(
@@ -807,6 +868,9 @@ export class PracticalTestService {
         id: true,
         title: true,
         description: true,
+        currency: true,
+        city: true,
+        country_name: true,
         category: { select: { name: true } },
         test: {
           select: {

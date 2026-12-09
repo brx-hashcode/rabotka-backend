@@ -1,4 +1,4 @@
-import { NotFoundException } from '@nestjs/common';
+import { Logger, NotFoundException } from '@nestjs/common';
 import { OfferQuestionKind } from '@prisma/client';
 import {
   slugAfterRename,
@@ -956,13 +956,25 @@ describe('CareersService', () => {
       ).rejects.toThrow('CV');
     });
 
-    it('drops what a bot sends, and says it worked', async () => {
+    it('drops what a bot sends, says it worked, and logs it without the address', async () => {
       const { prisma, service } = serviceWith(business, [], open);
+      const warn = jest
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => undefined);
 
       await expect(
-        service.apply('kamoa', 'RBT-AC5LF', pdf, { ...dto, website: 'x' }),
+        service.apply('kamoa', 'RBT-AC5LF', pdf, {
+          ...dto,
+          email: 'Awa.Kone@Example.com',
+          website: 'x',
+        }),
       ).resolves.toEqual({ sent: true });
       expect(prisma.externalApplication.create).not.toHaveBeenCalled();
+      const line = warn.mock.calls.map((c) => String(c[0])).join('\n');
+      expect(line).toContain('Careers honeypot filled on kamoa/RBT-AC5LF');
+      expect(line).toContain('@example.com');
+      expect(line).not.toMatch(/awa/i);
+      warn.mockRestore();
     });
 
     it('answers 404 for a closed offer', async () => {

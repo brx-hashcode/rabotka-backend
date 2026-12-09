@@ -239,8 +239,106 @@ function isRight(q: TestQuestion, answer: string | null): boolean {
   if (answer === null) return false;
   if (q.kind === 'CHOICE') return q.correct.includes(Number(answer));
   if (q.kind === 'YES_NO') return answer === q.correct;
-  const n = parseNumber(answer);
-  return n !== null && n >= q.min && n <= q.max;
+  // Right when one way of reading it is in the range: « 2.300 » is 2300 to
+  // one person and 2,3 to another, and either may be what was meant.
+  const slack = 1e-9 * Math.max(1, Math.abs(q.min), Math.abs(q.max));
+  return answerReadings(answer).some(
+    (n) => n >= q.min - slack && n <= q.max + slack,
+  );
+}
+
+/** A word after the number that scales it; both readings when it may be a unit. */
+const MULTIPLIERS: Record<string, number[]> = {
+  milliard: [1e9],
+  milliards: [1e9],
+  md: [1e9],
+  mds: [1e9],
+  mrd: [1e9],
+  mrds: [1e9],
+  bn: [1e9],
+  million: [1e6],
+  millions: [1e6],
+  mio: [1e6],
+  mille: [1e3],
+  // « 10k » is ten thousand; « 100 m » may be metres as well as millions.
+  k: [1, 1e3],
+  m: [1, 1e6],
+};
+
+/**
+ * The values a typed number answer can mean, as people write them: none when
+ * it holds no number, or more than one (« entre 10 et 12 »).
+ *
+ * - Units and currencies around it are left aside: « 10 000 000 FCFA », « 40 % ».
+ * - Any space or apostrophe inside it groups thousands: « 10 000 000 », « 1'000 ».
+ * - Dots and commas: with both, the last is the decimal mark (« 1.234,56 »,
+ *   « 1,234.56 »); one kind several times groups thousands (« 10.000.000 »);
+ *   once and followed by three digits it is either (« 2.300 »: 2300 or 2,3);
+ *   otherwise it is the decimal mark (« 12,5 »).
+ * - A word right after it scales it: « 2,3 millions », « 10 M », « 10k ».
+ */
+export function answerReadings(raw: string): number[] {
+  const s = raw
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/[−–—]/g, '-')
+    // NFKC has made every kind of space a plain one.
+    .replace(/(\d)[\s'’](?=\d)/g, '$1');
+  const tokens = [...s.matchAll(/[-+]?[.,]?\d[\d.,]*/g)];
+  if (tokens.length !== 1) return [];
+  const [token] = tokens;
+  const sign = token[0].startsWith('-') ? -1 : 1;
+  const digits = token[0]
+    .replace(/^[-+]/, '')
+    .replace(/^[.,]/, '0$&') // « ,5 » is 0,5
+    .replace(/[.,]+$/, '');
+  const bases = separatorReadings(digits);
+  const word = /^\s*([a-zà-ÿ]+)/.exec(
+    s.slice((token.index ?? 0) + token[0].length),
+  )?.[1];
+  const factors = (word && MULTIPLIERS[word]) || [1];
+  const out = new Set<number>();
+  for (const base of bases) {
+    for (const factor of factors) {
+      out.add(Number((sign * base * factor).toPrecision(12)));
+    }
+  }
+  return [...out];
+}
+
+/** « 1.234 » groups of three after a first group of one to three digits. */
+function grouped(s: string, sep: string): boolean {
+  const parts = s.split(sep);
+  return (
+    parts.length === 1 ||
+    (/^[1-9]\d{0,2}$/.test(parts[0]) &&
+      parts.slice(1).every((p) => /^\d{3}$/.test(p)))
+  );
+}
+
+function separatorReadings(t: string): number[] {
+  if (!/^\d[\d.,]*$/.test(t)) return [];
+  const dots = t.split('.').length - 1;
+  const commas = t.split(',').length - 1;
+  if (dots && commas) {
+    const last = Math.max(t.lastIndexOf('.'), t.lastIndexOf(','));
+    const mark = t[last];
+    const group = mark === '.' ? ',' : '.';
+    const whole = t.slice(0, last);
+    if (whole.includes(mark) || !grouped(whole, group)) return [];
+    return [Number(`${whole.split(group).join('')}.${t.slice(last + 1)}`)];
+  }
+  const sep = dots ? '.' : commas ? ',' : null;
+  if (!sep) return [Number(t)];
+  if (dots + commas > 1) {
+    return grouped(t, sep) ? [Number(t.split(sep).join(''))] : [];
+  }
+  const [whole, part] = t.split(sep);
+  const decimal = Number(`${whole}.${part}`);
+  // « 0,125 » can only be a fraction.
+  return part.length === 3 && /^[1-9]\d{0,2}$/.test(whole)
+    ? [Number(`${whole}${part}`), decimal]
+    : [decimal];
 }
 
 /** Points for each question, and the total out of 100. */

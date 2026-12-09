@@ -11,10 +11,13 @@ const EVERY_5_MIN = { pattern: '*/5 * * * *' };
 
 /**
  * `sweep`: the 5-minute pass. `generate`: the AI writes the test of an
- * offer just published (see PracticalTestListener).
+ * offer just published (see PracticalTestListener). `regrade`: once at
+ * start, the handed-in tests graded again with the current rules.
  */
 export type PracticalTestJob =
-  { type: 'sweep' } | { type: 'generate'; offerId: string };
+  | { type: 'sweep' }
+  | { type: 'regrade' }
+  | { type: 'generate'; offerId: string };
 
 @Injectable()
 export class PracticalTestScheduler implements OnModuleInit {
@@ -37,6 +40,11 @@ export class PracticalTestScheduler implements OnModuleInit {
           }
           return;
         }
+        if (job.data.type === 'regrade') {
+          const changed = await this.tests.regradeSubmitted();
+          this.logger.log(`Practical tests: ${changed} regraded`);
+          return;
+        }
         const graded = await this.tests.sweep();
         if (graded > 0) {
           this.logger.log(
@@ -50,6 +58,10 @@ export class PracticalTestScheduler implements OnModuleInit {
       await this.queueService
         .getQueue(PRACTICAL_TEST_QUEUE)
         .add('sweep', { type: 'sweep' }, { repeat: EVERY_5_MIN });
+      // Scores stored before a change in how answers are read catch up.
+      await this.queueService
+        .getQueue(PRACTICAL_TEST_QUEUE)
+        .add('regrade', { type: 'regrade' }, { removeOnComplete: true });
     } catch (err) {
       this.logger.error('Failed to register the practical tests sweep', err);
     }

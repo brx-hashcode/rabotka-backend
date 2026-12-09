@@ -45,6 +45,13 @@ import {
   type RulesSettings,
 } from '../business/applicant-score/rules-settings';
 import type { FooterInfo } from '../mail/templates/layout';
+import {
+  parsePracticeQuestions,
+  PRACTICE_QUESTIONS_DEFAULT,
+  PRACTICE_QUESTIONS_KEY,
+  PRACTICE_QUESTIONS_MAX,
+  PRACTICE_QUESTIONS_MIN,
+} from './practice-questions';
 
 const CACHE_PREFIX = `${REDIS_KEY_PREFIX}syscfg:`;
 const CACHE_TTL_SECONDS = 300; // 5 minutes
@@ -423,6 +430,14 @@ export class SystemConfigService implements OnModuleInit {
       } catch (err) {
         throw new BadRequestException((err as Error).message);
       }
+    }
+    if (
+      key === PRACTICE_QUESTIONS_KEY &&
+      parsePracticeQuestions(value) === null
+    ) {
+      throw new BadRequestException(
+        `Indiquez un nombre entier de questions entre ${PRACTICE_QUESTIONS_MIN} et ${PRACTICE_QUESTIONS_MAX}`,
+      );
     }
     if (key === 'payment.fx_significant_digits' && Number(value) > 6) {
       throw new BadRequestException('Gardez au plus 6 chiffres significatifs');
@@ -1429,6 +1444,15 @@ export class SystemConfigService implements OnModuleInit {
         .filter((d) => Number.isFinite(d) && d > 0)
         .sort((a, b) => b - a),
     };
+  }
+
+  /** Questions in one practice session (business.practice_questions). */
+  async getPracticeQuestions(): Promise<number> {
+    const raw = await this.get(
+      PRACTICE_QUESTIONS_KEY,
+      String(PRACTICE_QUESTIONS_DEFAULT),
+    );
+    return parsePracticeQuestions(raw) ?? PRACTICE_QUESTIONS_DEFAULT;
   }
 
   /**

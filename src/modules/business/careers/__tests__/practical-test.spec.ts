@@ -5,6 +5,7 @@ import {
   RULES_DEFAULTS,
 } from '../../applicant-score/rules-score';
 import {
+  answerReadings,
   candidateQuestions,
   cardScore,
   cleanTest,
@@ -108,6 +109,62 @@ describe('practical test rules', () => {
     ];
     expect(gradeTest(range, ['11,5']).score).toBe(100);
     expect(gradeTest(range, ['13']).score).toBe(0);
+  });
+
+  it('reads a number answer the ways it can be meant', () => {
+    const sorted = (raw: string) => answerReadings(raw).sort((a, b) => a - b);
+    expect(sorted('10 000 000 FCFA')).toEqual([10_000_000]);
+    expect(sorted('10\u202f000\u00a0000 F CFA')).toEqual([10_000_000]);
+    expect(sorted('10.000.000')).toEqual([10_000_000]);
+    expect(sorted('10,000,000 XAF')).toEqual([10_000_000]);
+    expect(sorted('10 millions')).toEqual([10_000_000]);
+    expect(sorted('2,3 millions de FCFA')).toEqual([2_300_000]);
+    expect(sorted('1,5 milliard')).toEqual([1_500_000_000]);
+    expect(sorted('10 M')).toEqual([10, 10_000_000]);
+    expect(sorted('10k')).toEqual([10, 10_000]);
+    expect(sorted('12,5')).toEqual([12.5]);
+    expect(sorted('1 234,56')).toEqual([1234.56]);
+    expect(sorted('1.234,56 €')).toEqual([1234.56]);
+    expect(sorted('1,234.56 $')).toEqual([1234.56]);
+    expect(sorted('40 %')).toEqual([40]);
+    expect(sorted('−500')).toEqual([-500]);
+    expect(sorted("1'000")).toEqual([1000]);
+    expect(sorted('2.300')).toEqual([2.3, 2300]);
+    expect(sorted('0,125')).toEqual([0.125]);
+    expect(sorted(',5')).toEqual([0.5]);
+    expect(sorted('60.')).toEqual([60]);
+    expect(sorted('0,1 + 0,2')).toEqual([]);
+    expect(sorted('entre 10 et 12')).toEqual([]);
+    expect(sorted('dix')).toEqual([]);
+    expect(sorted('')).toEqual([]);
+    expect(sorted('1.2.3')).toEqual([]);
+  });
+
+  it('marks a number right whichever way it was written', () => {
+    const exact = (value: number): TestQuestion[] => [
+      { kind: 'NUMBER', label: 'Montant ?', min: value, max: value, points: 3 },
+    ];
+    for (const typed of [
+      '10 000 000 FCFA',
+      '10.000.000',
+      '10,000,000',
+      '10 M',
+      '10 millions',
+      '10000000',
+    ]) {
+      expect(gradeTest(exact(10_000_000), [typed]).score).toBe(100);
+    }
+    expect(gradeTest(exact(2_300_000), ['2 300 000 FCFA']).score).toBe(100);
+    expect(gradeTest(exact(2_300_000), ['2,3 millions']).score).toBe(100);
+    // Either reading of an ambiguous separator counts.
+    expect(gradeTest(exact(2300), ['2.300']).score).toBe(100);
+    expect(gradeTest(exact(2.3), ['2.300']).score).toBe(100);
+    // Decimals that float arithmetic would miss.
+    expect(gradeTest(exact(0.3), ['0,3']).score).toBe(100);
+    expect(gradeTest(exact(10_000_000), ['9 000 000']).score).toBe(0);
+    expect(gradeTest(exact(10_000_000), ['entre 9 et 11 millions']).score).toBe(
+      0,
+    );
   });
 
   it('reads numbers as people type them', () => {
@@ -553,6 +610,49 @@ describe('PracticalTestService.sweep', () => {
     expect(datas).toEqual(['CANCELLED', 'EXPIRED', 'SUBMITTED']);
     expect(subscriptions.releaseTest).toHaveBeenCalledTimes(2);
     expect(JSON.stringify(events.emit.mock.calls[0])).toContain('"score":100');
+  });
+});
+
+describe('PracticalTestService.regradeSubmitted', () => {
+  it('fixes a stale score, leaves a right one alone, and tells no one', async () => {
+    const { service, prisma, events } = setup();
+    const money: TestQuestion[] = [
+      {
+        kind: 'NUMBER',
+        label: 'Budget total, en FCFA ?',
+        min: 10_000_000,
+        max: 10_000_000,
+        points: 3,
+      },
+    ];
+    prisma.testAttempt.findMany.mockResolvedValueOnce([
+      {
+        id: 'stale',
+        questions: money,
+        answers: ['10 000 000 FCFA'],
+        score: 0,
+        points: 0,
+        max_points: 3,
+      },
+      {
+        id: 'right',
+        questions: QUESTIONS,
+        answers: ['1', 'yes', '60'],
+        score: 100,
+        points: 10,
+        max_points: 10,
+      },
+    ]);
+    await expect(service.regradeSubmitted()).resolves.toBe(1);
+    expect(prisma.testAttempt.findMany.mock.calls[0][0].where).toEqual({
+      status: 'SUBMITTED',
+    });
+    expect(prisma.testAttempt.updateMany).toHaveBeenCalledTimes(1);
+    expect(prisma.testAttempt.updateMany).toHaveBeenCalledWith({
+      where: { id: 'stale', status: 'SUBMITTED' },
+      data: { score: 100, points: 3, max_points: 3 },
+    });
+    expect(events.emit).not.toHaveBeenCalled();
   });
 });
 
