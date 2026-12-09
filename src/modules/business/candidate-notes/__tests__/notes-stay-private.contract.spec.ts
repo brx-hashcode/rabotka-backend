@@ -10,7 +10,12 @@ import { globSync } from 'glob';
  * fails here and has to be looked at.
  */
 const SRC = path.join(__dirname, '..', '..', '..', '..');
-const ALLOWED = [/^modules\/business\/candidate-notes\//];
+const ALLOWED = [
+  /^modules\/business\/candidate-notes\//,
+  // The CV chats' dossier: the team's notes and opinions (never the blind
+  // ratings), read for the business's own assistant, never for the candidate.
+  /^modules\/business\/cv-screening\/candidate-dossier\.ts$/,
+];
 const READERS =
   /\b(candidateNote|candidateOpinion|criterionRating|team_notes|team_opinions|team_ratings|candidate_notes|candidate_opinions|criterion_ratings)\b/;
 

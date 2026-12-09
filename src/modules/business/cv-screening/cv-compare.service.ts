@@ -41,6 +41,13 @@ import { answersBlock, readApplicationAnswers } from './cv-assessment';
 import type { ChatReportInput } from './cv-chat-report';
 import { compareResumes } from './scoring';
 import {
+  DOSSIER_INCLUDE,
+  dossierText,
+  overallScore,
+  scoreLines,
+  type DossierResume,
+} from './candidate-dossier';
+import {
   chartTools,
   criteriaLine,
   WITH_GRID,
@@ -55,7 +62,7 @@ const CV_CHARS_EACH = 6_000;
 
 const SYSTEM_PROMPT = [
   "Tu es l'assistant d'un recruteur, expert du recrutement en Afrique. Il compare PLUSIEURS candidats pour UN poste dans son pays, d'après leurs CV.",
-  'Appuie-toi uniquement sur les CV, l’offre, les analyses et les réponses des candidats aux questions de l’offre (déclarées par eux : à confronter au CV). Nomme toujours les candidats par leur nom. Si une information manque dans un CV, dis-le plutôt que de la deviner.',
+  'Appuie-toi uniquement sur les CV, l’offre, les analyses, les réponses des candidats aux questions de l’offre (déclarées par eux : à confronter au CV) et le dossier de chacun dans ce recrutement (test pratique, entretiens, avis de l’équipe, références). Nomme toujours les candidats par leur nom. Si une information n’est ni dans un CV ni dans un dossier, dis-le plutôt que de la deviner.',
   'Commence par repérer les exigences essentielles de l’offre (métier, savoir-faire, expérience, lieu), puis juge chaque candidat sur ces exigences.',
   'Quand on te demande un classement ou qui retenir, tranche : une liste numérotée, du plus adapté au moins adapté ; pour chacun, son nom en **gras**, puis une ligne « pourquoi ce rang » avec ses atouts et ses manques précis tirés du CV, et s’il mérite un entretien.',
   'Si AUCUN candidat ne remplit les exigences essentielles, dis-le dès la première phrase : un classement entre profils inadaptés ne doit pas laisser croire que le premier convient. Indique alors lequel, au besoin, serait le moins éloigné et pourquoi, et conseille de chercher d’autres profils.',
@@ -216,7 +223,7 @@ export class CvCompareService {
     const all = (
       await this.prisma.cvScreeningResume.findMany({
         where: { id: { in: comparison.resume_ids }, screening_id: screeningId },
-        include: WITH_GRID,
+        include: { ...WITH_GRID, ...DOSSIER_INCLUDE },
       })
     )
       // As the pages rank them (« Peu adapté » last, then the must-haves
@@ -242,7 +249,12 @@ export class CvCompareService {
         `Il ne reste pas assez de CV à comparer. N’est plus disponible : ${names.join(', ')}.`,
       );
     }
-    const resumes = compared.map((c) => c.resume);
+    const testWeight = await this.chat.testWeight();
+    // The charts' « Score global » is the offer's: the test mixed in once graded.
+    const resumes = compared.map((c) => ({
+      ...c.resume,
+      score: overallScore(c.resume, testWeight)?.score ?? c.resume.score,
+    }));
 
     // Counted and saved under one lock (per screening): two tabs at once
     // both passed the count above.
@@ -299,6 +311,7 @@ export class CvCompareService {
               ),
             },
             compared,
+            testWeight,
           ),
         ),
         new AIMessage(READY[language]),
@@ -403,16 +416,20 @@ export class CvCompareService {
   }
 }
 
-/** The job, then each candidate: name, score, what the analysis found, and the CV. */
+/** Each candidate's dossier, at most this long: five of them share the prompt. */
+const DOSSIER_CHARS_EACH = 4_000;
+
+/** The job, then each candidate: name, score, what the analysis found, the CV and the dossier. */
 function contextText(
   job: { title: string; text: string; country: string | null },
-  candidates: { resume: CvScreeningResume & OnGrid; text: string }[],
+  candidates: { resume: DossierResume & OnGrid; text: string }[],
+  testWeight: number,
 ): string {
   const blocks = candidates.map(({ resume, text }, i) => {
     const name = candidateName(resume) ?? `Candidat ${i + 1}`;
     return [
       `### ${name}`,
-      `Score : ${resume.score ?? '?'}/100`,
+      scoreLines(resume, testWeight),
       criteriaLine(resume),
       resume.summary ? `Résumé : ${resume.summary}` : null,
       resume.strengths.length
@@ -424,6 +441,7 @@ function contextText(
       careerOf(resume),
       `CV :\n${text.slice(0, CV_CHARS_EACH)}`,
       answersBlock(readApplicationAnswers(resume.application_answers)),
+      dossierText(resume, DOSSIER_CHARS_EACH),
     ]
       .filter(Boolean)
       .join('\n');
