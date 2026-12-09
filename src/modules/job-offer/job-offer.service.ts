@@ -8,7 +8,7 @@ import {
   resolveCountryScope,
   viewerCountry,
 } from '../../common/queries/country-scope';
-import { takenSeats } from './utils/offer-seats';
+import { seatsFull, statusForSeats, takenSeats } from './utils/offer-seats';
 import {
   AdminCacheService,
   ADMIN_LIST_TTL_SECONDS,
@@ -271,7 +271,7 @@ export type AdminJobOfferListItem = {
   countryCode: string | null;
   countryName: string | null;
   note: string | null;
-  quantity: number;
+  quantity: number | null;
   status: string;
   employerName: string;
   employerEmail: string | null;
@@ -451,7 +451,7 @@ export type JobOfferListItem = {
   city: string | null;
   country_name: string | null;
   note: string | null;
-  quantity: number;
+  quantity: number | null;
   acceptedCount: number;
   status: string;
   /** Set when the employer closed it themselves, cleared on republishing. */
@@ -759,7 +759,11 @@ export class JobOfferService {
             ...location,
           }),
       note: dto.note?.trim() ?? null,
-      quantity: dto.quantity ?? 1,
+      // A business may leave the number of posts open (null: no limit);
+      // anyone else's offer says it, 1 when the caller does not.
+      quantity: employer.is_business
+        ? (dto.quantity ?? null)
+        : (dto.quantity ?? 1),
       // A Recruteur's offer waits for an Administrateur when the organisation asks (item 13).
       status: publishStatus(approval.pending),
       created_by_member_id: approval.createdBy,
@@ -877,9 +881,12 @@ export class JobOfferService {
    * Worker-facing offers must still have at least one free slot.
    * Status can lag (e.g. ACTIVE while acceptedCount === quantity); we filter on counts.
    */
-  private offerHasOpenSlots(quantity: number, acceptedCount: number): boolean {
+  private offerHasOpenSlots(
+    quantity: number | null,
+    acceptedCount: number,
+  ): boolean {
     const accepted = Number.isFinite(acceptedCount) ? acceptedCount : 0;
-    return accepted < quantity;
+    return !seatsFull(accepted, quantity);
   }
 
   /**
@@ -941,7 +948,7 @@ export class JobOfferService {
       latitude: number | null;
       longitude: number | null;
       note: string | null;
-      quantity: number;
+      quantity: number | null;
       status: string;
       employer_id: string;
       category_id: string | null;
@@ -999,7 +1006,7 @@ export class JobOfferService {
         latitude: number | null;
         longitude: number | null;
         note: string | null;
-        quantity: number;
+        quantity: number | null;
         status: string;
         employer_id: string;
         category_id: string | null;
@@ -1050,7 +1057,9 @@ export class JobOfferService {
         ${notOwn}
         ${inCountry}
       GROUP BY jo.id
-      HAVING COUNT(a.id) FILTER (WHERE a.status = 'ACCEPTED') < jo.quantity
+      -- No number of posts (a business offer that does not say): never full.
+      HAVING jo.quantity IS NULL
+          OR COUNT(a.id) FILTER (WHERE a.status = 'ACCEPTED') < jo.quantity
       ORDER BY jo.scheduled_at ASC NULLS LAST, jo.created_at DESC
       LIMIT ${take}
     `;
@@ -1143,7 +1152,9 @@ export class JobOfferService {
           ${notOwn}
           ${inCountry}
         GROUP BY jo.id
-        HAVING COUNT(a.id) FILTER (WHERE a.status = 'ACCEPTED') < jo.quantity
+        -- No number of posts (a business offer that does not say): never full.
+      HAVING jo.quantity IS NULL
+          OR COUNT(a.id) FILTER (WHERE a.status = 'ACCEPTED') < jo.quantity
       ) t
     `;
 
@@ -1579,7 +1590,7 @@ export class JobOfferService {
       offer.status === JobOfferStatus.EXPIRED ||
       (offer.status === JobOfferStatus.FILLED &&
         offer.closed_at !== null &&
-        seatsTaken < offer.quantity);
+        !seatsFull(seatsTaken, offer.quantity));
     if (!reopenable) {
       throw new BadRequestException(
         offer.status === JobOfferStatus.FILLED
@@ -1837,6 +1848,10 @@ export class JobOfferService {
       throw new BadRequestException(
         `La note ne peut pas dépasser ${NOTE_MAX} caractères`,
       );
+    }
+    // Only a business may leave the number of posts open.
+    if (dto.quantity == null && !isBusiness) {
+      throw new BadRequestException('Au moins 1 personne requise');
     }
     if (
       dto.quantity != null &&
@@ -2731,7 +2746,7 @@ export class JobOfferService {
       Object.assign(data, this.geo.resolveLocation(dto));
     }
     if (dto.note !== undefined) data.note = dto.note.trim() || null;
-    if (dto.quantity !== undefined) data.quantity = dto.quantity;
+    if (dto.quantity != null) data.quantity = dto.quantity;
 
     const updatedOffer = await this.prisma.jobOffer.update({
       where: { id },
@@ -2802,12 +2817,16 @@ export class JobOfferService {
             dto.currency,
           );
     const undated = dto.scheduled_at === null || !offer.scheduled_at;
-    const owner = undated
-      ? await this.prisma.profile.findUnique({
-          where: { id: actorProfileId },
-          select: { is_business: true },
-        })
-      : null;
+    // Whether it is a business's: an undated contract and an open number of
+    // posts are theirs only.
+    const quantity = dto.quantity !== undefined ? dto.quantity : offer.quantity;
+    const owner =
+      undated || quantity === null
+        ? await this.prisma.profile.findUnique({
+            where: { id: actorProfileId },
+            select: { is_business: true },
+          })
+        : null;
     this.validateCreateDto(
       {
         title: dto.title ?? offer.title,
@@ -2824,7 +2843,7 @@ export class JobOfferService {
         ...(dto.payment_flow ? { payment_flow: dto.payment_flow } : {}),
         address: dto.address ?? offer.address ?? undefined,
         note: dto.note ?? offer.note ?? undefined,
-        quantity: dto.quantity ?? offer.quantity,
+        quantity,
       },
       owner?.is_business ?? false,
       await this.amountRules(currency),
@@ -2862,7 +2881,7 @@ export class JobOfferService {
     }
     // Rabotka hires and careers-page candidates retained alike.
     const slotsTaken = await takenSeats(this.prisma, id);
-    if (dto.quantity !== undefined && dto.quantity < slotsTaken) {
+    if (dto.quantity != null && dto.quantity < slotsTaken) {
       throw new BadRequestException(
         `Le nombre de personnes ne peut pas être inférieur aux ${slotsTaken} candidat(s) déjà retenu(s).`,
       );
@@ -2897,12 +2916,7 @@ export class JobOfferService {
     // The posts taken against the new number: full, partly, or none yet. An
     // offer waiting for approval keeps waiting: editing never publishes it.
     if (dto.quantity !== undefined && !pending) {
-      data.status =
-        slotsTaken === 0
-          ? JobOfferStatus.ACTIVE
-          : slotsTaken >= dto.quantity
-            ? JobOfferStatus.FILLED
-            : JobOfferStatus.PARTIALLY_FILLED;
+      data.status = statusForSeats(slotsTaken, dto.quantity);
     }
     if (dto.isRemote !== undefined) data.is_remote = dto.isRemote;
     if (dto.isRemote) {
@@ -3045,7 +3059,7 @@ export class JobOfferService {
       city: string | null;
       country_name: string | null;
       note: string | null;
-      quantity: number;
+      quantity: number | null;
       status: string;
       employer_id: string;
       created_at: Date;

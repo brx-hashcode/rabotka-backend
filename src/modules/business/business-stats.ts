@@ -46,7 +46,8 @@ export type StatsOffer = {
   id: string;
   title: string;
   status: JobOfferStatus;
-  quantity: number;
+  /** Null: the business did not set a number of posts (no limit). */
+  quantity: number | null;
   created_at: Date;
   category: { name: string } | null;
 };
@@ -151,8 +152,12 @@ export function computeBusinessStats(input: StatsInput) {
       );
     }
   }
+  // Posts still to fill, on the offers that say how many.
   const openPositions = open.reduce(
-    (n, o) => n + Math.max(0, o.quantity - (hiredByOffer.get(o.id) ?? 0)),
+    (n, o) =>
+      o.quantity === null
+        ? n
+        : n + Math.max(0, o.quantity - (hiredByOffer.get(o.id) ?? 0)),
     0,
   );
 
@@ -208,8 +213,12 @@ export function computeBusinessStats(input: StatsInput) {
     (o) =>
       within(o.created_at, current) && o.status !== JobOfferStatus.CANCELLED,
   );
-  const proposed = periodOffers.reduce((n, o) => n + o.quantity, 0);
-  const filled = periodOffers.reduce(
+  // The fill rate is over the offers that say how many posts they have.
+  const counted = periodOffers.filter(
+    (o): o is StatsOffer & { quantity: number } => o.quantity !== null,
+  );
+  const proposed = counted.reduce((n, o) => n + o.quantity, 0);
+  const filled = counted.reduce(
     (n, o) => n + Math.min(o.quantity, hiredByOffer.get(o.id) ?? 0),
     0,
   );

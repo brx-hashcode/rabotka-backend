@@ -651,7 +651,10 @@ export function buildTools(
             reference: o.reference,
             titre: o.title,
             statut: offerStatusWords(o.status),
-            postes: `${o.acceptedCount}/${o.quantity} pourvu(s)`,
+            postes:
+              o.quantity === null
+                ? `${o.acceptedCount} retenu(s), nombre de postes non précisé`
+                : `${o.acceptedCount}/${o.quantity} pourvu(s)`,
             date: dayWords(o.scheduled_at),
             ville: o.is_remote ? 'à distance' : o.city,
             publiee_le: dayWords(o.created_at),

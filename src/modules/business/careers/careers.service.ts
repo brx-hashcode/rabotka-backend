@@ -62,7 +62,7 @@ import {
   CLOSED_OFFER_REFUSAL,
   refuseOutsideCandidates,
 } from './refuse-closed-offer';
-import { takenSeats } from '../../job-offer/utils/offer-seats';
+import { statusForSeats, takenSeats } from '../../job-offer/utils/offer-seats';
 import { feedSite, jobsFeedXml } from './job-feed';
 import { SystemConfigService } from '../../system-config/system-config.service';
 import { BUSINESS_CATEGORY_LABELS } from '../business-catalog';
@@ -1472,12 +1472,7 @@ export class CareersService {
       await tx.jobOffer.update({
         where: { id: offerId },
         data: {
-          status:
-            taken === 0
-              ? JobOfferStatus.ACTIVE
-              : taken >= offer.quantity
-                ? JobOfferStatus.FILLED
-                : JobOfferStatus.PARTIALLY_FILLED,
+          status: statusForSeats(taken, offer.quantity),
         },
       });
     });
@@ -1746,7 +1741,7 @@ export class CareersService {
     city: string | null;
     country_code: string | null;
     country_name: string | null;
-    quantity: number;
+    quantity: number | null;
     created_at: Date;
   }) {
     return {

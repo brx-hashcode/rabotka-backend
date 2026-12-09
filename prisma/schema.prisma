@@ -1494,7 +1494,8 @@ model JobOffer {
   latitude                Float?
   longitude               Float?
   note                    String?
-  quantity                Int            @default(1)
+  /// Posts to fill; null on a business offer that does not say (no limit: it stays open until closed).
+  quantity                Int?           @default(1)
   status                  JobOfferStatus @default(ACTIVE)
   /// Shown before other offers until then: the employer's business plan
   /// includes priority visibility (set on activation, cleared on expiry).

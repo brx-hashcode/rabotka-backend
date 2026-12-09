@@ -134,7 +134,7 @@ export function reportTables(input: ReportInput): ReportTable[] {
       OFFER_STATUS_LABEL[o.status],
       o.received,
       o.hired,
-      o.positions,
+      o.positions ?? 'Non précisé',
     ]),
   };
 

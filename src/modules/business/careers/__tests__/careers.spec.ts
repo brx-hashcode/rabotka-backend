@@ -700,6 +700,20 @@ describe('CareersService', () => {
         expect(tx.externalApplication.update).not.toHaveBeenCalled();
       });
 
+      it('has no last post when the offer sets no number', async () => {
+        const { service, tx } = withOffer(
+          { quantity: null },
+          { rabotka: 4, outside: 7 },
+        );
+
+        await service.retain('p1', 'a1');
+
+        expect(tx.externalApplication.update).toHaveBeenCalled();
+        expect(tx.jobOffer.update.mock.calls[0][0].data.status).toBe(
+          'PARTIALLY_FILLED',
+        );
+      });
+
       it('refuses on an offer that ended', async () => {
         const { service, tx } = withOffer(
           { status: 'EXPIRED' },

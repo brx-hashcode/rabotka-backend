@@ -51,7 +51,7 @@ import {
 } from '../penalty/penalty.utils';
 import { closesOnFill } from '../job-offer/utils/employment-type.util';
 import { isTerminalJobOfferStatus } from '../job-offer/utils/job-offer-status.util';
-import { takenSeats } from '../job-offer/utils/offer-seats';
+import { seatsFull, takenSeats } from '../job-offer/utils/offer-seats';
 import { closeRecruitedOfferTx } from '../job-offer/utils/close-recruited-offer';
 import { BotNotificationService } from '../bot/services/bot-notification.service';
 import { ContactUnlockService } from '../contact-unlock/contact-unlock.service';
@@ -153,7 +153,7 @@ export type AdminApplicationDetailResponse = AdminApplicationListItem & {
   jobAddress: string;
   jobPaymentFlow: string | null;
   jobStatus: string;
-  jobQuantity: number;
+  jobQuantity: number | null;
   workerReliabilityScore: number | null;
   employerPhone: string;
   penalties: AdminApplicationPenaltyItem[];
@@ -1109,20 +1109,21 @@ export class ApplicationService {
         application.job_offer_id,
       );
 
-      const quantityNeeded = application.job_offer.quantity ?? 1;
-      if (currentAcceptedCount >= quantityNeeded) {
+      // A business offer without a number of posts (null) is never full.
+      const quantityNeeded = application.job_offer.quantity;
+      if (seatsFull(currentAcceptedCount, quantityNeeded)) {
         throw new ConflictException(
           'Cette offre a déjà atteint sa capacité maximale de candidats acceptés',
         );
       }
 
       const newAcceptedCount = currentAcceptedCount + 1;
-      let offerStatus: JobOfferStatus;
-      if (newAcceptedCount >= quantityNeeded) {
-        offerStatus = JobOfferStatus.FILLED;
-      } else {
-        offerStatus = JobOfferStatus.PARTIALLY_FILLED;
-      }
+      const offerStatus: JobOfferStatus = seatsFull(
+        newAcceptedCount,
+        quantityNeeded,
+      )
+        ? JobOfferStatus.FILLED
+        : JobOfferStatus.PARTIALLY_FILLED;
 
       await tx.application.update({
         where: { id: applicationId },

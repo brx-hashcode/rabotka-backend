@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client';
+import { seatsLeft } from '../job-offer/utils/offer-seats';
 
 /**
  * Every shape the agent app can receive, as whitelisted Prisma selects.
@@ -97,7 +98,7 @@ export function toAgentJob(j: AgentJobRow, filledSeats: number) {
     city: j.city,
     note: j.note?.trim() || null,
     quantity: j.quantity,
-    seatsLeft: Math.max(j.quantity - filledSeats, 0),
+    seatsLeft: seatsLeft(j.quantity, filledSeats),
     status: j.status,
     createdAt: j.created_at,
     category: j.category,
@@ -164,7 +165,7 @@ export function toPublicJob(j: PublicJobRow, filledSeats: number) {
     countryCode: j.country_code,
     countryName: j.country_name,
     city: j.city,
-    seatsLeft: Math.max(j.quantity - filledSeats, 0),
+    seatsLeft: seatsLeft(j.quantity, filledSeats),
     createdAt: j.created_at,
     category: j.category,
     excerpt: excerptOf(j.description),
