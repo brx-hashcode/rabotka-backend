@@ -1,6 +1,7 @@
 import {
   appUrlFor,
   audienceOf,
+  businessApplicationUrl,
   businessDashboardUrl,
   businessOrganisationUrl,
   productOf,
@@ -31,6 +32,9 @@ describe('email audience', () => {
     expect(appUrlFor('business')).toBe('https://business.example/espace');
     expect(businessOrganisationUrl()).toBe(
       'https://business.example/espace/organisation',
+    );
+    expect(businessApplicationUrl('o1', 'a1')).toBe(
+      'https://business.example/espace/offres/o1?candidature=a1',
     );
     expect(appUrlFor('employer')).toBe('https://app.example');
     expect(appUrlFor('worker')).toBe('https://app.example');

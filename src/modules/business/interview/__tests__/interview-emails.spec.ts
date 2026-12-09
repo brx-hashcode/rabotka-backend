@@ -32,6 +32,17 @@ describe('interview e-mails', () => {
     expect(html).toContain('vous propose un entretien');
     expect(html).toContain('dimanche 15 novembre à 15:20');
     expect(html).toContain('En visio : <a href');
+    // The visio is a labelled link, never the raw address shown.
+    expect(html).toContain('<strong>Rejoindre la visio</strong></a>');
+    expect(html).not.toContain('>https://meet.example.com/abc<');
+    // Two answers, both opening the page; the second on the message box.
+    expect(html).toContain(
+      '<a href="https://x.test/e/1"><strong>Je confirme ma présence</strong></a>',
+    );
+    expect(html).toContain(
+      '<a href="https://x.test/e/1?answer=other-time">Proposer un autre moment</a>',
+    );
+    expect(html).not.toContain('margin:24px 0;');
     expect(html).toBe(
       interviewInviteEmail({ ...base, language: 'fr' }, 'https://x.test/e/1'),
     );
@@ -49,7 +60,9 @@ describe('interview e-mails', () => {
     expect(html).toContain('is offering you an interview');
     expect(html).toContain('Sunday 15 November at 15:20');
     expect(html).toContain('Video call: <a href');
-    expect(html).toContain('reply to the invitation');
+    expect(html).toContain('I confirm I will attend');
+    expect(html).toContain('?answer=other-time">Suggest another time');
+    expect(html).toContain('<strong>Join the video call</strong></a>');
     expect(html).not.toMatch(FRENCH);
     const many = interviewInviteEmail(
       { ...en, mode: 'IN_PERSON', location: 'Peace Avenue' },

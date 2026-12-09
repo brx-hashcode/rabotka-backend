@@ -6,7 +6,10 @@ import {
   REDIS_CONNECTION,
   REDIS_KEY_PREFIX,
 } from '../../../common/services/redis/redis.constants';
-import { businessDashboardUrl } from '../../mail/audience';
+import {
+  businessApplicationUrl,
+  businessDashboardUrl,
+} from '../../mail/audience';
 import { LayoutService } from '../../mail/layout.service';
 import { MailService } from '../../mail/mail.service';
 import type { MailLanguage } from '../../mail/templates/layout';
@@ -95,7 +98,7 @@ export class BusinessActivityMailListener {
                   input.jobTitle,
                   input.score,
                   input.result === 'TIME_UP',
-                  `${businessDashboardUrl()}/candidatures/${input.applicationId}?offre=${input.jobOfferId}`,
+                  businessApplicationUrl(input.jobOfferId, input.applicationId),
                   language,
                 ),
             }
@@ -118,7 +121,10 @@ export class BusinessActivityMailListener {
                     input.workerName,
                     input.jobTitle,
                     input.result === 'ANSWERED',
-                    `${businessDashboardUrl()}/candidatures/${input.applicationId}?offre=${input.jobOfferId}`,
+                    businessApplicationUrl(
+                      input.jobOfferId,
+                      input.applicationId,
+                    ),
                     language,
                   ),
               }
@@ -156,7 +162,10 @@ export class BusinessActivityMailListener {
                         input.workerName,
                         input.jobTitle,
                         input.result,
-                        `${businessDashboardUrl()}/candidatures/${input.applicationId}?offre=${input.jobOfferId}`,
+                        businessApplicationUrl(
+                          input.jobOfferId,
+                          input.applicationId,
+                        ),
                         language,
                       ),
                   }

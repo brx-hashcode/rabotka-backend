@@ -7,6 +7,13 @@ import { emailButton, escapeHtml, type MailLanguage } from './layout';
  * the sender: one per offer, or per conversation, for a while.
  */
 
+/** How every e-mail to a business closes, before any small print. */
+function thanks(language: MailLanguage): string {
+  return language === 'en'
+    ? `<p>Thank you for your trust,<br /><strong>The Rabotka Business team</strong></p>`
+    : `<p>Merci de votre confiance,<br /><strong>L'équipe Rabotka Business</strong></p>`;
+}
+
 export function businessNewApplicationEmail(
   name: string,
   workerName: string,
@@ -261,6 +268,7 @@ export function businessWaitingEmail(
     </p>
     <p>A quick answer, even a no, keeps your page’s reputation good.</p>
     ${emailButton(url, 'See the applications')}
+    ${thanks('en')}
     <p style="color:#6b7570;font-size:14px;">You get this e-mail every Monday because the weekly reminder is on (Organisation page).</p>
   `;
   }
@@ -272,6 +280,7 @@ export function businessWaitingEmail(
     </p>
     <p>Une réponse rapide, même négative, garde la bonne réputation de votre page.</p>
     ${emailButton(url, 'Voir les candidatures')}
+    ${thanks('fr')}
     <p style="color:#6b7570;font-size:14px;">Vous recevez cet e-mail chaque lundi car le rappel hebdomadaire est activé (page Organisation).</p>
   `;
 }
@@ -314,6 +323,7 @@ export function businessReferenceEmail(
         : `${referee}, a reference named by ${who} for ${job}, would rather not answer.`
     }</p>
     ${emailButton(url, 'Open the application')}
+    ${thanks('en')}
     <p style="color:#6b7570;font-size:14px;">The candidate never sees what a reference wrote.</p>
   `;
   }
@@ -325,6 +335,7 @@ export function businessReferenceEmail(
         : `${referee}, référence indiquée par ${who} pour ${job}, préfère ne pas répondre.`
     }</p>
     ${emailButton(url, 'Ouvrir la candidature')}
+    ${thanks('fr')}
     <p style="color:#6b7570;font-size:14px;">Le candidat ne voit jamais ce qu’une référence a écrit.</p>
   `;
 }
@@ -360,6 +371,7 @@ export function businessTestEmail(
         : `${who} finished the ${job} test: <strong>${score}/100</strong>.`
     }</p>
     ${emailButton(url, 'See the answers')}
+    ${thanks('en')}
   `;
   }
   return `
@@ -370,6 +382,7 @@ export function businessTestEmail(
         : `${who} a terminé le test ${job} : <strong>${score}/100</strong>.`
     }</p>
     ${emailButton(url, 'Voir les réponses')}
+    ${thanks('fr')}
   `;
 }
 
@@ -400,6 +413,7 @@ export function offerApprovalRequestedEmail(
       <strong>${escapeHtml(jobTitle)}</strong>. It goes online, on your careers page and on Rabotka, as soon as an administrator approves it.
     </p>
     ${emailButton(url, 'Review the job')}
+    ${thanks('en')}
     <p style="color:#6b7570;font-size:14px;">Your organisation asks for recruiters’ jobs to be approved (Team page).</p>
   `;
   }
@@ -410,6 +424,7 @@ export function offerApprovalRequestedEmail(
       <strong>${escapeHtml(jobTitle)}</strong>. Elle sera en ligne, sur votre page carrières et sur Rabotka, dès qu'un administrateur la valide.
     </p>
     ${emailButton(url, "Voir l'offre")}
+    ${thanks('fr')}
     <p style="color:#6b7570;font-size:14px;">Votre organisation demande que les offres des recruteurs soient validées (page Équipe).</p>
   `;
 }
@@ -450,6 +465,7 @@ export function offerApprovalDecidedEmail(
         : `<p>Your job <strong>${escapeHtml(jobTitle)}</strong> was not approved yet.</p>${why}<p>Edit it, then send it again for approval.</p>`
     }
     ${emailButton(url, 'Open the job')}
+    ${thanks('en')}
   `;
   }
   return `
@@ -460,5 +476,6 @@ export function offerApprovalDecidedEmail(
         : `<p>Votre offre <strong>${escapeHtml(jobTitle)}</strong> n'a pas encore été validée.</p>${why}<p>Modifiez-la, puis renvoyez-la pour validation.</p>`
     }
     ${emailButton(url, "Ouvrir l'offre")}
+    ${thanks('fr')}
   `;
 }

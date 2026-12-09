@@ -1,4 +1,9 @@
-import { displayPhone, wrapEmailHtml } from '../templates/layout';
+import {
+  closingButtonFlush,
+  displayPhone,
+  emailButton,
+  wrapEmailHtml,
+} from '../templates/layout';
 import {
   RABOTKA_LOGO_CID,
   rabotkaLogoBuffer,
@@ -196,5 +201,22 @@ describe('logo asset', () => {
   it('stays small enough to ride on every email', () => {
     // The source image is 339 KB; shipping that on each send would be absurd.
     expect(rabotkaLogoBuffer().length).toBeLessThan(20 * 1024);
+  });
+});
+
+describe('a closing button', () => {
+  it('leaves no margin under a button that ends the e-mail', () => {
+    const last = `<p>Bonjour,</p>${emailButton('https://x.test', 'Voir')}\n  `;
+    const html = wrapEmailHtml(last);
+    expect(html).toContain('style="margin:24px 0 0;"');
+    expect(html).not.toContain('style="margin:24px 0;"');
+    // Followed by text: its margin stays.
+    const middle = wrapEmailHtml(
+      `${emailButton('https://x.test', 'Voir')}<p>Merci.</p>`,
+    );
+    expect(middle).toContain('style="margin:24px 0;"');
+    expect(closingButtonFlush('<p>Sans bouton.</p>')).toBe(
+      '<p>Sans bouton.</p>',
+    );
   });
 });
