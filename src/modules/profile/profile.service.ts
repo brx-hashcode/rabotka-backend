@@ -1448,15 +1448,23 @@ export class ProfileService {
     limit: number,
   ): Promise<ProfileApplicationsResponse> {
     const skip = (page - 1) * limit;
+    // Same rule as the detail (findWorkerMissionById): a deleted application,
+    // or one on an offer an admin archived, has no page to open, so listing it
+    // led to « Mission introuvable ».
+    const where: Prisma.ApplicationWhereInput = {
+      worker_id: profileId,
+      deleted_at: null,
+      job_offer: { deleted_at: null },
+    };
     const [applications, total] = await Promise.all([
       this.prisma.application.findMany({
-        where: { worker_id: profileId },
+        where,
         orderBy: { created_at: 'desc' },
         skip,
         take: limit,
         include: { job_offer: true, contract: { select: { id: true } } },
       }),
-      this.prisma.application.count({ where: { worker_id: profileId } }),
+      this.prisma.application.count({ where }),
     ]);
     const data: ProfileApplicationItem[] = applications.map((a) => ({
       id: a.id,

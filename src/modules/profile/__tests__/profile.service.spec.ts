@@ -577,6 +577,21 @@ describe('ProfileService', () => {
       expect(result.data).toHaveLength(1);
       expect(result.total).toBe(1);
     });
+
+    it('leaves out deleted applications and those on archived offers, which have no page', async () => {
+      prisma.application.findMany.mockResolvedValue([]);
+      prisma.application.count.mockResolvedValue(0);
+      await service.getApplicationsByProfileId('p-1', 1, 10);
+      const where = {
+        worker_id: 'p-1',
+        deleted_at: null,
+        job_offer: { deleted_at: null },
+      };
+      expect(prisma.application.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where }),
+      );
+      expect(prisma.application.count).toHaveBeenCalledWith({ where });
+    });
   });
 
   describe('getProfileDetailForAdmin()', () => {
