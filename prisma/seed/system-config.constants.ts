@@ -331,6 +331,16 @@ export const DEFAULT_SYSTEM_CONFIGS: ConfigDefault[] = [
       "Entreprises – Noter les candidats sur les critères de l'offre (true/false)",
     isSecret: false,
   },
+  // Hints that a careers-page candidate's answers or CV were not written by
+  // them (ai-signals.ts): shown to the business, never scored. Off: nothing is
+  // recorded on the form, and nothing is read. One model call an application.
+  {
+    key: 'business.ai_signals',
+    value: 'false',
+    category: ConfigCategory.FEES,
+    label: 'Entreprises – Signaler les réponses et CV à vérifier (true/false)',
+    isSecret: false,
+  },
   // The « Score Rabotka » of Rabotka applicants (rules-score.ts): no model,
   // the same facts always give the same score. Weights are relative.
   {

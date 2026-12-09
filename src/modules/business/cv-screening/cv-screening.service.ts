@@ -1112,6 +1112,11 @@ export class CvScreeningService {
         where: { id: a.id },
         data: { cv_storage_key: null, cv_storage_bucket: null },
       });
+      // « Rédaction à vérifier » quotes the CV: gone with it.
+      await this.prisma.externalApplicationSignals.updateMany({
+        where: { external_application_id: a.id },
+        data: { cv_reading: Prisma.DbNull },
+      });
     }
   }
 
