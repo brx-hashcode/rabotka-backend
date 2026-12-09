@@ -73,7 +73,10 @@ export class PracticalTestController {
     @Param('offerId', ParseUUIDPipe) offerId: string,
     @Body() dto: SuggestTestDto,
   ) {
-    return this.tests.suggest(req.user.profileId, offerId, dto.avoid ?? []);
+    return this.tests.suggest(req.user.profileId, offerId, dto.avoid ?? [], {
+      instructions: dto.instructions,
+      count: dto.count,
+    });
   }
 
   @Get('external-applications/:id/test')
