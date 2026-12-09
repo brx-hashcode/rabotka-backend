@@ -460,3 +460,27 @@ describe('business notices open the candidature they are about', () => {
     );
   });
 });
+
+describe('TEST_SUBMITTED', () => {
+  const input = {
+    type: 'TEST_SUBMITTED' as const,
+    attemptId: 't-1',
+    sentAt: '2026-12-09T08:00:00.000Z',
+    applicationId: 'a-1',
+    jobOfferId: 'o-1',
+    jobTitle: 'Analyste',
+    workerName: 'Brice',
+    score: 40,
+  };
+  it('tells the team how the test ended', () => {
+    expect(
+      renderNotification({ ...input, result: 'LEFT_PAGE' }).body,
+    ).toContain('a quitté la page du test');
+    expect(renderNotification({ ...input, result: 'TIME_UP' }).body).toContain(
+      'est écoulé',
+    );
+    expect(
+      renderNotification({ ...input, result: 'SUBMITTED' }).body,
+    ).toContain('a terminé le test');
+  });
+});

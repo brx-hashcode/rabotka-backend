@@ -14,6 +14,7 @@ import {
   ExternalApplicationOrigin,
   Prisma,
   TestAttemptStatus,
+  TestEndReason,
 } from '@prisma/client';
 import type Redis from 'ioredis';
 import { PrismaService } from '../../../common/services/prisma/prisma.service';
@@ -38,6 +39,7 @@ import {
   gradeTest,
   readQuestions,
   readTestAnswers,
+  TEST_LEAVE_LIMIT,
   testBadge,
   timeIsUp,
   type TestInput,
@@ -95,6 +97,8 @@ const ATTEMPT_SELECT = {
   score: true,
   points: true,
   max_points: true,
+  left_count: true,
+  end_reason: true,
 } satisfies Prisma.TestAttemptSelect;
 
 type Attempt = Prisma.TestAttemptGetPayload<{ select: typeof ATTEMPT_SELECT }>;
@@ -444,6 +448,9 @@ export class PracticalTestService {
       score: null,
       points: null,
       max_points: null,
+      // A new try: the departures of the last one must not end this one.
+      left_count: 0,
+      end_reason: null,
     };
     try {
       // Again only once the last one is over: lapsed, cancelled, or handed
@@ -542,10 +549,15 @@ export class PracticalTestService {
       /** Only once started, and never their right answers. */
       questions: state === 'STARTED' ? candidateQuestions(questions) : null,
       answers: state === 'STARTED' ? readTestAnswers(attempt.answers) : null,
+      /** Times they left the page; at `leaveLimit` the test ends. */
+      leftCount: attempt.left_count,
+      leaveLimit: TEST_LEAVE_LIMIT,
+      /** Why it ended, once DONE (null on tests ended before this was kept). */
+      endedBy: state === 'DONE' ? attempt.end_reason : null,
     };
   }
 
-  /** « Commencer »: the clock starts, and keeps running if they leave. */
+  /** « Commencer »: the clock starts. Leaving the page counts (see `left`). */
   async start(token: string) {
     const a = await this.byStatusToken(token);
     const attempt = await this.attemptOf(a.id);
@@ -596,6 +608,28 @@ export class PracticalTestService {
       cleanTestAnswers(readQuestions(attempt.questions), answers),
       'SUBMITTED',
     );
+    return this.take(token);
+  }
+
+  /**
+   * The candidate left the page (the browser sends it as the page hides):
+   * their answers are kept and it counts. At TEST_LEAVE_LIMIT the test ends
+   * and the saved answers are graded; before, they are warned on return.
+   */
+  async left(token: string, answers: unknown[]) {
+    const { a, attempt } = await this.running(token);
+    const kept = cleanTestAnswers(readQuestions(attempt.questions), answers);
+    await this.prisma.testAttempt.updateMany({
+      where: { id: attempt.id, status: TestAttemptStatus.STARTED },
+      data: { answers: kept, left_count: { increment: 1 } },
+    });
+    const now = await this.attemptOf(a.id);
+    if (
+      now?.status === TestAttemptStatus.STARTED &&
+      now.left_count >= TEST_LEAVE_LIMIT
+    ) {
+      await this.finish(a, now, kept, TestEndReason.LEFT_PAGE);
+    }
     return this.take(token);
   }
 
@@ -729,7 +763,7 @@ export class PracticalTestService {
     a: Application,
     attempt: Attempt,
     answers: (string | null)[],
-    result: 'SUBMITTED' | 'TIME_UP',
+    result: TestEndReason,
   ): Promise<boolean> {
     const graded = gradeTest(readQuestions(attempt.questions), answers);
     const { count } = await this.prisma.testAttempt.updateMany({
@@ -737,6 +771,7 @@ export class PracticalTestService {
       data: {
         status: TestAttemptStatus.SUBMITTED,
         submitted_at: new Date(),
+        end_reason: result,
         answers: answers,
         score: graded.score,
         points: graded.points,
@@ -948,6 +983,10 @@ export function businessAttemptView(t: Attempt, now = new Date()) {
     score: done ? t.score : null,
     points: done ? t.points : null,
     maxPoints: done ? t.max_points : null,
+    /** Why it ended (null before, and on tests ended before it was kept). */
+    endReason: done ? t.end_reason : null,
+    /** Times they left the page while taking it. */
+    leftCount: t.left_count,
     /** Shown once handed in: the questions, the right answers, theirs. */
     rows: graded
       ? questions.map((q, i) => ({

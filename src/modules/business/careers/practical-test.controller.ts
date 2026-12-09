@@ -152,4 +152,16 @@ export class PracticalTestPublicController {
   submit(@Param('token') token: string, @Body() dto: TestAnswersDto) {
     return this.tests.submit(token, dto.answers);
   }
+
+  @Public()
+  @Post('careers/status/:token/test/left')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  @ApiOperation({
+    summary:
+      'The candidate left the page: answers kept, and the second time ends the test',
+  })
+  left(@Param('token') token: string, @Body() dto: TestAnswersDto) {
+    return this.tests.left(token, dto.answers);
+  }
 }

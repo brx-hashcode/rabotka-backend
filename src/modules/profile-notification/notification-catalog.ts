@@ -174,8 +174,11 @@ export type NotificationInput =
       workerName: string;
       /** Out of 100. */
       score: number;
-      /** TIME_UP: graded on the answers saved when the time ran out. */
-      result: 'SUBMITTED' | 'TIME_UP';
+      /**
+       * TIME_UP: graded on the answers saved when the time ran out.
+       * LEFT_PAGE: the candidate left the page once too often.
+       */
+      result: 'SUBMITTED' | 'TIME_UP' | 'LEFT_PAGE';
     }
   | {
       type: 'OFFER_LETTER_ANSWERED';
@@ -693,10 +696,7 @@ export function renderNotification(
     case 'TEST_SUBMITTED':
       return {
         title: `Test pratique : ${input.score}/100`,
-        body:
-          input.result === 'SUBMITTED'
-            ? `${input.workerName} a terminé le test${quoted(input.jobTitle)}.`
-            : `Le temps du test de ${input.workerName}${quoted(input.jobTitle)} est écoulé : ses réponses enregistrées sont notées.`,
+        body: testSubmittedBody(input.result, input.workerName, input.jobTitle),
         link: `/candidatures/${input.applicationId}?offre=${input.jobOfferId}`,
       };
 
@@ -1079,4 +1079,19 @@ function interviewLink(interviewId?: string): string {
  */
 function subscriptionLink(focus: string): string {
   return `/app/subscription?period=${encodeURIComponent(focus)}`;
+}
+
+/** How a « Test pratique » ended, in the team's notification. */
+function testSubmittedBody(
+  result: 'SUBMITTED' | 'TIME_UP' | 'LEFT_PAGE',
+  workerName: string,
+  jobTitle: string,
+): string {
+  if (result === 'LEFT_PAGE') {
+    return `${workerName} a quitté la page du test${quoted(jobTitle)} : le test est terminé et ses réponses enregistrées sont notées.`;
+  }
+  if (result === 'TIME_UP') {
+    return `Le temps du test de ${workerName}${quoted(jobTitle)} est écoulé : ses réponses enregistrées sont notées.`;
+  }
+  return `${workerName} a terminé le test${quoted(jobTitle)}.`;
 }
