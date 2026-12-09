@@ -418,9 +418,14 @@ export class MobileRecommendationController {
     const profileId = req.user.profileId;
     await this.assertEmployer(profileId, workerId);
 
+    // The employer pays it: their country's fee (contact-fees.ts).
+    const employer = await this.prisma.profile.findUnique({
+      where: { id: profileId },
+      select: { country_code: true },
+    });
     const [hydrated, recommendationFee, walletBalance] = await Promise.all([
       this.hydrate([{ id: workerId, score: 0 }], { skipEligibility: true }),
-      this.systemConfig.getRecommendationContactFee(),
+      this.systemConfig.getRecommendationContactFee(employer?.country_code),
       this.wallet.getProfileWalletBalance(profileId),
     ]);
     const worker = hydrated[0];

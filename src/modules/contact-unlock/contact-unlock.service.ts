@@ -536,6 +536,8 @@ export class ContactUnlockService {
         employer_unlock_paid: true,
         scheduled_at: true,
         deleted_at: true,
+        country_code: true,
+        employer: { select: { country_code: true } },
       },
     });
     // Archived by the team: no contact is unlocked on it (#858).
@@ -543,7 +545,10 @@ export class ContactUnlockService {
       throw new NotFoundException('Offre introuvable');
     }
 
-    const fees = await this.systemConfig.getContactUnlockFees();
+    // The offer's country sets both sides' fees (the employer's without one).
+    const fees = await this.systemConfig.getContactUnlockFees(
+      jobOffer.country_code ?? jobOffer.employer.country_code,
+    );
     // Hard deadline: 2h before job starts (so both parties can exchange contacts in time).
     // Soft window: expiryHours from SystemConfig (default 48h) from now.
     // Whichever is sooner is used; minimum 2h from now if job is imminent.

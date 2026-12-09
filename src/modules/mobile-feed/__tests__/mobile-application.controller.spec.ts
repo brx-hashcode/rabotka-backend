@@ -25,7 +25,7 @@ describe('MobileApplicationController — pre-acceptance quote', () => {
   let controller: MobileApplicationController;
   let prisma: {
     profile: { findUnique: jest.Mock };
-    jobOffer: { count: jest.Mock };
+    jobOffer: { count: jest.Mock; findUnique: jest.Mock };
   };
   let applicationService: { findById: jest.Mock };
   let contactUnlock: { getByApplicationId: jest.Mock };
@@ -41,8 +41,14 @@ describe('MobileApplicationController — pre-acceptance quote', () => {
           .mockResolvedValueOnce({ profile_type: ProfileType.EMPLOYER })
           .mockResolvedValue({ portfolio_slug: 'awa-m' }),
       },
-      // The offer is live.
-      jobOffer: { count: jest.fn().mockResolvedValue(1) },
+      // The offer is live, in DR Congo: its country prices the unlock.
+      jobOffer: {
+        count: jest.fn().mockResolvedValue(1),
+        findUnique: jest.fn().mockResolvedValue({
+          country_code: 'CD',
+          employer: { country_code: 'CG' },
+        }),
+      },
     };
     applicationService = {
       findById: jest.fn().mockResolvedValue(applicationRow()),
@@ -83,6 +89,8 @@ describe('MobileApplicationController — pre-acceptance quote', () => {
 
     expect(detail.unlock).toBeNull();
     expect(detail.quote).toEqual({ employerFee: 500, walletBalance: 1200 });
+    // The offer's country, not the employer's.
+    expect(systemConfig.getContactUnlockFees).toHaveBeenCalledWith('CD');
   });
 
   it('stops quoting once the attempt carries the real amount', async () => {
@@ -126,8 +134,14 @@ describe('MobileApplicationController — payMobile double-charge guard', () => 
           .mockResolvedValueOnce({ profile_type: ProfileType.EMPLOYER })
           .mockResolvedValue({ portfolio_slug: 'awa-m' }),
       },
-      // The offer is live.
-      jobOffer: { count: jest.fn().mockResolvedValue(1) },
+      // The offer is live, in DR Congo: its country prices the unlock.
+      jobOffer: {
+        count: jest.fn().mockResolvedValue(1),
+        findUnique: jest.fn().mockResolvedValue({
+          country_code: 'CD',
+          employer: { country_code: 'CG' },
+        }),
+      },
     };
     const applicationService = {
       findById: jest.fn().mockResolvedValue(applicationRow()),

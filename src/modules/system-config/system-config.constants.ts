@@ -4,6 +4,7 @@ import {
   WELCOME_CREDITS_KEY,
 } from './welcome-credits';
 import { INTERVIEW_PRACTICE_PRICES_KEY } from './interview-practice-prices';
+import { CONTACT_FEES_KEY } from './contact-fees';
 
 export interface ConfigDefault {
   key: string;
@@ -206,6 +207,15 @@ export const DEFAULT_SYSTEM_CONFIGS: ConfigDefault[] = [
     value: '1000',
     category: ConfigCategory.FEES,
     label: 'Frais contact depuis recommandation – Employeur (FCFA)',
+    isSecret: false,
+  },
+  // Per country (contact-fees.ts): the unlock and recommendation fees of a
+  // country, over the defaults above. Empty: every country pays the defaults.
+  {
+    key: CONTACT_FEES_KEY,
+    value: '{}',
+    category: ConfigCategory.FEES,
+    label: 'Frais de contact par pays (XAF)',
     isSecret: false,
   },
   // Per country (welcome-credits.ts). A country absent from the table gets

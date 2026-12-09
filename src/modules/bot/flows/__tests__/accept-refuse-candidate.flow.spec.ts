@@ -322,6 +322,8 @@ describe('the unlock fee, said in the employer’s currency', () => {
           worker_id: 'worker-1',
           job_offer_id: 'offer-1',
           application_id: APP_ID,
+          // The offer's country's fee, set when the attempt was made.
+          employer_amount: 500,
         }),
       } as unknown as AcceptRefuseContext['contactUnlockService'],
       systemConfigService: {
