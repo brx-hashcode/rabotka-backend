@@ -1162,4 +1162,44 @@ describe('ContactUnlockService', () => {
       );
     });
   });
+
+  describe('an offer without a number of posts', () => {
+    type Leftovers = {
+      rejectLeftoversIfOfferFilled(id: string): Promise<string[]>;
+    };
+
+    it('is never full: nobody waiting is refused for it', async () => {
+      const tx = prisma._txMock;
+      tx.jobOffer.findUnique.mockResolvedValue({
+        quantity: null,
+        status: 'PARTIALLY_FILLED',
+      });
+      tx.application.count.mockResolvedValue(25);
+
+      const rejected = await (
+        service as unknown as Leftovers
+      ).rejectLeftoversIfOfferFilled('o1');
+
+      expect(rejected).toEqual([]);
+      expect(tx.jobOffer.update).not.toHaveBeenCalled();
+      expect(tx.application.updateMany).not.toHaveBeenCalled();
+    });
+
+    it('still fills an offer with a number once it is reached', async () => {
+      const tx = prisma._txMock;
+      tx.jobOffer.findUnique.mockResolvedValue({
+        quantity: 2,
+        status: 'PARTIALLY_FILLED',
+      });
+      tx.application.count.mockResolvedValue(2);
+
+      await (service as unknown as Leftovers).rejectLeftoversIfOfferFilled(
+        'o1',
+      );
+
+      expect(tx.jobOffer.update).toHaveBeenCalledWith(
+        expect.objectContaining({ data: { status: 'FILLED' } }),
+      );
+    });
+  });
 });

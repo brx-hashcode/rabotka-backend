@@ -4,7 +4,11 @@ import {
   JobOfferStatus,
   Prisma,
 } from '@prisma/client';
-import { takenSeats } from '../../job-offer/utils/offer-seats';
+import {
+  seatsFull,
+  statusForSeats,
+  takenSeats,
+} from '../../job-offer/utils/offer-seats';
 
 /** Statuses in which an offer still takes candidates on. */
 export const RECRUITING: JobOfferStatus[] = [
@@ -15,7 +19,7 @@ export const RECRUITING: JobOfferStatus[] = [
 /**
  * « Retenir » an outside candidate inside the caller's transaction: the offer
  * row locked, a free post checked, the application RETAINED and the offer
- * FILLED or PARTIALLY_FILLED. Shared by the button and by a candidate's
+ * FILLED or PARTIALLY_FILLED (never FILLED without a number of posts). Shared by the button and by a candidate's
  * « J'accepte » on a proposition, so both take a seat the same way.
  */
 export async function retainSeat(
@@ -32,7 +36,8 @@ export async function retainSeat(
     throw new BadRequestException('Cette offre ne recrute plus.');
   }
   const taken = (await takenSeats(tx, offerId)) + 1;
-  if (taken > offer.quantity) {
+  // Without a number of posts (quantity null) there is no last post.
+  if (seatsFull(taken - 1, offer.quantity)) {
     throw new ConflictException(
       'Tous les postes de cette offre sont déjà pourvus.',
     );
@@ -46,11 +51,6 @@ export async function retainSeat(
   });
   await tx.jobOffer.update({
     where: { id: offerId },
-    data: {
-      status:
-        taken >= offer.quantity
-          ? JobOfferStatus.FILLED
-          : JobOfferStatus.PARTIALLY_FILLED,
-    },
+    data: { status: statusForSeats(taken, offer.quantity) },
   });
 }

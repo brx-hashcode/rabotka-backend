@@ -35,6 +35,7 @@ import {
   WalletTransactionType,
 } from '@prisma/client';
 import { isTerminalJobOfferStatus } from '../job-offer/utils/job-offer-status.util';
+import { seatsFull, statusForSeats } from '../job-offer/utils/offer-seats';
 import { cancellationPatch } from '../application/application.constants';
 import { PrismaService } from '../../common/services/prisma/prisma.service';
 import { isEmployerCoveredAtJobLevel } from './employer-coverage';
@@ -245,13 +246,12 @@ export class ContactUnlockService {
     );
   }
 
+  /** Null quantity: a business offer with no number of posts, never full. */
   private jobOfferStatusFromRemainingAccepted(
     remainingAccepted: number,
-    quantity: number,
+    quantity: number | null,
   ): JobOfferStatus {
-    if (remainingAccepted >= quantity) return JobOfferStatus.FILLED;
-    if (remainingAccepted > 0) return JobOfferStatus.PARTIALLY_FILLED;
-    return JobOfferStatus.ACTIVE;
+    return statusForSeats(remainingAccepted, quantity);
   }
 
   /**
@@ -605,7 +605,7 @@ export class ContactUnlockService {
   private async syncWaitingPaymentApplicationAfterUnlockExpiry(params: {
     applicationId: string;
     jobOfferId: string;
-    quantity: number;
+    quantity: number | null;
   }): Promise<void> {
     await this.prisma.$transaction(async (tx) => {
       const app = await tx.application.findUnique({
@@ -900,7 +900,8 @@ export class ContactUnlockService {
       const acceptedCount = await tx.application.count({
         where: { job_offer_id: jobOfferId, status: ApplicationStatus.ACCEPTED },
       });
-      if (acceptedCount < (offer.quantity ?? 1)) return [];
+      // No number of posts: never full, nobody refused for it.
+      if (!seatsFull(acceptedCount, offer.quantity)) return [];
 
       if (offer.status !== JobOfferStatus.FILLED) {
         await tx.jobOffer.update({
@@ -1171,7 +1172,7 @@ export class ContactUnlockService {
           },
         },
       });
-      const quantity = attempt.job_offer.quantity ?? 1;
+      const quantity = attempt.job_offer.quantity;
       const offerStatus = this.jobOfferStatusFromRemainingAccepted(
         remainingAccepted,
         quantity,
@@ -1426,7 +1427,7 @@ export class ContactUnlockService {
         await this.syncWaitingPaymentApplicationAfterUnlockExpiry({
           applicationId: attempt.application_id,
           jobOfferId: attempt.job_offer_id,
-          quantity: attempt.job_offer.quantity ?? 1,
+          quantity: attempt.job_offer.quantity,
         });
 
         this.logger.log(

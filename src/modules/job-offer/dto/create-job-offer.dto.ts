@@ -223,11 +223,17 @@ export class CreateJobOfferDto extends LocationDto {
   @IsUUID()
   hiring_manager_member_id?: string;
 
-  @ApiProperty({ example: 2, description: 'Number of persons needed' })
+  @ApiPropertyOptional({
+    example: 2,
+    nullable: true,
+    description:
+      'Number of persons needed. Required except on a business offer, where null leaves it open: no limit, the offer stays open until closed.',
+  })
+  @IsOptional()
   @IsInt()
   @Min(1, { message: 'Au moins 1 personne requise' })
   @Max(100, { message: 'Maximum 100 personnes' })
-  quantity!: number;
+  quantity?: number | null;
 
   @ApiPropertyOptional({
     type: [OfferQuestionDto],

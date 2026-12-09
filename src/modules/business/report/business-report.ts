@@ -13,7 +13,8 @@ import type { BusinessStats } from '../business-stats';
 export type ReportOffer = {
   title: string;
   status: JobOfferStatus;
-  positions: number;
+  /** Null: no number of posts set. */
+  positions: number | null;
   received: number;
   hired: number;
 };
@@ -187,7 +188,7 @@ export function buildReportHtml(input: ReportInput): string {
           <td style="${TD}">${OFFER_STATUS_LABEL[o.status]}</td>
           <td style="${TD_NUM}">${count(o.received)}</td>
           <td style="${TD_NUM}">${count(o.hired)}</td>
-          <td style="${TD_NUM}">${count(o.positions)}</td>
+          <td style="${TD_NUM}">${o.positions === null ? 'Non précisé' : count(o.positions)}</td>
         </tr>`,
           )
           .join('')}</tbody>
