@@ -70,6 +70,8 @@ async function main() {
   let walletSkipped = 0;
 
   for (const payment of walletPayments) {
+    // A payment made without an account has nobody to invoice.
+    if (!payment.profile_id) continue;
     // Double-check idempotency
     const exists = await prisma.invoice.findUnique({
       where: { payment_id: payment.id },
@@ -123,6 +125,8 @@ async function main() {
   let prSkipped = 0;
 
   for (const pr of paymentRequests) {
+    // A payment made without an account has nobody to invoice.
+    if (!pr.profile_id) continue;
     const exists = await prisma.invoice.findUnique({
       where: { payment_request_id: pr.id },
     });

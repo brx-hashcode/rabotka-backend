@@ -51,6 +51,9 @@ export function resolvePaymentType(
     case PaymentRequestType.PENALTY_RESOLUTION:
       return PaymentType.PENALTY;
 
+    case PaymentRequestType.INTERVIEW_PRACTICE:
+      return PaymentType.INTERVIEW_PRACTICE;
+
     default: {
       // `requestType` is nullable on the model, and requests predating the
       // column carry null — those really were penalties, which is why the

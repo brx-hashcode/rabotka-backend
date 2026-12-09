@@ -1288,6 +1288,160 @@ describe('PaymentRequestService', () => {
   });
 
   /**
+   * « S'entraîner à l'entretien » bought from an invitation link: a payment
+   * with no account behind it. The money is booked like any other; nothing
+   * that reaches a profile runs.
+   */
+  describe('a payment made without an account', () => {
+    const guestRequest = (overrides: Record<string, unknown> = {}) => ({
+      ...makeRequest(PaymentRequestStatus.PENDING),
+      profile_id: null,
+      profile: null,
+      amount: 1000,
+      request_type: PaymentRequestType.INTERVIEW_PRACTICE,
+      contact_unlock_attempt_id: null,
+      recommendation_worker_id: null,
+      description: 'Entraînement à l’entretien — Comptable',
+      gateway_payment_ref: 'gw-ref-guest',
+      interview_id: 'interview-1',
+      payer_email: 'candidate@example.com',
+      phone: '+242060000000',
+      operator: 'MTN_MOMO_COG',
+      gateway: 'PAWAPAY',
+      ...overrides,
+    });
+
+    it('books the payment and publishes it, without anyone to notify', async () => {
+      (prisma.paymentRequest.findUnique as jest.Mock).mockResolvedValue(
+        guestRequest(),
+      );
+      const txMock = {
+        paymentRequest: {
+          updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        },
+        payment: { create: jest.fn().mockResolvedValue({}) },
+        walletTransaction: { create: jest.fn().mockResolvedValue({}) },
+        wallet: { update: jest.fn().mockResolvedValue({}) },
+        domainEvent: { create: jest.fn().mockResolvedValue({}) },
+      };
+      (prisma.$transaction as jest.Mock).mockImplementation((cb) =>
+        typeof cb === 'function' ? cb(txMock) : [],
+      );
+
+      await service.processApprovedPaymentById(REQUEST_ID);
+
+      expect(txMock.payment.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          type: 'INTERVIEW_PRACTICE',
+          profile_id: null,
+          amount: 1000,
+        }),
+      });
+      expect(txMock.domainEvent.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          type: 'payment.approved',
+          payload: {
+            paymentRequestId: REQUEST_ID,
+            requestType: 'INTERVIEW_PRACTICE',
+            profileId: null,
+          },
+        }),
+      });
+      const emit = (service as any).eventEmitter.emit as jest.Mock;
+      expect(inAppNotifications(emit, 'PAYMENT_SUCCEEDED')).toHaveLength(0);
+      // The admins still hear of it, about the payment rather than a profile.
+      expect(emit).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          entityType: 'payment_request',
+          entityId: REQUEST_ID,
+        }),
+      );
+      // No invoice: InterviewPracticeService sends the receipt.
+      expect((service as any).invoiceService.create).not.toHaveBeenCalled();
+      expect((service as any).mailService.sendMail).not.toHaveBeenCalled();
+    });
+
+    it('tells nobody in-app when it fails: the pay screen shows it', async () => {
+      (prisma.paymentRequest.findFirst as jest.Mock).mockResolvedValue(
+        guestRequest(),
+      );
+      (prisma.paymentRequest as any).updateMany = jest
+        .fn()
+        .mockResolvedValue({ count: 1 });
+      (prisma as any).payment = { create: jest.fn().mockResolvedValue({}) };
+      (service as any).paymentGateway.handleWebhookPayload = jest
+        .fn()
+        .mockResolvedValue({
+          gatewayRef: 'gw-ref-guest',
+          status: 'FAILED',
+          transactionId: null,
+        });
+
+      await service.handlePaymentCallback({ status: 'FAILED' });
+
+      const emit = (service as any).eventEmitter.emit as jest.Mock;
+      expect(inAppNotifications(emit, 'PAYMENT_FAILED')).toHaveLength(0);
+      expect((prisma as any).payment.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          type: 'INTERVIEW_PRACTICE',
+          profile_id: null,
+        }),
+      });
+    });
+
+    it('takes the pay page country from the interview', async () => {
+      (prisma.paymentRequest.findUnique as jest.Mock).mockResolvedValue(
+        guestRequest(),
+      );
+      (prisma as any).interview = {
+        findUnique: jest.fn().mockResolvedValue({
+          offer: { country_code: 'CD' },
+          business: { profile: { country_code: 'CG' } },
+        }),
+      };
+      configService.get.mockReturnValue('PAWAPAY');
+
+      const page = await service.getByToken(TOKEN);
+
+      expect(page.payerCountryCode).toBe('CD');
+      expect(page.profileName).toBe('Paiement sans compte');
+    });
+
+    it('creates one only for a practice session', async () => {
+      (prisma.paymentRequest.create as jest.Mock).mockResolvedValue({});
+      await expect(
+        service.createPaymentUrl(
+          null,
+          1000,
+          'x',
+          PaymentRequestType.WALLET_TOP_UP,
+        ),
+      ).rejects.toThrow();
+
+      await service.createPaymentUrl(
+        null,
+        1000,
+        'Entraînement',
+        PaymentRequestType.INTERVIEW_PRACTICE,
+        {
+          interviewId: 'interview-1',
+          payerEmail: 'candidate@example.com',
+          urlFor: (t) => t,
+        },
+      );
+      expect(prisma.paymentRequest.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          profile_id: null,
+          interview_id: 'interview-1',
+          payer_email: 'candidate@example.com',
+          request_type: 'INTERVIEW_PRACTICE',
+        }),
+      });
+    });
+  });
+
+  /**
    * Pentest A2-F04 (#860): a penalty link priced for one penalty, paid later,
    * cleared every penalty the profile had by then — including those issued
    * after the link was created.

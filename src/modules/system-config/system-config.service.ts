@@ -27,6 +27,11 @@ import {
   type WelcomeCreditTable,
   parseWelcomeCredits,
 } from './welcome-credits';
+import {
+  INTERVIEW_PRACTICE_PRICES_KEY,
+  parseInterviewPracticePrices,
+  type InterviewPracticePriceTable,
+} from './interview-practice-prices';
 import { SOCIAL_NETWORKS } from '../mail/templates/social-icons-asset';
 import {
   RULES_DEFAULTS,
@@ -394,6 +399,13 @@ export class SystemConfigService implements OnModuleInit {
     if (key === WELCOME_CREDITS_KEY) {
       try {
         parseWelcomeCredits(value);
+      } catch (err) {
+        throw new BadRequestException((err as Error).message);
+      }
+    }
+    if (key === INTERVIEW_PRACTICE_PRICES_KEY) {
+      try {
+        parseInterviewPracticePrices(value);
       } catch (err) {
         throw new BadRequestException((err as Error).message);
       }
@@ -1363,6 +1375,22 @@ export class SystemConfigService implements OnModuleInit {
    * value that no longer parses pays nobody and says so in the logs, rather
    * than falling back to a default nobody chose.
    */
+  /**
+   * The practice session price table (XAF per country). A stored value that
+   * no longer parses prices nothing, and says so in the logs.
+   */
+  async getInterviewPracticePrices(): Promise<InterviewPracticePriceTable> {
+    const raw = await this.get(INTERVIEW_PRACTICE_PRICES_KEY, '{}');
+    try {
+      return parseInterviewPracticePrices(raw);
+    } catch (err) {
+      this.logger.error(
+        `${INTERVIEW_PRACTICE_PRICES_KEY} is invalid, practice sessions are unpriced: ${(err as Error).message}`,
+      );
+      return {};
+    }
+  }
+
   async getWelcomeCredits(): Promise<WelcomeCreditTable> {
     const raw = await this.get(
       WELCOME_CREDITS_KEY,

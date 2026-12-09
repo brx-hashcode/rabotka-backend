@@ -67,6 +67,8 @@ export const PRACTICAL_TEST_QUEUE = 'practical-test-queue';
 export const CANDIDATE_SEARCH_QUEUE = 'candidate-search-queue';
 /** « Réponse vocale »: recordings written out by speech-to-text, a few a minute. */
 export const ANSWER_TRANSCRIBE_QUEUE = 'answer-transcribe-queue';
+/** « S'entraîner à l'entretien »: debriefs written, failed ones tried again, old sessions deleted. */
+export const INTERVIEW_PRACTICE_QUEUE = 'interview-practice-queue';
 
 @Module({})
 export class QueueModule {

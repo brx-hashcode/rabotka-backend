@@ -3,6 +3,7 @@ import {
   DEFAULT_WELCOME_CREDITS,
   WELCOME_CREDITS_KEY,
 } from '../../src/modules/system-config/welcome-credits';
+import { INTERVIEW_PRACTICE_PRICES_KEY } from '../../src/modules/system-config/interview-practice-prices';
 
 export interface ConfigDefault {
   key: string;
@@ -197,6 +198,13 @@ export const DEFAULT_SYSTEM_CONFIGS: ConfigDefault[] = [
     value: JSON.stringify(DEFAULT_WELCOME_CREDITS),
     category: ConfigCategory.FEES,
     label: 'Crédit de bienvenue par pays (XAF)',
+    isSecret: false,
+  },
+  {
+    key: INTERVIEW_PRACTICE_PRICES_KEY,
+    value: '{}',
+    category: ConfigCategory.FEES,
+    label: 'Entraînement à l’entretien, séance supplémentaire par pays (XAF)',
     isSecret: false,
   },
   {

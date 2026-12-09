@@ -34,6 +34,7 @@ export function paymentFailedNotification(request: {
   profile_id: string;
   amount: unknown;
   request_type?: PaymentRequestType | null;
+  interview_id?: string | null;
   charged_currency?: string | null;
   charged_amount?: unknown;
 }): ProfileNotificationEventPayload {
@@ -45,6 +46,7 @@ export function paymentFailedNotification(request: {
       type: 'PAYMENT_FAILED',
       ...paymentAmount(request),
       kind: paymentKindOf(request.request_type),
+      interviewId: request.interview_id ?? null,
     },
   };
 }

@@ -18,7 +18,8 @@ export type PaymentKind =
   | 'PENALTY'
   | 'CONTACT_UNLOCK'
   | 'RECOMMENDATION_CONTACT'
-  | 'BUSINESS_SUBSCRIPTION';
+  | 'BUSINESS_SUBSCRIPTION'
+  | 'INTERVIEW_PRACTICE';
 
 export function paymentKindOf(
   requestType: PaymentRequestType | null | undefined,
@@ -33,6 +34,8 @@ export function paymentKindOf(
     case PaymentRequestType.BUSINESS_SUBSCRIPTION:
     case PaymentRequestType.BUSINESS_CREDIT_PACK:
       return 'BUSINESS_SUBSCRIPTION';
+    case PaymentRequestType.INTERVIEW_PRACTICE:
+      return 'INTERVIEW_PRACTICE';
     default:
       // Null predates the column and was always a penalty — same fallback as
       // `resolvePaymentType`.
@@ -217,6 +220,8 @@ export type NotificationInput =
       currency?: string | null;
       /** `amount` as the recipient reads it (ProfileNotificationService). */
       money?: string;
+      /** INTERVIEW_PRACTICE: the invitation, whose practice page it opens. */
+      interviewId?: string | null;
     }
   | { type: 'CLAIM_COMMENTED'; claimId: string; claimTitle: string }
   | {
@@ -491,10 +496,17 @@ const PAYMENT_LABEL: Record<PaymentKind, string> = {
   CONTACT_UNLOCK: 'le déblocage du contact',
   RECOMMENDATION_CONTACT: 'le déblocage du contact',
   BUSINESS_SUBSCRIPTION: 'votre abonnement Rabotka Business',
+  INTERVIEW_PRACTICE: 'votre entraînement à l’entretien',
 };
 
-function paymentLink(kind: PaymentKind, failed: boolean): string {
+function paymentLink(
+  kind: PaymentKind,
+  failed: boolean,
+  interviewId?: string | null,
+): string {
   if (kind === 'PENALTY' && failed) return '/penalites/paiement';
+  if (kind === 'INTERVIEW_PRACTICE' && interviewId)
+    return `/entretiens/${interviewId}/entrainement`;
   // The business dashboard's page, not the client app's wallet.
   if (kind === 'BUSINESS_SUBSCRIPTION') return '/espace/abonnement';
   return '/portefeuille';
@@ -746,14 +758,14 @@ export function renderNotification(
       return {
         title: 'Paiement confirmé',
         body: `Votre paiement de ${input.money ?? fcfa(input.amount)} pour ${PAYMENT_LABEL[input.kind]} a été confirmé.`,
-        link: paymentLink(input.kind, false),
+        link: paymentLink(input.kind, false, input.interviewId),
       };
 
     case 'PAYMENT_FAILED':
       return {
         title: 'Paiement échoué',
         body: `Votre paiement de ${input.money ?? fcfa(input.amount)} pour ${PAYMENT_LABEL[input.kind]} n’a pas abouti. Vous pouvez réessayer.`,
-        link: paymentLink(input.kind, true),
+        link: paymentLink(input.kind, true, input.interviewId),
       };
 
     case 'NEW_MESSAGE':

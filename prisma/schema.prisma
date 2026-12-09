@@ -210,6 +210,7 @@ enum PaymentType {
   CONTACT_UNLOCK
   WALLET_TOP_UP
   BUSINESS_SUBSCRIPTION
+  INTERVIEW_PRACTICE
 }
 
 enum PaymentFlow {
@@ -272,6 +273,10 @@ enum WalletTransactionType {
   MOBILE_MONEY_WITHDRAWAL
   TOP_UP_CREDIT
   REFERRAL_CREDIT
+  /// A worker's « S'entraîner à l'entretien » session paid from the wallet,
+  /// and the system wallet's side of it.
+  INTERVIEW_PRACTICE_DEBIT
+  INTERVIEW_PRACTICE_PAYMENT
 }
 
 /// Lifecycle of one referral. Four of the five states mean "no money moved",
@@ -330,6 +335,8 @@ enum PaymentRequestType {
   BUSINESS_SUBSCRIPTION
   /// A pack of credits bought on top of the plan (BusinessCredit).
   BUSINESS_CREDIT_PACK
+  /// One more « S'entraîner à l'entretien » session for an invitation.
+  INTERVIEW_PRACTICE
 }
 
 enum ClaimStatus {
@@ -1813,7 +1820,8 @@ model Payment {
   created_at     DateTime      @default(now())
   updated_at     DateTime      @updatedAt
   type           PaymentType
-  profile_id     String        @db.Uuid
+  /// Null only for a payment made without an account (INTERVIEW_PRACTICE).
+  profile_id     String?       @db.Uuid
   amount         Decimal       @db.Decimal(10, 2)
   payment_method PaymentMethod
   transaction_id String        @unique
@@ -1821,7 +1829,7 @@ model Payment {
   paid_at        DateTime?
   description    String?
 
-  profile Profile  @relation(fields: [profile_id], references: [id], onDelete: Cascade)
+  profile Profile? @relation(fields: [profile_id], references: [id], onDelete: Cascade)
   invoice Invoice?
 
   @@index([transaction_id], name: "idx_payment_transaction")
@@ -2147,7 +2155,9 @@ model PaymentRequest {
   id                        String               @id @default(uuid()) @db.Uuid
   created_at                DateTime             @default(now())
   updated_at                DateTime             @updatedAt
-  profile_id                String               @db.Uuid
+  /// The payer. Null only for a payment made without an account: an
+  /// INTERVIEW_PRACTICE session bought from an interview invitation link.
+  profile_id                String?              @db.Uuid
   token                     String               @unique
   status                    PaymentRequestStatus @default(PENDING)
   payment_reference         String?
@@ -2186,8 +2196,13 @@ model PaymentRequest {
   /// is its XAF value, what the wallet receives. Null otherwise.
   quoted_currency           String?              @db.VarChar(3)
   quoted_amount             Decimal?             @db.Decimal(14, 2)
+  /// INTERVIEW_PRACTICE: the invitation a practice session is bought for.
+  interview_id              String?              @db.Uuid
+  /// Where the receipt goes when there is no profile (the invitation's address).
+  payer_email               String?
 
-  profile    Profile   @relation(fields: [profile_id], references: [id], onDelete: Cascade)
+  profile    Profile?   @relation(fields: [profile_id], references: [id], onDelete: Cascade)
+  interview  Interview? @relation(fields: [interview_id], references: [id], onDelete: SetNull)
   invoice    Invoice?
   referral   Referral?
   deleted_at DateTime? @db.Timestamptz
@@ -2197,6 +2212,7 @@ model PaymentRequest {
   @@index([status], name: "idx_payment_request_status")
   @@index([request_type], name: "idx_payment_request_type")
   @@index([deleted_at], name: "idx_payment_request_deleted_at")
+  @@index([interview_id], name: "idx_payment_request_interview")
   @@map("payment_requests")
 }
 
@@ -2568,6 +2584,7 @@ enum InvoiceReason {
   WALLET_TOP_UP
   BUSINESS_SUBSCRIPTION
   BUSINESS_CREDIT_PACK
+  INTERVIEW_PRACTICE
   OTHER
 }
 
@@ -4166,6 +4183,11 @@ model Interview {
   /// When the call really began: the business joined it (the visio page
   /// says so). The compte rendu tells the times held, not only those planned.
   call_started_at    DateTime? @db.Timestamptz
+  /// « S'entraîner à l'entretien »: the candidate's practice sessions with
+  /// the AI. The candidate's alone: never shown to the business.
+  practices          InterviewPractice[]
+  practice_purchases InterviewPracticePurchase[]
+  payment_requests   PaymentRequest[]
 
   @@index([business_id, starts_at], name: "idx_interview_business_starts")
   @@index([status, starts_at], name: "idx_interview_status_starts")
@@ -4191,6 +4213,73 @@ model InterviewGuest {
 
   @@unique([interview_id, email], name: "interview_guest_email")
   @@map("interview_guests")
+}
+
+enum InterviewPracticeStatus {
+  IN_PROGRESS
+  /// The 5 answers are in; the debrief is written (or being written).
+  DONE
+}
+
+/// One « S'entraîner à l'entretien » session: 5 questions the AI asks aloud,
+/// the candidate's recorded answers (kept as text only), and a debrief. The
+/// candidate's alone: no business route ever reads it.
+model InterviewPractice {
+  id               String                  @id @default(uuid()) @db.Uuid
+  created_at       DateTime                @default(now()) @db.Timestamptz
+  interview_id     String                  @db.Uuid
+  status           InterviewPracticeStatus @default(IN_PROGRESS)
+  /// 'fr' or 'en': the offer's language.
+  language         String                  @db.VarChar(2)
+  /// The questions, in order: [{ text }].
+  questions        Json
+  /// { score, answers: [{ good, improve }], tips: [] } once written.
+  debrief          Json?
+  score            Int?
+  finished_at      DateTime?               @db.Timestamptz
+  /// Tries at writing the debrief; given up at 3.
+  debrief_attempts Int                     @default(0)
+
+  interview Interview                 @relation(fields: [interview_id], references: [id], onDelete: Cascade)
+  answers   InterviewPracticeAnswer[]
+
+  @@index([interview_id, created_at], name: "idx_interview_practice_interview")
+  @@index([status], name: "idx_interview_practice_status")
+  @@map("interview_practices")
+}
+
+/// An answer to one practice question: its transcript; the recording is
+/// thrown away once transcribed.
+model InterviewPracticeAnswer {
+  id          String   @id @default(uuid()) @db.Uuid
+  created_at  DateTime @default(now()) @db.Timestamptz
+  practice_id String   @db.Uuid
+  index       Int
+  transcript  String   @db.Text
+  seconds     Int
+
+  practice InterviewPractice @relation(fields: [practice_id], references: [id], onDelete: Cascade)
+
+  @@unique([practice_id, index], name: "uq_interview_practice_answer")
+  @@map("interview_practice_answers")
+}
+
+/// One more practice session bought for an invitation: by mobile money (its
+/// payment request, once approved) or from a worker's wallet.
+model InterviewPracticePurchase {
+  id                 String        @id @default(uuid()) @db.Uuid
+  created_at         DateTime      @default(now()) @db.Timestamptz
+  interview_id       String        @db.Uuid
+  /// Unique: a payment approved twice (webhook and poller) buys one session.
+  payment_request_id String?       @unique @db.Uuid
+  /// XAF, as charged.
+  amount             Decimal       @db.Decimal(10, 2)
+  method             PaymentMethod
+
+  interview Interview @relation(fields: [interview_id], references: [id], onDelete: Cascade)
+
+  @@index([interview_id], name: "idx_interview_practice_purchase_interview")
+  @@map("interview_practice_purchases")
 }
 
 /// One sentence of an interview's transcription, as the speaker's own

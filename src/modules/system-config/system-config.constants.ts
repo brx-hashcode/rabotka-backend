@@ -3,6 +3,7 @@ import {
   DEFAULT_WELCOME_CREDITS,
   WELCOME_CREDITS_KEY,
 } from './welcome-credits';
+import { INTERVIEW_PRACTICE_PRICES_KEY } from './interview-practice-prices';
 
 export interface ConfigDefault {
   key: string;
@@ -214,6 +215,15 @@ export const DEFAULT_SYSTEM_CONFIGS: ConfigDefault[] = [
     value: JSON.stringify(DEFAULT_WELCOME_CREDITS),
     category: ConfigCategory.FEES,
     label: 'Crédit de bienvenue par pays (XAF)',
+    isSecret: false,
+  },
+  // Per country (interview-practice-prices.ts): one more « S'entraîner à
+  // l'entretien » session. Empty: no country priced, extra sessions free.
+  {
+    key: INTERVIEW_PRACTICE_PRICES_KEY,
+    value: '{}',
+    category: ConfigCategory.FEES,
+    label: 'Entraînement à l’entretien, séance supplémentaire par pays (XAF)',
     isSecret: false,
   },
   // Business subscriptions. The plans themselves (prices, quotas) are the
