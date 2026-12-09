@@ -430,7 +430,7 @@ export function externalAsStats(a: {
     viewed_at: a.viewed_at,
     accepted_at: a.retained_at,
     rejected_at: a.refused_at,
-    source: a.source ?? 'carrieres',
+    source: a.source ?? 'careers',
     referrer: a.referrer ?? null,
     rejection_source:
       a.refusal_message === CLOSED_OFFER_REFUSAL

@@ -8,7 +8,7 @@ import type { Prisma, PrismaClient } from '@prisma/client';
  */
 
 /** The source kept on an application that came through someone's link. */
-export const REFERRAL_SOURCE = 'cooptation';
+export const REFERRAL_SOURCE = 'referral';
 
 /** No 0/o, 1/l/i: a code read aloud or retyped stays right. */
 const CODE_ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789';
@@ -37,17 +37,34 @@ export function referrerCodeOf(
 
 /**
  * Where an application came from, once its source is read: a referrer's link
- * becomes « cooptation », with the referrer when they are still on this
+ * becomes `referral` (« Cooptation »), with the referrer when they are still on this
  * business's list. A link of someone removed, or of another business, still
  * counts as cooptation, with nobody named.
  */
+/**
+ * The French source keys stored before 2026-12-09, and their English ones
+ * (migration 20261209180000_english_application_sources renamed the rows).
+ * A page opened before still sends the old key once.
+ */
+const LEGACY_SOURCES: Record<string, string> = {
+  alerte: 'alert',
+  carrieres: 'careers',
+  cooptation: REFERRAL_SOURCE,
+};
+
+/** A source key in English. */
+export function englishSource(source: string): string {
+  return LEGACY_SOURCES[source] ?? source;
+}
+
 export async function resolveReferral(
   db: Pick<PrismaClient | Prisma.TransactionClient, 'businessReferrer'>,
   businessId: string,
   source: string | null | undefined,
 ): Promise<{ source: string | null; referrerId: string | null }> {
   const code = referrerCodeOf(source);
-  if (!code) return { source: source ?? null, referrerId: null };
+  if (!code)
+    return { source: source ? englishSource(source) : null, referrerId: null };
   const referrer = await db.businessReferrer.findFirst({
     where: { code, business_id: businessId, archived_at: null },
     select: { id: true },

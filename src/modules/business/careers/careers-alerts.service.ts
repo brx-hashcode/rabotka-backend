@@ -275,7 +275,7 @@ export class CareersAlertsService {
       for (const d of due) {
         const list: DigestOffer[] = d.offers.map((o) => ({
           title: o.title,
-          url: `${businessSiteUrl()}/careers/${encodeURIComponent(slug)}/${encodeURIComponent(o.reference)}?source=alerte`,
+          url: `${businessSiteUrl()}/careers/${encodeURIComponent(slug)}/${encodeURIComponent(o.reference)}?source=alert`,
           employmentType: o.employment_type,
           isRemote: o.is_remote,
           city: o.city,
