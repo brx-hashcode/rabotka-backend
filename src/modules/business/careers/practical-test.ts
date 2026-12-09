@@ -22,6 +22,11 @@ export const TEST_ANSWER_MAX = 40;
 /** Late by a network hiccup, not by choice: a hand-in this close still counts. */
 export const TEST_GRACE_MS = 60_000;
 export const DEFAULT_TEST_ANSWER_DAYS = 7;
+/**
+ * Leaving the page (another tab, another app, a reload) this many times ends
+ * the test: the first time is a warning, for a slip or a phone call.
+ */
+export const TEST_LEAVE_LIMIT = 2;
 
 export type TestQuestion =
   | {

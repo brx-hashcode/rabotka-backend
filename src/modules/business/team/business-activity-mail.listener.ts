@@ -97,7 +97,7 @@ export class BusinessActivityMailListener {
                   input.workerName,
                   input.jobTitle,
                   input.score,
-                  input.result === 'TIME_UP',
+                  input.result,
                   businessApplicationUrl(input.jobOfferId, input.applicationId),
                   language,
                 ),

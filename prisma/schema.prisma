@@ -4921,6 +4921,14 @@ enum TestAttemptStatus {
   CANCELLED
 }
 
+/// Why a test ended: handed in, out of time, or the candidate left the page.
+enum TestEndReason {
+  SUBMITTED
+  TIME_UP
+  /// Left the page once too often (TEST_LEAVE_LIMIT): graded on the saved answers.
+  LEFT_PAGE
+}
+
 /// One outside candidate's test: the questions as they were when sent.
 model TestAttempt {
   id                      String              @id @default(uuid()) @db.Uuid
@@ -4944,6 +4952,10 @@ model TestAttempt {
   score                   Int?
   points                  Int?
   max_points              Int?
+  /// Times the candidate left the page (tab, app or reload) while taking it.
+  left_count              Int                 @default(0)
+  /// Why it ended; null before it ended, and on tests ended before 2026-12.
+  end_reason              TestEndReason?
   updated_at              DateTime            @updatedAt
 
   @@index([status, expires_at], name: "idx_test_attempts_due")

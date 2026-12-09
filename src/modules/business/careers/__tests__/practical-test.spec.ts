@@ -272,6 +272,8 @@ const attempt = (over: Record<string, unknown> = {}) => ({
   score: null,
   points: null,
   max_points: null,
+  left_count: 0,
+  end_reason: null,
   ...over,
 });
 
@@ -458,6 +460,22 @@ describe('PracticalTestService — sending', () => {
     });
   });
 
+  it('forgets the departures of the last try when sent again', async () => {
+    const { service, prisma } = setup({
+      attempt: attempt({
+        status: 'SUBMITTED',
+        left_count: 2,
+        end_reason: 'LEFT_PAGE',
+      }),
+    });
+    await service.send('biz-profile', APP);
+    expect(prisma.testAttempt.updateMany.mock.calls[0][0].data).toMatchObject({
+      status: 'SENT',
+      left_count: 0,
+      end_reason: null,
+    });
+  });
+
   it('sends again over one that lapsed unstarted, giving its test back', async () => {
     const { service, subscriptions } = setup({
       attempt: attempt({
@@ -534,6 +552,7 @@ describe('PracticalTestService — the candidate', () => {
     const data = prisma.testAttempt.updateMany.mock.calls[0][0].data;
     expect(data).toMatchObject({
       status: 'SUBMITTED',
+      end_reason: 'SUBMITTED',
       score: 80,
       points: 8,
       max_points: 10,
@@ -568,12 +587,84 @@ describe('PracticalTestService — the candidate', () => {
     const view = await service.take(statusToken(APP));
     expect(prisma.testAttempt.updateMany.mock.calls[0][0].data).toMatchObject({
       status: 'SUBMITTED',
+      end_reason: 'TIME_UP',
       score: 40,
     });
     expect(JSON.stringify(events.emit.mock.calls[0])).toContain(
       '"result":"TIME_UP"',
     );
     expect(view.state).toBe('DONE');
+  });
+});
+
+describe('PracticalTestService — leaving the page', () => {
+  const started = (over: Record<string, unknown> = {}) =>
+    attempt({
+      status: 'STARTED',
+      started_at: new Date(),
+      deadline_at: new Date(Date.now() + 10 * MIN),
+      ...over,
+    });
+
+  it('keeps the answers and warns the first time: the test goes on', async () => {
+    const { service, prisma, events } = setup();
+    prisma.testAttempt.findUnique
+      .mockResolvedValueOnce(started())
+      .mockResolvedValue(
+        started({ left_count: 1, answers: ['1', null, null] }),
+      );
+    const view = await service.left(statusToken(APP), ['1', '', '']);
+    expect(prisma.testAttempt.updateMany).toHaveBeenCalledTimes(1);
+    expect(prisma.testAttempt.updateMany.mock.calls[0][0]).toEqual({
+      where: { id: 'att-1', status: 'STARTED' },
+      data: { answers: ['1', null, null], left_count: { increment: 1 } },
+    });
+    expect(events.emit).not.toHaveBeenCalled();
+    expect(view).toMatchObject({
+      state: 'STARTED',
+      leftCount: 1,
+      leaveLimit: 2,
+      endedBy: null,
+    });
+  });
+
+  it('ends the test the second time, grades the saved answers and tells the business why', async () => {
+    const { service, prisma, events } = setup();
+    prisma.testAttempt.findUnique
+      .mockResolvedValueOnce(started({ left_count: 1 }))
+      .mockResolvedValueOnce(started({ left_count: 2 }))
+      .mockResolvedValue(
+        attempt({
+          status: 'SUBMITTED',
+          left_count: 2,
+          end_reason: 'LEFT_PAGE',
+        }),
+      );
+    const view = await service.left(statusToken(APP), ['1', 'no', '60']);
+    expect(prisma.testAttempt.updateMany.mock.calls[1][0].data).toMatchObject({
+      status: 'SUBMITTED',
+      end_reason: 'LEFT_PAGE',
+      score: 80,
+    });
+    expect(JSON.stringify(events.emit.mock.calls[0])).toContain(
+      '"result":"LEFT_PAGE"',
+    );
+    expect(view).toMatchObject({ state: 'DONE', endedBy: 'LEFT_PAGE' });
+  });
+
+  it('counts nothing once the test has ended or its time is up', async () => {
+    const done = setup({ attempt: attempt({ status: 'SUBMITTED' }) });
+    await expect(
+      done.service.left(statusToken(APP), []),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    const late = setup({
+      attempt: started({ deadline_at: new Date(Date.now() - 10 * MIN) }),
+    });
+    await expect(
+      late.service.left(statusToken(APP), []),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(done.prisma.testAttempt.updateMany).not.toHaveBeenCalled();
+    expect(late.prisma.testAttempt.updateMany).not.toHaveBeenCalled();
   });
 });
 

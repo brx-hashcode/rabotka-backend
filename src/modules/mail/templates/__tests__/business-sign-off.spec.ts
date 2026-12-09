@@ -9,7 +9,15 @@ import {
 describe('business e-mails sign off', () => {
   const url = 'https://business.example/app/jobs/o1';
   const each = (language: 'fr' | 'en') => [
-    businessTestEmail('Fariol', 'Brice', 'Analyste', 100, false, url, language),
+    businessTestEmail(
+      'Fariol',
+      'Brice',
+      'Analyste',
+      100,
+      'SUBMITTED',
+      url,
+      language,
+    ),
     businessReferenceEmail(
       'Fariol',
       'Paul',
@@ -46,5 +54,19 @@ describe('business e-mails sign off', () => {
       );
       expect(html).not.toContain('Merci');
     }
+  });
+});
+
+describe('businessTestEmail', () => {
+  const url = 'https://business.example/app/jobs/o1';
+  it('says why the test ended', () => {
+    const fr = (ended: 'SUBMITTED' | 'TIME_UP' | 'LEFT_PAGE') =>
+      businessTestEmail('Fariol', 'Brice', 'Analyste', 40, ended, url, 'fr');
+    expect(fr('LEFT_PAGE')).toContain('a quitté la page du test');
+    expect(fr('TIME_UP')).toContain('est écoulé');
+    expect(fr('SUBMITTED')).toContain('a terminé le test');
+    expect(
+      businessTestEmail('F', 'Brice', 'Analyste', 40, 'LEFT_PAGE', url, 'en'),
+    ).toContain('left the');
   });
 });

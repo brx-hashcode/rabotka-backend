@@ -350,13 +350,16 @@ export function businessTestSubject(
     : `${workerName} a passé le test : ${score}/100`;
 }
 
-/** A candidate handed in their « Test pratique » (or their time ran out). */
+/**
+ * A candidate handed in their « Test pratique », their time ran out, or they
+ * left the page once too often.
+ */
 export function businessTestEmail(
   name: string,
   workerName: string,
   jobTitle: string,
   score: number,
-  timeUp: boolean,
+  ended: 'SUBMITTED' | 'TIME_UP' | 'LEFT_PAGE',
   url: string,
   language: MailLanguage = 'fr',
 ): string {
@@ -366,9 +369,11 @@ export function businessTestEmail(
     return `
     <p>Hello${name ? ` ${escapeHtml(name)}` : ''},</p>
     <p>${
-      timeUp
-        ? `${who}'s time for the ${job} test ran out: the answers they saved score <strong>${score}/100</strong>.`
-        : `${who} finished the ${job} test: <strong>${score}/100</strong>.`
+      ended === 'LEFT_PAGE'
+        ? `${who} left the ${job} test page, so the test ended: the answers they saved score <strong>${score}/100</strong>.`
+        : ended === 'TIME_UP'
+          ? `${who}'s time for the ${job} test ran out: the answers they saved score <strong>${score}/100</strong>.`
+          : `${who} finished the ${job} test: <strong>${score}/100</strong>.`
     }</p>
     ${emailButton(url, 'See the answers')}
     ${thanks('en')}
@@ -377,9 +382,11 @@ export function businessTestEmail(
   return `
     <p>Bonjour${name ? ` ${escapeHtml(name)}` : ''},</p>
     <p>${
-      timeUp
-        ? `Le temps du test ${job} de ${who} est écoulé : ses réponses enregistrées obtiennent <strong>${score}/100</strong>.`
-        : `${who} a terminé le test ${job} : <strong>${score}/100</strong>.`
+      ended === 'LEFT_PAGE'
+        ? `${who} a quitté la page du test ${job}, qui s’est donc terminé : ses réponses enregistrées obtiennent <strong>${score}/100</strong>.`
+        : ended === 'TIME_UP'
+          ? `Le temps du test ${job} de ${who} est écoulé : ses réponses enregistrées obtiennent <strong>${score}/100</strong>.`
+          : `${who} a terminé le test ${job} : <strong>${score}/100</strong>.`
     }</p>
     ${emailButton(url, 'Voir les réponses')}
     ${thanks('fr')}
