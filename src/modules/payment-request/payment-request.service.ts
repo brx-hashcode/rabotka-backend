@@ -111,6 +111,8 @@ const PAYMENT_REQUEST_SELECT = {
   charged_amount: true,
   quoted_currency: true,
   quoted_amount: true,
+  interview_id: true,
+  payer_email: true,
   profile: {
     select: {
       id: true,
@@ -129,6 +131,23 @@ const PAYMENT_REQUEST_SELECT = {
 type PaymentRequestWithProfile = Prisma.PaymentRequestGetPayload<{
   select: typeof PAYMENT_REQUEST_SELECT;
 }>;
+
+/**
+ * A request made by a Rabotka account: every one but an INTERVIEW_PRACTICE
+ * session bought from an interview invitation link, which has no payer
+ * profile. Everything that reaches a profile (notices, wallet, penalties,
+ * unlocks, the invoice) takes this type, so it cannot run for one without.
+ */
+type OwnedPaymentRequest = PaymentRequestWithProfile & {
+  profile_id: string;
+  profile: NonNullable<PaymentRequestWithProfile['profile']>;
+};
+
+function ownedByProfile(
+  request: PaymentRequestWithProfile,
+): request is OwnedPaymentRequest {
+  return request.profile_id !== null && request.profile !== null;
+}
 
 type PaymentProcessingContext = {
   amount: number;
@@ -551,9 +570,12 @@ export class PaymentRequestService {
   /**
    * Creates a payment request token for the given profile and returns
    * the public payment URL. Now requires amount + description.
+   *
+   * `profileId` is null only for INTERVIEW_PRACTICE bought from an invitation
+   * link, without an account: `interviewId` then says what it buys.
    */
   async createPaymentUrl(
-    profileId: string,
+    profileId: string | null,
     amount: number,
     description: string,
     requestType: PaymentRequestType,
@@ -573,8 +595,15 @@ export class PaymentRequestService {
       creditPack?: { kind: BusinessCreditKind; quantity: number };
       /** An amount chosen in the payer's own currency, charged as is. */
       quoted?: { currency: string; amount: number };
+      /** INTERVIEW_PRACTICE: the invitation the session is bought for. */
+      interviewId?: string;
+      /** Where the receipt goes when there is no profile. */
+      payerEmail?: string | null;
     } = {},
   ): Promise<string> {
+    if (!profileId && requestType !== PaymentRequestType.INTERVIEW_PRACTICE) {
+      throw new Error(`A ${requestType} payment request needs a payer profile`);
+    }
     const token = randomUUID();
     await this.prisma.paymentRequest.create({
       data: {
@@ -602,6 +631,8 @@ export class PaymentRequestService {
           quoted_currency: options.quoted.currency,
           quoted_amount: options.quoted.amount,
         }),
+        ...(options.interviewId && { interview_id: options.interviewId }),
+        ...(options.payerEmail && { payer_email: options.payerEmail }),
       },
     });
     if (options.urlFor) return options.urlFor(token);
@@ -643,6 +674,11 @@ export class PaymentRequestService {
       );
 
     const amount = request.amount === null ? null : Number(request.amount);
+    // Without a profile (a practice session bought from an invitation link),
+    // the country is the interview's: its offer's, else the business's.
+    const countryCode =
+      request.profile?.country_code ??
+      (await this.interviewCountry(request.interview_id));
     return {
       id: request.id,
       status: request.status,
@@ -658,10 +694,10 @@ export class PaymentRequestService {
       description: request.description ?? null,
       // The payer's country (ISO3), so the page offers that country's
       // networks only. Null when the profile has no country we can map.
-      payerCountry: toAlpha3(request.profile?.country_code),
+      payerCountry: toAlpha3(countryCode),
       // The profile's own ISO alpha-2 code, so the page can find the
       // payer's country among the gateway's live ones by calling code.
-      payerCountryCode: request.profile?.country_code ?? null,
+      payerCountryCode: countryCode ?? null,
       // Why the last attempt was refused, in the operator's code and said to
       // the payer (null when the operator gave no reason worth telling).
       failureCode: rejected ? request.rejection_note : null,
@@ -869,7 +905,7 @@ export class PaymentRequestService {
           action: 'PAYMENT_GATEWAY_INIT_FAILED',
           entityType: 'payment_request',
           entityId: request.id,
-          profileId: request.profile_id,
+          profileId: request.profile_id ?? undefined,
           metadata: {
             reason: 'GATEWAY_INIT_ERROR',
             errorMessage,
@@ -914,6 +950,7 @@ export class PaymentRequestService {
           maxAttempts: 24,
           intervalMs: 5000,
           profileId: request.profile_id,
+          interviewId: request.interview_id,
           amount: Number(request.amount),
           phone,
           operator,
@@ -1004,8 +1041,10 @@ export class PaymentRequestService {
         gatewayRef,
       });
       this.paymentStatusGateway.emitPaymentStatus(request.token, 'REJECTED');
-      // In-app only: a WhatsApp text here duplicated the poller's.
-      notifyProfile(this.eventEmitter, paymentFailedNotification(request));
+      // In-app only: a WhatsApp text here duplicated the poller's. Nobody to
+      // tell without a profile: the invitation's pay screen shows it.
+      if (ownedByProfile(request))
+        notifyProfile(this.eventEmitter, paymentFailedNotification(request));
     } else {
       this.logger.warn(
         `Payment callback for ${gatewayRef} re-verified as PENDING — no action taken`,
@@ -1109,6 +1148,12 @@ export class PaymentRequestService {
       `Payment approved: ${request.id} — ${context.amount} FCFA credited to system wallet`,
     );
 
+    this.emitAdminPaymentNotification(request, context);
+    // No account (a practice session bought from an invitation link): the
+    // session and its receipt are InterviewPracticeService's, from the
+    // `payment.approved` event; nothing below has anyone to reach.
+    if (!ownedByProfile(request)) return;
+
     // After the atomic claim, so the webhook and the poller cannot both add one.
     notifyProfile(this.eventEmitter, {
       recipientId: request.profile_id,
@@ -1116,10 +1161,10 @@ export class PaymentRequestService {
         type: 'PAYMENT_SUCCEEDED',
         ...paymentAmount({ ...request, amount: context.amount }),
         kind: paymentKindOf(request.request_type),
+        interviewId: request.interview_id,
       },
     });
 
-    this.emitAdminPaymentNotification(request, context);
     await this.handlePenaltyPostPayment(request);
     await this.handleWalletTopUpPostPayment(request, context);
     // A business plan period or credit pack: activated by
@@ -1388,7 +1433,7 @@ export class PaymentRequestService {
         action: 'PAYMENT_FAILED',
         entityType: 'payment_request',
         entityId: request.id,
-        profileId: request.profile_id,
+        profileId: request.profile_id ?? undefined,
         metadata: {
           reason: options.reason,
           gatewayStatus: options.gatewayStatus ?? null,
@@ -1426,14 +1471,15 @@ export class PaymentRequestService {
       event: AdminNotificationEvent.PAYMENT_PENALTY,
       title: 'Payment received',
       message: `${profileName} paid ${context.amount.toLocaleString('fr-FR')} FCFA — ${context.paymentDescription}`,
-      entityType: 'profile',
-      entityId: request.profile_id,
+      ...(request.profile_id
+        ? { entityType: 'profile', entityId: request.profile_id }
+        : { entityType: 'payment_request', entityId: request.id }),
       timestamp: new Date().toISOString(),
     });
   }
 
   private async createAndSendInvoice(
-    request: PaymentRequestWithProfile,
+    request: OwnedPaymentRequest,
     context: PaymentProcessingContext,
   ): Promise<void> {
     // 1. Create invoice record. Recommendation-contact payments don't go
@@ -1467,7 +1513,10 @@ export class PaymentRequestService {
                 : request.request_type ===
                     PaymentRequestType.BUSINESS_CREDIT_PACK
                   ? InvoiceReason.BUSINESS_CREDIT_PACK
-                  : InvoiceReason.PENALTY,
+                  : request.request_type ===
+                      PaymentRequestType.INTERVIEW_PRACTICE
+                    ? InvoiceReason.INTERVIEW_PRACTICE
+                    : InvoiceReason.PENALTY,
         relatedEntityType: relatedEntity?.type,
         relatedEntityId: relatedEntity?.id,
       })
@@ -1545,7 +1594,7 @@ export class PaymentRequestService {
   }
 
   private async handleContactUnlockPostPayment(
-    request: PaymentRequestWithProfile,
+    request: OwnedPaymentRequest,
   ): Promise<{ nowUnlocked: boolean; unlockedAttemptIds: string[] }> {
     if (!request.contact_unlock_attempt_id)
       return { nowUnlocked: false, unlockedAttemptIds: [] };
@@ -1594,7 +1643,7 @@ export class PaymentRequestService {
    * team to refund and tells the employer, instead of going quiet.
    */
   private async withholdRecommendationContact(
-    request: PaymentRequestWithProfile,
+    request: OwnedPaymentRequest,
     context: PaymentProcessingContext,
   ): Promise<void> {
     this.logger.warn(
@@ -1630,7 +1679,7 @@ export class PaymentRequestService {
   }
 
   private async handleRecommendationContactPostPayment(
-    request: PaymentRequestWithProfile,
+    request: OwnedPaymentRequest,
     context: PaymentProcessingContext,
   ): Promise<void> {
     if (!context.recommendationWorkerId) return;
@@ -1790,13 +1839,38 @@ export class PaymentRequestService {
     return { count };
   }
 
+  /** The payer's name; a payment made without an account has none. */
   private fullName(
     profile: Pick<
-      PaymentRequestWithProfile['profile'],
+      NonNullable<PaymentRequestWithProfile['profile']>,
       'first_name' | 'last_name'
-    >,
+    > | null,
   ) {
-    return `${profile.first_name} ${profile.last_name}`;
+    return profile
+      ? `${profile.first_name} ${profile.last_name}`
+      : 'Paiement sans compte';
+  }
+
+  /**
+   * The country of a payment made without an account: its interview's offer's,
+   * else the business's. Null when neither says.
+   */
+  private async interviewCountry(
+    interviewId: string | null,
+  ): Promise<string | null> {
+    if (!interviewId) return null;
+    const interview = await this.prisma.interview.findUnique({
+      where: { id: interviewId },
+      select: {
+        offer: { select: { country_code: true } },
+        business: { select: { profile: { select: { country_code: true } } } },
+      },
+    });
+    return (
+      interview?.offer?.country_code ??
+      interview?.business.profile.country_code ??
+      null
+    );
   }
 
   private formatRequest(r: PaymentRequestWithProfile) {
@@ -1804,10 +1878,10 @@ export class PaymentRequestService {
       id: r.id,
       profileId: r.profile_id,
       profileName: this.fullName(r.profile),
-      profileEmail: r.profile.email,
-      profilePhone: r.profile.phone,
-      profileStatus: r.profile.status,
-      profileType: r.profile.profile_type,
+      profileEmail: r.profile?.email ?? r.payer_email ?? null,
+      profilePhone: r.profile?.phone ?? r.phone ?? null,
+      profileStatus: r.profile?.status ?? null,
+      profileType: r.profile?.profile_type ?? null,
       status: r.status,
       requestType: r.request_type ?? null,
       gateway: r.gateway ?? null,
@@ -1828,7 +1902,7 @@ export class PaymentRequestService {
   }
 
   private async handleWalletTopUpPostPayment(
-    request: PaymentRequestWithProfile,
+    request: OwnedPaymentRequest,
     context: PaymentProcessingContext,
   ): Promise<void> {
     if (request.request_type !== PaymentRequestType.WALLET_TOP_UP) return;
@@ -1883,7 +1957,7 @@ export class PaymentRequestService {
    * bounded to penalties that already existed when the request was created.
    */
   private pricedPenalties(
-    request: Pick<PaymentRequestWithProfile, 'profile_id' | 'penalty_ids'> & {
+    request: Pick<OwnedPaymentRequest, 'profile_id' | 'penalty_ids'> & {
       created_at: Date;
     },
   ): Prisma.PenaltyWhereInput {
@@ -1909,7 +1983,7 @@ export class PaymentRequestService {
    */
   private async assertUnlockStillPayable(request: {
     contact_unlock_attempt_id: string | null;
-    profile_id: string;
+    profile_id: string | null;
   }): Promise<void> {
     if (!request.contact_unlock_attempt_id) return;
     const attempt = await this.prisma.contactUnlockAttempt.findUnique({
@@ -1952,7 +2026,7 @@ export class PaymentRequestService {
    * logged. A transient error is only logged, for the outbox to retry.
    */
   private async refundRefusedUnlockPayment(
-    request: PaymentRequestWithProfile,
+    request: OwnedPaymentRequest,
     err: unknown,
   ): Promise<void> {
     const amount = Number(request.amount ?? 0);
@@ -1992,14 +2066,14 @@ export class PaymentRequestService {
   private async assertPenaltiesStillOwed(request: {
     request_type: PaymentRequestType | null;
     penalty_ids: string[];
-    profile_id: string;
+    profile_id: string | null;
   }): Promise<void> {
     if (
       request.request_type !== PaymentRequestType.PENALTY_BATCH &&
       request.request_type !== PaymentRequestType.PENALTY_RESOLUTION
     )
       return;
-    if (request.penalty_ids.length === 0) return;
+    if (request.penalty_ids.length === 0 || !request.profile_id) return;
 
     const stillOwed = await this.prisma.penalty.count({
       where: {
@@ -2017,7 +2091,7 @@ export class PaymentRequestService {
   }
 
   private async handlePenaltyPostPayment(
-    request: PaymentRequestWithProfile,
+    request: OwnedPaymentRequest,
   ): Promise<void> {
     if (
       request.request_type !== PaymentRequestType.PENALTY_BATCH &&

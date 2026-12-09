@@ -1104,5 +1104,7 @@ function publicView(i: Loaded) {
       .filter((x) => x.starts_at.getTime() >= Date.now())
       .map((x) => ({ id: x.id, startsAt: x.starts_at.toISOString() })),
     past: (slotsOf(i).at(-1)?.starts_at ?? i.starts_at).getTime() < Date.now(),
+    /** The offer's language: the invitation page speaks it, as its e-mails do. */
+    language: interviewLanguage(i),
   };
 }

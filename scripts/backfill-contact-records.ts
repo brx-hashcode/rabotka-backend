@@ -133,7 +133,7 @@ async function backfillDirect(): Promise<number> {
   }
 
   for (const r of requests) {
-    if (!r.recommendation_worker_id) continue;
+    if (!r.recommendation_worker_id || !r.profile_id) continue;
     candidates.push({
       employerId: r.profile_id,
       workerId: r.recommendation_worker_id,

@@ -733,7 +733,9 @@ export class BusinessSubscriptionService implements OnModuleInit {
       );
       return null;
     }
-    const businessId = await this.businessOf(request.profile_id);
+    const businessId = request.profile_id
+      ? await this.businessOf(request.profile_id)
+      : null;
     if (!businessId) {
       this.logger.warn(
         `Payment request ${paymentRequestId}: payer is not a business`,
@@ -804,7 +806,9 @@ export class BusinessSubscriptionService implements OnModuleInit {
       );
       return null;
     }
-    const businessId = await this.businessOf(request.profile_id);
+    const businessId = request.profile_id
+      ? await this.businessOf(request.profile_id)
+      : null;
     if (!businessId) {
       this.logger.warn(
         `Payment request ${paymentRequestId}: payer is not a business`,

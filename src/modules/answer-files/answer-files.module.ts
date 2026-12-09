@@ -19,6 +19,6 @@ import { AnswerTranscriptionService } from './answer-transcription.service';
     AnswerTranscriptionService,
     AnswerTranscriptionScheduler,
   ],
-  exports: [AnswerFilesService],
+  exports: [AnswerFilesService, AnswerTranscriptionService],
 })
 export class AnswerFilesModule {}
