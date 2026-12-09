@@ -85,6 +85,28 @@ describe('BusinessActivityMailListener', () => {
     ]);
   });
 
+  it('links a handed-in test to its offer, opened on the candidature', async () => {
+    const { listener, mail } = make();
+    await listener.handle({
+      recipientId: 'p1',
+      input: {
+        type: 'TEST_SUBMITTED',
+        attemptId: 't1',
+        sentAt: '2026-12-09T10:00:00.000Z',
+        applicationId: 'a1',
+        jobOfferId: 'o1',
+        jobTitle: 'Caissier',
+        workerName: 'Grâce Mavoungou',
+        score: 80,
+        result: 'SUBMITTED',
+      },
+    });
+    const html = mail.sendMail.mock.calls[0][0].html as string;
+    expect(html).toContain('/espace/offres/o1?candidature=a1');
+    // The client app's path has no page in the business space.
+    expect(html).not.toContain('/espace/candidatures/');
+  });
+
   it('e-mails a new message, linking the conversation', async () => {
     const { listener, mail, redis } = make();
     await listener.handle({
