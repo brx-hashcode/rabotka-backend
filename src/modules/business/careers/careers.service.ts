@@ -97,6 +97,7 @@ import { businessEmailRecipientsOfProfile } from '../team/business-recipients';
 import { scoreView } from '../cv-screening/cv-marking';
 import { resolveReferral } from './referral';
 import { alsoApplied, emailKey, phoneKey } from './also-applied';
+import { cleanTyping, signalsOf } from './ai-signals';
 
 const OPEN: JobOfferStatus[] = [
   JobOfferStatus.ACTIVE,
@@ -381,6 +382,8 @@ export class CareersService {
         paymentFlow: offer.payment_flow,
         categoryName: offer.category?.name ?? null,
         questions: offer.questions.map(candidateQuestion),
+        /** The form tells the candidate, and notes which answers are pasted. */
+        aiSignals: await this.systemConfig.getAiSignals(),
         /**
          * The offer's own language, read from its text: its page and its
          * application form speak it, whatever the visitor's browser says. The
@@ -466,7 +469,8 @@ export class CareersService {
     // A « Fichier » or « Réponse vocale » answer names its file by index: checked like the others
     // with a stand-in, the file stored only once every answer is valid.
     const fileIndex = new Map<string, number>();
-    const answers = this.parseAnswers(dto.answers).map((a) => {
+    const sentAnswers = this.parseAnswers(dto.answers);
+    const answers = sentAnswers.map((a) => {
       const m = /^file:(\d)$/.exec(String(a?.value ?? ''));
       const q = offer.questions.find((x) => x.id === a?.questionId);
       if (!m || !q || !STORED_ANSWER_KINDS.includes(q.kind)) return a;
@@ -515,6 +519,7 @@ export class CareersService {
     // « Garder ma candidature »: for a set time, with a link to take it back.
     const pool =
       dto.poolConsent === 'true' ? await this.poolTerms(new Date()) : null;
+    const aiSignals = await this.systemConfig.getAiSignals();
     try {
       await this.prisma.externalApplication.create({
         data: {
@@ -550,6 +555,16 @@ export class CareersService {
           cv_size_bytes: file.size,
           cv_storage_key: key,
           cv_storage_bucket: bucket,
+          // « Rédaction à vérifier »: read by the sweep, soon after.
+          ...(aiSignals
+            ? {
+                signals: {
+                  create: {
+                    typing: cleanTyping(sentAnswers, offer.questions),
+                  },
+                },
+              }
+            : {}),
         },
       });
     } catch (err) {
@@ -920,13 +935,34 @@ export class CareersService {
         test_attempt: {
           select: { status: true, score: true, expires_at: true },
         },
+        // « Rédaction à vérifier »
+        signals: {
+          select: {
+            typing: true,
+            similar: true,
+            cv_reading: true,
+            answer_readings: true,
+          },
+        },
       },
     });
-    const [rules, { cvWeight }, seenElsewhere] = await Promise.all([
+    const [rules, { cvWeight }, seenElsewhere, aiSignals] = await Promise.all([
       this.systemConfig.getRulesScoreSettings(),
       this.systemConfig.getTestSettings(),
       this.alsoAppliedOf(profileId, rows),
+      this.systemConfig.getAiSignals(),
     ]);
+    const signals = aiSignals
+      ? signalsOf(
+          rows.map((a) => ({
+            id: a.id,
+            name: `${a.first_name} ${a.last_name}`,
+            answers: a.answers,
+            hasCv: a.cv_storage_key !== null && !a.cv_removed_at,
+            signals: a.signals,
+          })),
+        )
+      : new Map<string, never>();
     // A CV not linked to its analysis yet may already be on its way: queued
     // at import or on applying, or being read now (claimed).
     const unread = rows.filter(
@@ -1024,6 +1060,11 @@ export class CareersService {
         offer: a.job_offer,
         /** « A déjà postulé à … »: their other offers here, by e-mail or number. */
         alsoApplied: seenElsewhere.get(a.id) ?? [],
+        /**
+         * « Rédaction à vérifier »: pasted or near-identical answers, text
+         * that reads like an AI's. Hints, never scored; null when none.
+         */
+        signals: signals.get(a.id) ?? null,
         // Being read, though no analysis shows yet: nothing to press, it comes.
         analysisQueued:
           !a.cv_resume &&

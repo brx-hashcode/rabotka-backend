@@ -33,7 +33,10 @@ const setup = (
   const service = new CareersService(
     prisma as never,
     storage as never,
-    { get: jest.fn().mockResolvedValue('kyc-bucket') } as never,
+    {
+      get: jest.fn().mockResolvedValue('kyc-bucket'),
+      getAiSignals: jest.fn().mockResolvedValue(false),
+    } as never,
     { get: jest.fn() } as never,
     { sendMail } as never,
     { wrap: jest.fn() } as never,
@@ -332,6 +335,7 @@ describe('a CV on its way to its analysis', () => {
     rows: Record<string, unknown>[],
     queuedIds: string[],
     findFirst: unknown = null,
+    aiSignals = false,
   ) => {
     const getJob = jest.fn((id: string) =>
       Promise.resolve(queuedIds.includes(id) ? { id } : undefined),
@@ -348,6 +352,7 @@ describe('a CV on its way to its analysis', () => {
       {} as never,
       {
         get: jest.fn(),
+        getAiSignals: jest.fn().mockResolvedValue(aiSignals),
         getRulesScoreSettings: jest.fn().mockResolvedValue(RULES_DEFAULTS),
         getTestSettings: jest.fn().mockResolvedValue({
           answerDays: 7,
@@ -452,6 +457,38 @@ describe('a CV on its way to its analysis', () => {
     const [a] = await service.listForBusiness('p1', 'o1');
     expect(a.alsoApplied).toEqual([]);
     expect(prisma.$queryRaw).not.toHaveBeenCalled();
+  });
+
+  it('hands the hints on the writing only while the switch is on', async () => {
+    const value = 'Je travaille depuis dix ans dans la vente. '.repeat(5);
+    const rows = [
+      row({
+        id: 'a1',
+        answers: [{ label: 'Pourquoi ?', kind: 'LONG_TEXT', value }],
+        signals: {
+          typing: [{ label: 'Pourquoi ?', pasted: 100 }],
+          similar: [],
+          cv_reading: null,
+          answer_readings: null,
+        },
+      }),
+      row({ id: 'a2', signals: null }),
+    ];
+    const on = await make(rows, [], null, true).service.listForBusiness(
+      'p1',
+      'o1',
+    );
+    expect(on.map((a) => a.signals)).toEqual([
+      {
+        answers: [
+          { label: 'Pourquoi ?', pasted: 100, similarTo: [], ai: null },
+        ],
+        cv: null,
+      },
+      null,
+    ]);
+    const off = await make(rows, []).service.listForBusiness('p1', 'o1');
+    expect(off.map((a) => a.signals)).toEqual([null, null]);
   });
 
   it('is never queued when the queue is out of reach', async () => {

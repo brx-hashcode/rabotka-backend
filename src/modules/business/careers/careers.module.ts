@@ -32,6 +32,8 @@ import {
   PracticalTestController,
   PracticalTestPublicController,
 } from './practical-test.controller';
+import { AiSignalsScheduler } from './ai-signals.scheduler';
+import { AiSignalsService } from './ai-signals.service';
 import { PracticalTestListener } from './practical-test.listener';
 import { PracticalTestScheduler } from './practical-test.scheduler';
 import { PracticalTestService } from './practical-test.service';
@@ -102,6 +104,8 @@ import { ReferrersService } from './referrers.service';
     PracticalTestService,
     PracticalTestScheduler,
     PracticalTestListener,
+    AiSignalsService,
+    AiSignalsScheduler,
     ReferrersService,
   ],
   // For rabotka-admin's view of a business (AdminBusinessService).

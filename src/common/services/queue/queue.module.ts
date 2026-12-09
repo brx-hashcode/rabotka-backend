@@ -63,6 +63,8 @@ export const BUSINESS_AUTOMATION_QUEUE = 'business-automation-queue';
 export const REFERENCE_QUEUE = 'reference-queue';
 /** « Test pratique »: tests that lapsed, ran out of time, or whose application ended. */
 export const PRACTICAL_TEST_QUEUE = 'practical-test-queue';
+/** « Rédaction à vérifier »: careers-page applications read for signs of AI writing. */
+export const AI_SIGNALS_QUEUE = 'ai-signals-queue';
 /** « Mes profils » search: CVs into the business_candidates vectors, and out again once forgotten. */
 export const CANDIDATE_SEARCH_QUEUE = 'candidate-search-queue';
 /** « Réponse vocale »: recordings written out by speech-to-text, a few a minute. */

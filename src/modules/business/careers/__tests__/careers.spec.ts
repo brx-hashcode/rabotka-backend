@@ -84,7 +84,12 @@ const answerFiles = {
   ),
 };
 
-const serviceWith = (found: unknown, offers: unknown[] = [], one?: unknown) => {
+const serviceWith = (
+  found: unknown,
+  offers: unknown[] = [],
+  one?: unknown,
+  aiSignals = false,
+) => {
   const prisma = {
     business: {
       findFirst: jest.fn().mockResolvedValue(found),
@@ -112,7 +117,10 @@ const serviceWith = (found: unknown, offers: unknown[] = [], one?: unknown) => {
   const service = new CareersService(
     prisma as never,
     storage as never,
-    { get: jest.fn().mockResolvedValue('kyc-bucket') } as never,
+    {
+      get: jest.fn().mockResolvedValue('kyc-bucket'),
+      getAiSignals: jest.fn().mockResolvedValue(aiSignals),
+    } as never,
     { get: jest.fn() } as never,
     { sendMail } as never,
     { wrap } as never,
@@ -783,6 +791,55 @@ describe('CareersService', () => {
         knocked_out: true,
         cv_storage_key: 'cv-key',
       });
+    });
+
+    it('notes how the answers were typed only while the hints are on', async () => {
+      const withText = {
+        ...open,
+        questions: [
+          ...open.questions,
+          {
+            id: 'q2',
+            kind: OfferQuestionKind.LONG_TEXT,
+            label: 'Pourquoi vous ?',
+            options: [],
+            required: true,
+            knockout: false,
+            accepted: [],
+            position: 1,
+          },
+        ],
+      };
+      const typed = JSON.stringify([
+        { questionId: 'q1', value: 'yes' },
+        {
+          questionId: 'q2',
+          value: 'Parce que',
+          typing: { pasted: 99.6 },
+        },
+      ]);
+      const on = serviceWith(business, [], withText, true);
+      await on.service.apply('kamoa', 'RBT-AC5LF', pdf, {
+        ...dto,
+        answers: typed,
+      });
+      const { data } = on.prisma.externalApplication.create.mock.calls[0][0];
+      expect(data.signals).toEqual({
+        create: {
+          typing: [{ label: 'Pourquoi vous ?', pasted: 100 }],
+        },
+      });
+      // Never among the answers themselves.
+      expect(JSON.stringify(data.answers)).not.toContain('typing');
+
+      const off = serviceWith(business, [], withText);
+      await off.service.apply('kamoa', 'RBT-AC5LF', pdf, {
+        ...dto,
+        answers: typed,
+      });
+      expect(
+        off.prisma.externalApplication.create.mock.calls[0][0].data,
+      ).not.toHaveProperty('signals');
     });
 
     it('stores a « Fichier » answer’s file once every answer is valid', async () => {

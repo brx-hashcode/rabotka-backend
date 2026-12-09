@@ -8,6 +8,7 @@ import {
 import {
   CvScreeningResumeStatus,
   type OfferQuestionKind,
+  Prisma,
 } from '@prisma/client';
 import { PrismaService } from '../../../common/services/prisma/prisma.service';
 import { StorageService } from '../../../common/services/storage/storage.service';
@@ -97,6 +98,11 @@ export class CvRemovalService {
       where: { id: row.id },
       // Due now: the sweep takes the file if it cannot be deleted here.
       data: { cv_removed_at: now, cv_expires_at: now },
+    });
+    // « Rédaction à vérifier » quotes the CV.
+    await this.prisma.externalApplicationSignals.updateMany({
+      where: { external_application_id: row.id },
+      data: { cv_reading: Prisma.DbNull },
     });
     await this.forget(
       row.cv_resume,

@@ -1057,6 +1057,11 @@ export class SystemConfigService implements OnModuleInit {
     );
   }
 
+  /** Whether careers-page applications are read for « Rédaction à vérifier »; off unless switched on. */
+  async getAiSignals(): Promise<boolean> {
+    return (await this.get('business.ai_signals', 'false')).trim() === 'true';
+  }
+
   /** Free re-analyses of an offer's candidates after its criteria changed: 0 to 10, 2 by default. */
   async getCvRescoreLimit(): Promise<number> {
     const raw = Number.parseInt(

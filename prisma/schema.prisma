@@ -5102,6 +5102,7 @@ model ExternalApplication {
   offer_letters     OfferLetter[]
   reference_request ReferenceRequest?
   test_attempt      TestAttempt?
+  signals           ExternalApplicationSignals?
   /// « Cooptation »: the employee whose link brought them (`ref-<code>`).
   referrer_id     String?                   @db.Uuid
   referrer        BusinessReferrer?         @relation(fields: [referrer_id], references: [id], onDelete: SetNull)
@@ -5132,6 +5133,29 @@ enum OfferQuestionKind {
   /// Stored as an AnswerFile like FILE (same value); transcribed in the
   /// background (answer-transcription.service.ts). Never scored nor a knockout.
   VOICE
+}
+
+/// « Rédaction à vérifier »: hints that a careers-page candidate did not write
+/// their own answers or CV. Made on applying while business.ai_signals is on.
+model ExternalApplicationSignals {
+  external_application_id String              @id @db.Uuid
+  external_application    ExternalApplication @relation(fields: [external_application_id], references: [id], onDelete: Cascade)
+  /// How each written answer was typed: { label, pasted (% pasted) }[].
+  typing                  Json                @default("[]")
+  /// Nearly the same answer by an earlier candidate: { label, applicationId, percent }[].
+  similar                 Json                @default("[]")
+  /// The model's reading: { level, reasons: { quote, why }[] }. Null once the CV is deleted.
+  cv_reading              Json?
+  /// The same for each answer long enough, with its label.
+  answer_readings         Json?
+  attempts                Int                 @default(0)
+  /// Null until read (or given up on, at 3 attempts).
+  checked_at              DateTime?           @db.Timestamptz
+  created_at              DateTime            @default(now())
+  updated_at              DateTime            @updatedAt
+
+  @@index([checked_at, created_at], map: "idx_external_application_signals_due")
+  @@map("external_application_signals")
 }
 
 /// A file a candidate sent as the answer to a FILE question. Uploaded before

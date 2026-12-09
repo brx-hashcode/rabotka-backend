@@ -34,6 +34,7 @@ function make(
       findFirst: jest.fn().mockResolvedValue(found.resume ?? null),
       update: jest.fn(),
     },
+    externalApplicationSignals: { updateMany: jest.fn() },
     cvResumeMessage: { deleteMany: jest.fn() },
     cvComparisonMessage: { deleteMany: jest.fn() },
     $transaction: jest.fn().mockResolvedValue([]),
@@ -92,6 +93,10 @@ describe('CvRemovalService', () => {
     };
     const ok = make({ external });
     await ok.service.external('p1', 'x1');
+    // « Rédaction à vérifier » quotes the CV: forgotten with it.
+    expect(
+      ok.prisma.externalApplicationSignals.updateMany.mock.calls[0][0],
+    ).toMatchObject({ where: { external_application_id: 'x1' } });
     expect(ok.prisma.externalApplication.update).toHaveBeenLastCalledWith({
       where: { id: 'x1' },
       data: { cv_storage_key: null, cv_storage_bucket: null },
