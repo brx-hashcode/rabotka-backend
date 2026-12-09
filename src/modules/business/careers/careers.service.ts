@@ -611,7 +611,7 @@ export class CareersService {
               name,
               offer.title,
               // The offer, where its candidates are, rather than every candidature.
-              `${businessDashboardUrl()}/offres/${offer.id}`,
+              `${businessDashboardUrl()}/jobs/${offer.id}`,
               r.language,
             ),
             r.language,
@@ -1566,7 +1566,7 @@ export class CareersService {
 
   /** The candidate's « retirer ma candidature » page. */
   private withdrawUrl(token: string): string {
-    return `${businessSiteUrl()}/carrieres/retrait/${token}`;
+    return `${businessSiteUrl()}/careers/withdraw/${token}`;
   }
 
   /**

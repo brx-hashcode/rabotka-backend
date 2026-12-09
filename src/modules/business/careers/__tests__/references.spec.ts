@@ -279,7 +279,7 @@ describe('ReferencesService — business', () => {
     expect(mail.sendMail).toHaveBeenCalledTimes(1);
     const sent = mail.sendMail.mock.calls[0][0];
     expect(sent.to).toBe('ada+test@example.com');
-    expect(sent.html).toContain('/carrieres/suivi/');
+    expect(sent.html).toContain('/careers/status/');
     expect(sent.html).toContain('2 références');
   });
 
@@ -331,7 +331,7 @@ describe('ReferencesService — candidate', () => {
     expect(prisma.reference.create).toHaveBeenCalledTimes(1);
     const sent = mail.sendMail.mock.calls[0][0];
     expect(sent.to).toBe('jean+ref@example.com');
-    expect(sent.html).toContain('/carrieres/reference/');
+    expect(sent.html).toContain('/careers/reference/');
     expect(sent.html).toContain('Ada Lovelace');
   });
 

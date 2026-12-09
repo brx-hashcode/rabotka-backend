@@ -471,8 +471,8 @@ export function notificationMoney(amount: number, currency: string): string {
 /** The business space's candidatures, opened on one of them when known. */
 function candidatureLink(applicationId: string | null | undefined): string {
   return applicationId
-    ? `/espace/candidatures?candidature=${applicationId}`
-    : '/espace/candidatures';
+    ? `/app/applications?application=${applicationId}`
+    : '/app/applications';
 }
 
 /**
@@ -508,7 +508,7 @@ function paymentLink(
   if (kind === 'INTERVIEW_PRACTICE' && interviewId)
     return `/entretiens/${interviewId}/entrainement`;
   // The business dashboard's page, not the client app's wallet.
-  if (kind === 'BUSINESS_SUBSCRIPTION') return '/espace/abonnement';
+  if (kind === 'BUSINESS_SUBSCRIPTION') return '/app/subscription';
   return '/portefeuille';
 }
 
@@ -888,35 +888,35 @@ export function renderNotification(
       return {
         title: 'Organisation vérifiée',
         body: `${input.businessName} est vérifiée : votre compte entreprise est actif. Vous pouvez publier vos offres.`,
-        link: '/espace',
+        link: '/app',
       };
 
     case 'BUSINESS_REJECTED':
       return {
         title: 'Vérification de l’organisation refusée',
         body: `Les documents de ${input.businessName} n’ont pas pu être validés. Motif : ${input.reason?.trim() || 'non précisé'}. Corrigez-les depuis votre espace.`,
-        link: '/espace/organisation',
+        link: '/app/organization',
       };
 
     case 'BUSINESS_TRIAL_STARTED':
       return {
         title: 'Essai gratuit activé',
         body: `Votre essai de la formule ${input.planName} est actif jusqu’au ${shortDate(input.endsAt)}.`,
-        link: subscriptionLink('actuelle'),
+        link: subscriptionLink('current'),
       };
 
     case 'BUSINESS_SUBSCRIPTION_ACTIVE':
       return {
         title: 'Abonnement confirmé',
         body: `Votre abonnement ${input.planName} est actif jusqu’au ${shortDate(input.endsAt)}.`,
-        link: subscriptionLink('actuelle'),
+        link: subscriptionLink('current'),
       };
 
     case 'BUSINESS_CREDITS_ADDED':
       return {
         title: 'Pack ajouté',
         body: `+${input.what}, à utiliser jusqu’au ${shortDate(input.expiresAt)}.`,
-        link: '/espace/abonnement',
+        link: '/app/subscription',
       };
 
     case 'BUSINESS_SUBSCRIPTION_EXPIRING':
@@ -927,7 +927,7 @@ export function renderNotification(
         body: input.trial
           ? `Votre essai gratuit se termine le ${shortDate(input.endsAt)}. Choisissez une formule pour continuer.`
           : `Votre abonnement ${input.planName} se termine le ${shortDate(input.endsAt)}. Renouvelez-le pour garder vos avantages.`,
-        link: subscriptionLink('actuelle'),
+        link: subscriptionLink('current'),
       };
 
     case 'BUSINESS_SUBSCRIPTION_GRANTED': {
@@ -938,7 +938,7 @@ export function renderNotification(
         body: later
           ? `L’équipe Rabotka vous a attribué la formule ${input.planName}, qui prendra le relais le ${shortDate(input.startsAt)}, jusqu’au ${shortDate(input.endsAt)}.`
           : `L’équipe Rabotka vous a attribué la formule ${input.planName}, active jusqu’au ${shortDate(input.endsAt)}.`,
-        link: subscriptionLink(input.subscriptionId ?? 'actuelle'),
+        link: subscriptionLink(input.subscriptionId ?? 'current'),
       };
     }
 
@@ -951,7 +951,7 @@ export function renderNotification(
       return {
         title: 'Abonnement arrêté',
         body: `Votre abonnement ${input.planName} a été arrêté par l’équipe Rabotka.${motif}`,
-        link: '/espace/abonnement',
+        link: '/app/subscription',
       };
     }
 
@@ -961,7 +961,7 @@ export function renderNotification(
         body: input.trial
           ? 'Votre essai gratuit est terminé. Choisissez une formule pour continuer à publier.'
           : `Votre abonnement ${input.planName} est terminé. Renouvelez-le pour retrouver vos avantages.`,
-        link: subscriptionLink('formules'),
+        link: subscriptionLink('plans'),
       };
 
     case 'JOB_INVITATION':
@@ -1012,7 +1012,7 @@ export function renderNotification(
         ? {
             title: 'Votre compte rendu est prêt',
             body: `Le compte rendu de l’entretien avec ${input.candidateName} pour${quoted(input.jobTitle)} est rédigé : relisez-le avant de l’envoyer.`,
-            link: `/espace/entretiens?compte-rendu=${encodeURIComponent(input.interviewId)}`,
+            link: `/app/interviews?report=${encodeURIComponent(input.interviewId)}`,
           }
         : {
             title: 'Compte rendu non rédigé',
@@ -1024,7 +1024,7 @@ export function renderNotification(
       return {
         title: 'Des CV vont être supprimés',
         body: `Les CV reçus pour${quoted(input.jobTitle)} seront supprimés à partir du ${shortDate(input.until)}${input.others > 0 ? `, et ceux de ${input.others} autre${input.others > 1 ? 's' : ''}` : ''}. Les notes restent.`,
-        link: `/espace/${input.path}`,
+        link: `/app/${input.path}`,
       };
 
     case 'CV_SCREENING_DONE':
@@ -1034,7 +1034,7 @@ export function renderNotification(
           input.scored === 0
             ? `Aucun CV n’a pu être lu pour${quoted(input.jobTitle)}. Ils ne sont pas décomptés.`
             : `${input.scored} CV classé${input.scored > 1 ? 's' : ''} pour${quoted(input.jobTitle)}${input.best !== null ? ` : le meilleur obtient ${input.best}/100` : ''}.`,
-        link: `/espace/analyse-cv/${input.screeningId}`,
+        link: `/app/cv-screening/${input.screeningId}`,
       };
 
     case 'LINKEDIN_POST':
@@ -1042,19 +1042,19 @@ export function renderNotification(
         ? {
             title: 'Offre publiée sur LinkedIn',
             body: `${quoted(input.jobTitle).trim()} est en ligne sur le LinkedIn de ${input.authorName} : les candidats postulent sur votre page carrières.`,
-            link: `/espace/offres/${input.jobOfferId}`,
+            link: `/app/jobs/${input.jobOfferId}`,
           }
         : {
             title: 'Publication LinkedIn non aboutie',
             body: `${quoted(input.jobTitle).trim()} n’a pas pu être publiée sur LinkedIn${input.error ? ` : ${input.error}` : '.'}`,
-            link: `/espace/offres/${input.jobOfferId}`,
+            link: `/app/jobs/${input.jobOfferId}`,
           };
 
     case 'BUSINESS_DOCUMENT_REJECTED':
       return {
         title: 'Document à remplacer',
         body: `${input.documentLabel} n’a pas été accepté. Motif : ${input.reason?.trim() || 'non précisé'}. Envoyez une nouvelle version depuis votre espace.`,
-        link: '/espace/organisation',
+        link: '/app/organization',
       };
 
     case 'UNLOCK_CONVERTED_TO_CREDIT':
@@ -1069,14 +1069,14 @@ export function renderNotification(
 /** « Entretiens », with that interview brought into view and highlighted. */
 function interviewLink(interviewId?: string): string {
   return interviewId
-    ? `/espace/entretiens?entretien=${encodeURIComponent(interviewId)}`
-    : '/espace/entretiens';
+    ? `/app/interviews?interview=${encodeURIComponent(interviewId)}`
+    : '/app/interviews';
 }
 
 /**
  * « Abonnement », with what the notice is about brought into view: a period
- * (its id), the running plan (« actuelle ») or the plans to choose (« formules »).
+ * (its id), the running plan (`current`) or the plans to choose (`plans`).
  */
 function subscriptionLink(focus: string): string {
-  return `/espace/abonnement?periode=${encodeURIComponent(focus)}`;
+  return `/app/subscription?period=${encodeURIComponent(focus)}`;
 }

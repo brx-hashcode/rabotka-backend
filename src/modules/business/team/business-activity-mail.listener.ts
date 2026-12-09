@@ -140,7 +140,7 @@ export class BusinessActivityMailListener {
                       name,
                       input.count,
                       input.days,
-                      `${businessDashboardUrl()}/candidatures`,
+                      `${businessDashboardUrl()}/applications`,
                       language,
                     ),
                 }
@@ -181,8 +181,8 @@ export class BusinessActivityMailListener {
                           input.workerName,
                           input.jobTitle,
                           input.jobOfferId
-                            ? `${businessDashboardUrl()}/offres/${input.jobOfferId}`
-                            : `${businessDashboardUrl()}/candidatures`,
+                            ? `${businessDashboardUrl()}/jobs/${input.jobOfferId}`
+                            : `${businessDashboardUrl()}/applications`,
                           language,
                         ),
                     }
@@ -196,7 +196,7 @@ export class BusinessActivityMailListener {
                           name,
                           input.senderName,
                           input.jobTitle,
-                          `${businessDashboardUrl()}/discussions/${input.conversationId}`,
+                          `${businessDashboardUrl()}/messages/${input.conversationId}`,
                           language,
                         ),
                     };

@@ -75,7 +75,7 @@ describe('BusinessActivityMailListener', () => {
     expect(mail.sendMail.mock.calls[0][0].subject).toBe(
       'Nouvelle candidature : Caissier',
     );
-    expect(mail.sendMail.mock.calls[0][0].html).toContain('/espace/offres/o1');
+    expect(mail.sendMail.mock.calls[0][0].html).toContain('/app/jobs/o1');
     expect(redis.set.mock.calls[0]).toEqual([
       expect.stringContaining('business-mail:p1:app:o1'),
       '1',
@@ -102,9 +102,9 @@ describe('BusinessActivityMailListener', () => {
       },
     });
     const html = mail.sendMail.mock.calls[0][0].html as string;
-    expect(html).toContain('/espace/offres/o1?candidature=a1');
+    expect(html).toContain('/app/jobs/o1?application=a1');
     // The client app's path has no page in the business space.
-    expect(html).not.toContain('/espace/candidatures/');
+    expect(html).not.toContain('/app/applications/');
   });
 
   it('e-mails a new message, linking the conversation', async () => {
@@ -119,9 +119,7 @@ describe('BusinessActivityMailListener', () => {
       },
     });
     expect(mail.sendMail).toHaveBeenCalledTimes(2);
-    expect(mail.sendMail.mock.calls[0][0].html).toContain(
-      '/espace/discussions/c1',
-    );
+    expect(mail.sendMail.mock.calls[0][0].html).toContain('/app/messages/c1');
     expect(redis.set.mock.calls[0][3]).toBe(MESSAGE_MAIL_PACE_S);
   });
 

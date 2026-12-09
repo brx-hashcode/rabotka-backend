@@ -151,7 +151,7 @@ describe('CvRetentionService', () => {
       {
         title: 'Chef <b>rang</b>',
         until: new Date('2028-11-24T00:00:00Z'),
-        url: 'https://x/espace/offres/o1',
+        url: 'https://x/app/jobs/o1',
       },
     ];
     const fr = businessCvExpiringEmail('Awa', items);

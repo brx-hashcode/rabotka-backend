@@ -625,7 +625,7 @@ export class TeamService {
       where: { id: businessId },
       select: { name: true },
     });
-    const origin = businessDashboardUrl().replace(/\/espace$/, '');
+    const origin = businessDashboardUrl().replace(/\/app$/, '');
     const signInUrl = `${origin}/auth/sign-in?email=${encodeURIComponent(member.email)}`;
     const language = mailLanguage(member.language);
     try {

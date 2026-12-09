@@ -28,7 +28,7 @@ describe('jobsFeedXml', () => {
 
   it('links each job back to its careers page with the site as source', () => {
     expect(xml([job()])).toContain(
-      '<url><![CDATA[https://business.rabotka.work/carrieres/kamoa/RBT-1?source=jooble]]></url>',
+      '<url><![CDATA[https://business.rabotka.work/careers/kamoa/RBT-1?source=jooble]]></url>',
     );
   });
 

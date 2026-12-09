@@ -409,8 +409,8 @@ export class ReminderProcessor {
   }
 
   private offerUrl(id: string): string {
-    // businessDashboardUrl() already ends in /espace.
-    return `${businessDashboardUrl()}/offres/${id}`;
+    // businessDashboardUrl() already ends in /app.
+    return `${businessDashboardUrl()}/jobs/${id}`;
   }
 
   /**

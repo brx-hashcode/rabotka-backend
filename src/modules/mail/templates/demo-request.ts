@@ -104,7 +104,7 @@ export function demoRequestReceivedEmail(params: {
 
     <p style="margin-top:24px;">En attendant, découvrez ce que Rabotka Business fait pour vous :</p>
 
-    ${emailButton(`${params.siteUrl}/fonctionnalites`, 'Voir les fonctionnalités')}
+    ${emailButton(`${params.siteUrl}/features`, 'Voir les fonctionnalités')}
 
     <p>À très bientôt,<br /><strong>L’équipe Rabotka Business</strong></p>
   `;

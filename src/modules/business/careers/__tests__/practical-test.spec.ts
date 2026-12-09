@@ -350,7 +350,7 @@ describe('PracticalTestService — sending', () => {
     });
     const sent = mail.sendMail.mock.calls[0][0];
     expect(sent.to).toBe('ada+test@example.com');
-    expect(sent.html).toMatch(/\/carrieres\/suivi\/[^"]+\/test/);
+    expect(sent.html).toMatch(/\/careers\/status\/[^"]+\/test/);
     expect(sent.html).toContain('3 questions, 20 minutes');
   });
 

@@ -127,7 +127,7 @@ describe('« Vérifier l’identité », asked by the business', () => {
     const sent = mail.sendMail.mock.calls[0][0];
     expect(sent.to).toBe('awa@example.com');
     expect(sent.subject).toBe('KAMOA vous demande de confirmer votre identité');
-    expect(sent.html).toContain(`/carrieres/suivi/${statusToken(APP)}`);
+    expect(sent.html).toContain(`/careers/status/${statusToken(APP)}`);
     expect(view).toEqual({
       status: 'REQUESTED',
       requestedAt: '2026-12-08T09:00:00.000Z',
@@ -393,7 +393,7 @@ describe('helpers', () => {
       firstName: 'Awa',
       businessName: 'KAMOA',
       jobTitle: 'Comptable',
-      url: 'https://business.rabotka.work/carrieres/suivi/x',
+      url: 'https://business.rabotka.work/careers/status/x',
       expiresAt: new Date('2026-12-15T09:00:00Z'),
     });
     expect(html).toContain('jamais vos documents');

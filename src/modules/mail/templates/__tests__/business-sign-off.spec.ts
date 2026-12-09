@@ -7,7 +7,7 @@ import {
 } from '../business-activity';
 
 describe('business e-mails sign off', () => {
-  const url = 'https://business.example/espace/offres/o1';
+  const url = 'https://business.example/app/jobs/o1';
   const each = (language: 'fr' | 'en') => [
     businessTestEmail('Fariol', 'Brice', 'Analyste', 100, false, url, language),
     businessReferenceEmail(

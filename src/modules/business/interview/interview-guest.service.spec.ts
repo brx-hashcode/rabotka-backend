@@ -85,6 +85,16 @@ describe('InterviewGuestService', () => {
     expect(JSON.stringify(created[0])).not.toContain(token!);
   });
 
+  it('invites to a room made before 2026-12-09, kept under /visio/', async () => {
+    const old = visioUrl(ROOM).replace('/video/', '/visio/');
+    const { service, mail } = setup(interview({ location: old }));
+    await service.invite('p1', 'm1', 'i1', {
+      name: 'Marie',
+      email: 'marie@example.com',
+    });
+    expect(mail.sendMail.mock.calls[0][0].html).toContain(`${old}?g=`);
+  });
+
   it('refuses an interview that is not a Rabotka visio', async () => {
     const { service } = setup(
       interview({ location: 'https://meet.google.com/abc-defg-hij' }),

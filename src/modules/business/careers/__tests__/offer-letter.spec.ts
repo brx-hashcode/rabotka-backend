@@ -86,7 +86,7 @@ describe('offer letter helpers', () => {
       logoUrl: null,
       candidateName: 'Ada <Lovelace>',
       location: null,
-      statusUrl: 'https://business.rabotka.work/carrieres/suivi/t',
+      statusUrl: 'https://business.rabotka.work/careers/status/t',
     });
     expect(html).not.toContain('<script>');
     expect(html).not.toContain('<b>3 mois</b>');

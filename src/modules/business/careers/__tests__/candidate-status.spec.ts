@@ -48,7 +48,7 @@ describe('status link', () => {
   it('is only for someone who applied, and never throws for a missing secret', () => {
     expect(
       statusUrl({ id: ID, origin: ExternalApplicationOrigin.CAREERS }),
-    ).toMatch(new RegExp(`/carrieres/suivi/${ID}\\.`));
+    ).toMatch(new RegExp(`/careers/status/${ID}\\.`));
     expect(
       statusUrl({ id: ID, origin: ExternalApplicationOrigin.IMPORT }),
     ).toBeNull();
