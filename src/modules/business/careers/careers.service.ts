@@ -175,7 +175,7 @@ const CARD_SELECT = {
   currency: true,
   payment_flow: true,
   approved_at: true,
-  category: { select: { name: true, icon: true } },
+  category: { select: { name: true, icon: true, slug: true } },
 } as const;
 
 /**
@@ -1801,7 +1801,7 @@ export class CareersService {
       amount: Prisma.Decimal | null;
       currency: string;
       payment_flow: string | null;
-      category: { name: string; icon: string | null } | null;
+      category: { name: string; icon: string | null; slug: string } | null;
     },
     now: Date,
   ) {
@@ -1827,8 +1827,13 @@ export class CareersService {
       amount: o.amount === null ? null : Number(o.amount),
       currency: o.currency,
       paymentFlow: o.payment_flow,
+      /** `slug` picks the card's drawing when the offer has no photo. */
       category: o.category
-        ? { name: o.category.name, icon: o.category.icon }
+        ? {
+            name: o.category.name,
+            icon: o.category.icon,
+            slug: o.category.slug,
+          }
         : null,
       /** « Nouveau » on its card. */
       isNew: isNewOffer(published, now),
