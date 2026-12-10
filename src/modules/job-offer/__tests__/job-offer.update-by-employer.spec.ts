@@ -172,6 +172,18 @@ describe('JobOfferService.updateByEmployer', () => {
     });
   });
 
+  it('edits an offer waiting for approval, and never publishes it', async () => {
+    const { edit, prisma } = setup({
+      offer: { status: JobOfferStatus.PENDING_APPROVAL, quantity: 2 },
+    });
+
+    await edit({ quantity: 3, title: 'Plombier pour fuite urgente' });
+
+    const update = (prisma.jobOffer as { update: jest.Mock }).update;
+    expect(update.mock.calls[0][0].data).toMatchObject({ quantity: 3 });
+    expect(update.mock.calls[0][0].data.status).toBeUndefined();
+  });
+
   it('fills the offer when the posts come down to those taken', async () => {
     const { edit, prisma } = setup({
       offer: { status: JobOfferStatus.PARTIALLY_FILLED, quantity: 3 },

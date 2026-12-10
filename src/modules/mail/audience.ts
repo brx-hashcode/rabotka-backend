@@ -25,12 +25,24 @@ export function businessSiteUrl(): string {
 }
 
 export function businessDashboardUrl(): string {
-  return `${(process.env.BUSINESS_DASHBOARD_URL ?? 'https://business.rabotka.work').replace(/\/+$/, '')}/espace`;
+  return `${(process.env.BUSINESS_DASHBOARD_URL ?? 'https://business.rabotka.work').replace(/\/+$/, '')}/app`;
+}
+
+/**
+ * One candidature in the business space: its offer, opened on it. The
+ * notification paths (`/candidatures/:id?offre=`) are the client app's and
+ * have no page under /app.
+ */
+export function businessApplicationUrl(
+  jobOfferId: string,
+  applicationId: string,
+): string {
+  return `${businessDashboardUrl()}/jobs/${encodeURIComponent(jobOfferId)}?application=${encodeURIComponent(applicationId)}`;
 }
 
 /** Where a business fixes its details and papers. */
 export function businessOrganisationUrl(): string {
-  return `${businessDashboardUrl()}/organisation`;
+  return `${businessDashboardUrl()}/organization`;
 }
 
 /** The client app (FRONTEND_URL, else production's). */

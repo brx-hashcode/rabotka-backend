@@ -11,5 +11,7 @@ import { BusinessMessagesService } from './business-messages.service';
   imports: [AuthModule, MailModule, ProfileChatModule],
   controllers: [BusinessMessagesController],
   providers: [BusinessMessagesService],
+  // The « Message de présélection » sends through it.
+  exports: [BusinessMessagesService],
 })
 export class BusinessMessagesModule {}

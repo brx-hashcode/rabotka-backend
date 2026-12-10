@@ -39,6 +39,13 @@ function make(
         .fn()
         .mockResolvedValue('found' in opts ? opts.found : resume()),
       update: jest.fn().mockResolvedValue({}),
+      // The same CV with its dossier (candidate-dossier.ts): nothing beyond the CV here.
+      findUniqueOrThrow: jest.fn().mockImplementation(() => ({
+        ...((('found' in opts ? opts.found : resume()) as object) ?? {}),
+        interviews: [],
+        application: null,
+        external_application: null,
+      })),
     },
     cvResumeMessage: {
       findMany: jest.fn().mockResolvedValue(opts.past ?? []),
@@ -106,6 +113,7 @@ function make(
     subscriptions,
     screenings,
     restores,
+    { getTestSettings: jest.fn().mockResolvedValue({ cvWeight: 30 }) } as any,
   );
   return { service, prisma, llm, screenings, restores };
 }
@@ -161,6 +169,68 @@ describe('CvChatService', () => {
       expect(context).toContain('Score : 74/100');
       expect(context).toContain('CV de Grâce, caissière.');
       expect(contents.slice(-3)).toEqual(['Avant ?', 'Oui.', 'Ses langues ?']);
+    });
+
+    it('gives the candidate’s dossier and the offer’s overall score, and says it is known', async () => {
+      const { service, prisma } = make();
+      prisma.cvScreeningResume.findUniqueOrThrow.mockResolvedValue({
+        ...resume(),
+        interviews: [],
+        application: null,
+        external_application: {
+          status: 'PENDING',
+          created_at: new Date('2026-11-28T10:00:00Z'),
+          shortlisted_at: null,
+          retained_at: null,
+          refused_at: null,
+          refusal_message: null,
+          refused_automatically: false,
+          withdrawn_at: null,
+          knocked_out: false,
+          answers_score: null,
+          source: null,
+          origin: 'CAREERS',
+          referrer: null,
+          test_attempt: {
+            status: 'SUBMITTED',
+            questions: [
+              {
+                kind: 'YES_NO',
+                label: 'Rendre la monnaie ?',
+                correct: 'yes',
+                points: 1,
+              },
+            ],
+            answers: ['yes'],
+            time_limit_minutes: null,
+            sent_at: new Date('2026-12-01T08:00:00Z'),
+            expires_at: new Date('2026-12-08T08:00:00Z'),
+            started_at: new Date('2026-12-02T09:00:00Z'),
+            submitted_at: new Date('2026-12-02T09:10:00Z'),
+            score: 100,
+            points: 1,
+            max_points: 1,
+          },
+          reference_request: null,
+          interviews: [],
+          team_notes: [],
+          team_opinions: [],
+        },
+      });
+      const turn = await service.prepare(
+        'p1',
+        's1',
+        'r1',
+        'A-t-il réussi le test ?',
+      );
+      const [system, context] = turn.messages.map((m) => m.content as string);
+      // 74 × 70 % + 100 × 30 % = 81.8
+      expect(context).toContain('Score global : 82/100');
+      expect(context).toContain('Score de l’analyse du CV : 74/100');
+      expect(context).toContain('Rendre la monnaie ? — réponse : oui — juste');
+      expect(system).toContain(
+        'Ne dis jamais que tu n’as pas accès à ces informations.',
+      );
     });
 
     it('reads the CV once: the kept text, else the file (then kept)', async () => {

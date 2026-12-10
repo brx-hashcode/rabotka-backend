@@ -3,6 +3,12 @@ import {
   DEFAULT_WELCOME_CREDITS,
   WELCOME_CREDITS_KEY,
 } from './welcome-credits';
+import { INTERVIEW_PRACTICE_PRICES_KEY } from './interview-practice-prices';
+import {
+  PRACTICE_QUESTIONS_DEFAULT,
+  PRACTICE_QUESTIONS_KEY,
+} from './practice-questions';
+import { CONTACT_FEES_KEY } from './contact-fees';
 
 export interface ConfigDefault {
   key: string;
@@ -207,6 +213,15 @@ export const DEFAULT_SYSTEM_CONFIGS: ConfigDefault[] = [
     label: 'Frais contact depuis recommandation – Employeur (FCFA)',
     isSecret: false,
   },
+  // Per country (contact-fees.ts): the unlock and recommendation fees of a
+  // country, over the defaults above. Empty: every country pays the defaults.
+  {
+    key: CONTACT_FEES_KEY,
+    value: '{}',
+    category: ConfigCategory.FEES,
+    label: 'Frais de contact par pays (XAF)',
+    isSecret: false,
+  },
   // Per country (welcome-credits.ts). A country absent from the table gets
   // no credit; amounts are XAF, shown in the country's currency.
   {
@@ -214,6 +229,23 @@ export const DEFAULT_SYSTEM_CONFIGS: ConfigDefault[] = [
     value: JSON.stringify(DEFAULT_WELCOME_CREDITS),
     category: ConfigCategory.FEES,
     label: 'Crédit de bienvenue par pays (XAF)',
+    isSecret: false,
+  },
+  // Per country (interview-practice-prices.ts): one more « S'entraîner à
+  // l'entretien » session. Empty: no country priced, extra sessions free.
+  {
+    key: INTERVIEW_PRACTICE_PRICES_KEY,
+    value: '{}',
+    category: ConfigCategory.FEES,
+    label: 'Entraînement à l’entretien, séance supplémentaire par pays (XAF)',
+    isSecret: false,
+  },
+  {
+    key: PRACTICE_QUESTIONS_KEY,
+    value: String(PRACTICE_QUESTIONS_DEFAULT),
+    category: ConfigCategory.FEES,
+    label:
+      'Entraînement à l’entretien : nombre de questions par séance (3 à 10)',
     isSecret: false,
   },
   // Business subscriptions. The plans themselves (prices, quotas) are the
@@ -253,6 +285,65 @@ export const DEFAULT_SYSTEM_CONFIGS: ConfigDefault[] = [
       "Entreprises – Durée maximale de conservation des CV après la clôture de l'offre (mois, 1 à 60)",
     isSecret: false,
   },
+  // « Test pratique »: days a candidate has to take it once sent, and how
+  // many « Suggérer des questions » one organisation may ask a day.
+  {
+    key: 'business.test_answer_days',
+    value: '7',
+    category: ConfigCategory.FEES,
+    label: 'Entreprises – Test pratique : délai pour le passer (jours)',
+    isSecret: false,
+  },
+  {
+    key: 'business.test_cv_weight',
+    value: '30',
+    category: ConfigCategory.FEES,
+    label:
+      'Entreprises – Test pratique : part du test dans le score avec l’analyse du CV (%, 0 = le CV seul)',
+    isSecret: false,
+  },
+  {
+    key: 'business.test_suggestions_per_day',
+    value: '20',
+    category: ConfigCategory.FEES,
+    label:
+      'Entreprises – Test pratique : suggestions de questions par l’IA, par organisation et par jour',
+    isSecret: false,
+  },
+  // « Références »: one reminder to a referee after this many days, and the
+  // request lapses after this many.
+  {
+    key: 'business.reference_reminder_days',
+    value: '3',
+    category: ConfigCategory.FEES,
+    label: 'Entreprises – Références : rappel à la référence après (jours)',
+    isSecret: false,
+  },
+  {
+    key: 'business.reference_expiry_days',
+    value: '10',
+    category: ConfigCategory.FEES,
+    label: 'Entreprises – Références : délai de réponse (jours)',
+    isSecret: false,
+  },
+  // « Repères de salaire »: a range is shown only from at least this many
+  // offers, by at least this many employers, so none can be singled out.
+  {
+    key: 'business.pay_benchmark_min_offers',
+    value: '5',
+    category: ConfigCategory.FEES,
+    label:
+      'Entreprises – Repères de salaire : nombre minimum d’offres comparables',
+    isSecret: false,
+  },
+  {
+    key: 'business.pay_benchmark_min_businesses',
+    value: '3',
+    category: ConfigCategory.FEES,
+    label:
+      'Entreprises – Repères de salaire : nombre minimum d’employeurs distincts',
+    isSecret: false,
+  },
   // New offers scored on their own criteria (cv-grid). Off: the previous
   // method. An offer already on its criteria stays on them.
   {
@@ -261,6 +352,16 @@ export const DEFAULT_SYSTEM_CONFIGS: ConfigDefault[] = [
     category: ConfigCategory.FEES,
     label:
       "Entreprises – Noter les candidats sur les critères de l'offre (true/false)",
+    isSecret: false,
+  },
+  // Hints that a careers-page candidate's answers or CV were not written by
+  // them (ai-signals.ts): shown to the business, never scored. Off: nothing is
+  // recorded on the form, and nothing is read. One model call an application.
+  {
+    key: 'business.ai_signals',
+    value: 'false',
+    category: ConfigCategory.FEES,
+    label: 'Entreprises – Signaler les réponses et CV à vérifier (true/false)',
     isSecret: false,
   },
   // The « Score Rabotka » of Rabotka applicants (rules-score.ts): no model,
@@ -301,6 +402,14 @@ export const DEFAULT_SYSTEM_CONFIGS: ConfigDefault[] = [
     category: ConfigCategory.FEES,
     label:
       'Entreprises – Score Rabotka : poids des points sur les réponses aux questions (0 à 100)',
+    isSecret: false,
+  },
+  {
+    key: 'business.rules_weight_test',
+    value: '30',
+    category: ConfigCategory.FEES,
+    label:
+      'Entreprises – Score Rabotka : poids du test pratique, candidats de la page carrières (0 à 100)',
     isSecret: false,
   },
   {

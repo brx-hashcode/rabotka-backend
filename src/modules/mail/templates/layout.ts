@@ -50,6 +50,28 @@ export type EmailLayoutOptions = {
   product?: 'business';
 };
 
+/** The margin {@link emailButton} keeps above and below itself. */
+const BUTTON_MARGIN = 'margin:24px 0;';
+
+/**
+ * An e-mail that ends on its button: no margin under it, so the card's own
+ * padding is the only space before its bottom edge (24px more read as an
+ * empty band).
+ */
+export function closingButtonFlush(content: string): string {
+  const body = content.trimEnd();
+  const at = body.lastIndexOf(BUTTON_MARGIN);
+  const tail = at < 0 ? '' : body.slice(at);
+  // Only when that button's table is the very last thing.
+  if (
+    !tail.endsWith('</table>') ||
+    tail.indexOf('</table>') !== tail.length - 8
+  ) {
+    return content;
+  }
+  return `${body.slice(0, at)}margin:24px 0 0;${body.slice(at + BUTTON_MARGIN.length)}`;
+}
+
 export function wrapEmailHtml(
   content: string,
   options?: EmailLayoutOptions,
@@ -136,7 +158,7 @@ export function wrapEmailHtml(
             <!-- Content -->
             <tr>
               <td class="rk-body" style="padding:32px;font-size:16px;color:#2a322e;line-height:1.7;font-family:'Ubuntu',sans-serif;">
-                ${content}
+                ${closingButtonFlush(content)}
               </td>
             </tr>
 
@@ -313,15 +335,15 @@ export function emailFooter(
  * A table rather than a styled `<a>`: Outlook ignores padding on inline
  * elements, so a bare anchor collapses to underlined text there. Colours are
  * inline and literal because email clients strip `<style>` blocks and have no
- * access to the design tokens — `#2a322e` is the body text colour used by
- * `wrapEmailHtml` above.
+ * access to the design tokens. Every email's button: the green pill first
+ * used by « Rejoindre la visio » (Outlook squares its corners).
  */
 export function emailButton(href: string, label: string): string {
   return `
-    <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:24px 0;">
+    <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="${BUTTON_MARGIN}">
       <tr>
-        <td align="center" bgcolor="#2a322e" style="border-radius:6px;">
-          <a href="${escapeHtml(href)}" style="display:inline-block;padding:12px 28px;font-family:'Ubuntu',Arial,sans-serif;font-size:15px;font-weight:600;color:#ffffff;text-decoration:none;border-radius:6px;">${escapeHtml(label)}</a>
+        <td align="center" bgcolor="#16a34a" style="border-radius:999px;">
+          <a href="${escapeHtml(href)}" style="display:inline-block;padding:12px 22px;font-family:'Ubuntu',Arial,sans-serif;font-size:15px;font-weight:600;color:#ffffff;text-decoration:none;border-radius:999px;">${escapeHtml(label)}</a>
         </td>
       </tr>
     </table>`;

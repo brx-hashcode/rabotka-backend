@@ -91,10 +91,10 @@ export class AdminBusinessService {
         },
       },
     });
-    const origin = businessDashboardUrl().replace(/\/espace$/, '');
+    const origin = businessDashboardUrl().replace(/\/app$/, '');
     return {
       slug: b.public_slug,
-      url: b.public_slug ? `${origin}/carrieres/${b.public_slug}` : null,
+      url: b.public_slug ? `${origin}/careers/${b.public_slug}` : null,
       // Reachable once verified; listed on Google only with distribution on.
       live: b.verification_status === 'VERIFIED' && !!b.public_slug,
       distributeOffers: b.distribute_offers,

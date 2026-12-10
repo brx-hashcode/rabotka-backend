@@ -27,12 +27,31 @@ import {
   type WelcomeCreditTable,
   parseWelcomeCredits,
 } from './welcome-credits';
+import {
+  INTERVIEW_PRACTICE_PRICES_KEY,
+  parseInterviewPracticePrices,
+  type InterviewPracticePriceTable,
+} from './interview-practice-prices';
+import {
+  CONTACT_FEES_KEY,
+  contactFeesFor,
+  parseContactFees,
+  type ContactFees,
+  type ContactFeeTable,
+} from './contact-fees';
 import { SOCIAL_NETWORKS } from '../mail/templates/social-icons-asset';
 import {
   RULES_DEFAULTS,
   type RulesSettings,
 } from '../business/applicant-score/rules-settings';
 import type { FooterInfo } from '../mail/templates/layout';
+import {
+  parsePracticeQuestions,
+  PRACTICE_QUESTIONS_DEFAULT,
+  PRACTICE_QUESTIONS_KEY,
+  PRACTICE_QUESTIONS_MAX,
+  PRACTICE_QUESTIONS_MIN,
+} from './practice-questions';
 
 const CACHE_PREFIX = `${REDIS_KEY_PREFIX}syscfg:`;
 const CACHE_TTL_SECONDS = 300; // 5 minutes
@@ -261,6 +280,13 @@ export class SystemConfigService implements OnModuleInit {
     'agent.lead_claim_hours',
     'agent.invite_expiry_hours',
     'agent.withdrawal_min_fcfa',
+    // Below 1, a single offer would be its own « benchmark ».
+    'business.pay_benchmark_min_offers',
+    'business.pay_benchmark_min_businesses',
+    'business.reference_reminder_days',
+    'business.reference_expiry_days',
+    'business.test_answer_days',
+    'business.test_suggestions_per_day',
   ]);
 
   /**
@@ -295,6 +321,8 @@ export class SystemConfigService implements OnModuleInit {
     'business.offer_expiry_reminder_days',
     // 0 = converted prices carry no margin.
     'payment.fx_margin_percent',
+    // 0 = a test never changes the CV analysis's score.
+    'business.test_cv_weight',
   ]);
 
   /** Keys whose value is one of a fixed set; anything else is refused. */
@@ -389,6 +417,28 @@ export class SystemConfigService implements OnModuleInit {
         throw new BadRequestException((err as Error).message);
       }
     }
+    if (key === CONTACT_FEES_KEY) {
+      try {
+        parseContactFees(value);
+      } catch (err) {
+        throw new BadRequestException((err as Error).message);
+      }
+    }
+    if (key === INTERVIEW_PRACTICE_PRICES_KEY) {
+      try {
+        parseInterviewPracticePrices(value);
+      } catch (err) {
+        throw new BadRequestException((err as Error).message);
+      }
+    }
+    if (
+      key === PRACTICE_QUESTIONS_KEY &&
+      parsePracticeQuestions(value) === null
+    ) {
+      throw new BadRequestException(
+        `Indiquez un nombre entier de questions entre ${PRACTICE_QUESTIONS_MIN} et ${PRACTICE_QUESTIONS_MAX}`,
+      );
+    }
     if (key === 'payment.fx_significant_digits' && Number(value) > 6) {
       throw new BadRequestException('Gardez au plus 6 chiffres significatifs');
     }
@@ -438,20 +488,38 @@ export class SystemConfigService implements OnModuleInit {
       'fees.contact_unlock_fee_employer',
       'fees.contact_unlock_fee_worker',
     ];
-    if (!keys.some((key) => key in updates)) return;
+    if (![...keys, CONTACT_FEES_KEY].some((key) => key in updates)) return;
 
     const stored = await this.mgetBatch([
       { key: AGENT_COMMISSION_AMOUNT_KEY, fallback: '400' },
       { key: 'fees.contact_unlock_fee_employer', fallback: '500' },
       { key: 'fees.contact_unlock_fee_worker', fallback: '100' },
+      { key: CONTACT_FEES_KEY, fallback: '{}' },
     ]);
     const [commission, employerFee, workerFee] = keys.map((key, i) =>
       Number(updates[key] ?? stored[i]),
     );
-    if (commission > 0 && commission >= employerFee + workerFee) {
+    if (commission <= 0) return;
+    if (commission >= employerFee + workerFee) {
       throw new BadRequestException(
         `La commission de l'agent (${commission} FCFA) doit rester inférieure au total des frais de déverrouillage (${employerFee + workerFee} FCFA)`,
       );
+    }
+    // One commission for every country: each country's two fees must cover it.
+    // The table is validated before this runs; a stored one that no longer
+    // parses checks nothing more.
+    let table: ContactFeeTable = {};
+    try {
+      table = parseContactFees(updates[CONTACT_FEES_KEY] ?? stored[3] ?? '{}');
+    } catch {
+      table = {};
+    }
+    for (const [code, fees] of Object.entries(table)) {
+      if (commission >= fees.employer + fees.worker) {
+        throw new BadRequestException(
+          `La commission de l'agent (${commission} FCFA) doit rester inférieure au total des frais de déverrouillage de ${code} (${fees.employer + fees.worker} FCFA)`,
+        );
+      }
     }
   }
 
@@ -714,6 +782,7 @@ export class SystemConfigService implements OnModuleInit {
       halfLife,
       saturation,
       answers,
+      test,
     ] = await Promise.all([
       this.get('business.rules_weight_trade', String(d.weights.trade)),
       this.get(
@@ -731,6 +800,7 @@ export class SystemConfigService implements OnModuleInit {
         String(d.missionsSaturation),
       ),
       this.get('business.rules_weight_answers', String(d.weights.answers)),
+      this.get('business.rules_weight_test', String(d.weights.test)),
     ]);
     const bounded = (v: string, min: number, max: number, fallback: number) => {
       const n = Number(v);
@@ -743,6 +813,7 @@ export class SystemConfigService implements OnModuleInit {
         location: bounded(location, 0, 100, d.weights.location),
         reliability: bounded(reliability, 0, 100, d.weights.reliability),
         answers: bounded(answers, 0, 100, d.weights.answers),
+        test: bounded(test, 0, 100, d.weights.test),
       },
       halfLifeKm: bounded(halfLife, 1, 500, d.halfLifeKm),
       missionsSaturation: bounded(saturation, 1, 50, d.missionsSaturation),
@@ -883,6 +954,79 @@ export class SystemConfigService implements OnModuleInit {
   }
 
   /**
+   * « Repères de salaire »: how many comparable offers, from how many
+   * distinct employers, a range needs before it is shown (5 and 3 by
+   * default; never below 3 employers, so no one's pay can be read back).
+   */
+  async getPayBenchmarkThresholds(): Promise<{
+    offers: number;
+    employers: number;
+  }> {
+    const read = async (key: string, fallback: number, floor: number) => {
+      const n = Number.parseInt(
+        (await this.get(key, String(fallback))).trim(),
+        10,
+      );
+      return Number.isFinite(n) ? Math.max(n, floor) : fallback;
+    };
+    return {
+      offers: await read('business.pay_benchmark_min_offers', 5, 3),
+      employers: await read('business.pay_benchmark_min_businesses', 3, 3),
+    };
+  }
+
+  /**
+   * « Références »: the reminder to a referee (3 days by default) and how
+   * long they have to answer (10). The reminder always comes before the end.
+   */
+  async getReferenceDays(): Promise<{ reminder: number; expiry: number }> {
+    const read = async (key: string, fallback: number) => {
+      const n = Number.parseInt(
+        (await this.get(key, String(fallback))).trim(),
+        10,
+      );
+      return Number.isFinite(n) && n >= 1 ? Math.min(n, 60) : fallback;
+    };
+    const expiry = Math.max(
+      await read('business.reference_expiry_days', 10),
+      2,
+    );
+    const reminder = Math.min(
+      await read('business.reference_reminder_days', 3),
+      expiry - 1,
+    );
+    return { reminder, expiry };
+  }
+
+  /**
+   * « Test pratique »: days to take a test once sent (1 to 60, 7 by
+   * default), and the AI suggestions one organisation may ask a day (20).
+   */
+  async getTestSettings(): Promise<{
+    answerDays: number;
+    suggestionsPerDay: number;
+    /** The test's share, in %, of the score mixed with the CV analysis (0–100). */
+    cvWeight: number;
+  }> {
+    const read = async (key: string, fallback: number, max: number) => {
+      const n = Number.parseInt(
+        (await this.get(key, String(fallback))).trim(),
+        10,
+      );
+      return Number.isFinite(n) && n >= 1 ? Math.min(n, max) : fallback;
+    };
+    const [answerDays, suggestionsPerDay, rawWeight] = await Promise.all([
+      read('business.test_answer_days', 7, 60),
+      read('business.test_suggestions_per_day', 20, 500),
+      this.get('business.test_cv_weight', '30'),
+    ]);
+    const weight = Number.parseInt(rawWeight.trim(), 10);
+    const cvWeight =
+      Number.isFinite(weight) && weight >= 0 ? Math.min(weight, 100) : 30;
+    return { answerDays, suggestionsPerDay, cvWeight };
+  }
+
+  /**
    * How long a careers-page candidate who agreed to be kept stays in the
    * business's « Mes profils », with their CV: 1 to 36 months, 12 by default.
    */
@@ -911,6 +1055,11 @@ export class SystemConfigService implements OnModuleInit {
     return (
       (await this.get('business.cv_grid_scoring', 'false')).trim() === 'true'
     );
+  }
+
+  /** Whether careers-page applications are read for « Rédaction à vérifier »; off unless switched on. */
+  async getAiSignals(): Promise<boolean> {
+    return (await this.get('business.ai_signals', 'false')).trim() === 'true';
   }
 
   /** Free re-analyses of an offer's candidates after its criteria changed: 0 to 10, 2 by default. */
@@ -1070,7 +1219,12 @@ export class SystemConfigService implements OnModuleInit {
     return Number(await this.get('fees.penalty_hard_block_days', '3'));
   }
 
-  async getContactUnlockFees() {
+  /**
+   * The contact unlock fees for an offer's country (contact-fees.ts): its row
+   * of `fees.contact_fees_by_country`, else the defaults. No country: the
+   * defaults.
+   */
+  async getContactUnlockFees(countryCode?: string | null) {
     const [employerFee, workerFee, expiryHours] = await this.mgetBatch([
       { key: 'fees.contact_unlock_fee_employer', fallback: '500' },
       { key: 'fees.contact_unlock_fee_worker', fallback: '100' },
@@ -1081,11 +1235,31 @@ export class SystemConfigService implements OnModuleInit {
         'fees.contact_unlock_expiry_hours is not configured in SystemConfig',
       );
     }
+    const row = await this.contactFeesOf(countryCode);
     return {
-      employerFeeFcfa: Number(employerFee),
-      workerFeeFcfa: Number(workerFee),
+      employerFeeFcfa: row?.employer ?? Number(employerFee),
+      workerFeeFcfa: row?.worker ?? Number(workerFee),
       expiryHours: Number(expiryHours),
     };
+  }
+
+  /**
+   * A country's row of the contact fee table; null: the default fees apply.
+   * A stored table that no longer parses charges the defaults, and says so.
+   */
+  private async contactFeesOf(
+    countryCode: string | null | undefined,
+  ): Promise<ContactFees | null> {
+    if (!countryCode) return null;
+    const raw = await this.get(CONTACT_FEES_KEY, '{}');
+    try {
+      return contactFeesFor(parseContactFees(raw), countryCode);
+    } catch (err) {
+      this.logger.error(
+        `${CONTACT_FEES_KEY} is invalid, the default contact fees apply: ${(err as Error).message}`,
+      );
+      return null;
+    }
   }
 
   async getMatchingReliabilityThreshold(): Promise<number> {
@@ -1093,12 +1267,16 @@ export class SystemConfigService implements OnModuleInit {
     return Number(val);
   }
 
-  async getRecommendationContactFee(): Promise<number> {
+  /** The recommendation contact fee for the employer's country (contact-fees.ts). */
+  async getRecommendationContactFee(
+    countryCode?: string | null,
+  ): Promise<number> {
     const val = await this.get(
       'fees.contact_recommendation_fee_employer',
       '1000',
     );
-    return Number(val);
+    const row = await this.contactFeesOf(countryCode);
+    return row?.recommendation ?? Number(val);
   }
 
   /** The field-agent pipeline settings, read together by the lead service. */
@@ -1273,11 +1451,36 @@ export class SystemConfigService implements OnModuleInit {
     };
   }
 
+  /** Questions in one practice session (business.practice_questions). */
+  async getPracticeQuestions(): Promise<number> {
+    const raw = await this.get(
+      PRACTICE_QUESTIONS_KEY,
+      String(PRACTICE_QUESTIONS_DEFAULT),
+    );
+    return parsePracticeQuestions(raw) ?? PRACTICE_QUESTIONS_DEFAULT;
+  }
+
   /**
    * The welcome credit table (XAF per country and profile type). A stored
    * value that no longer parses pays nobody and says so in the logs, rather
    * than falling back to a default nobody chose.
    */
+  /**
+   * The practice session price table (XAF per country). A stored value that
+   * no longer parses prices nothing, and says so in the logs.
+   */
+  async getInterviewPracticePrices(): Promise<InterviewPracticePriceTable> {
+    const raw = await this.get(INTERVIEW_PRACTICE_PRICES_KEY, '{}');
+    try {
+      return parseInterviewPracticePrices(raw);
+    } catch (err) {
+      this.logger.error(
+        `${INTERVIEW_PRACTICE_PRICES_KEY} is invalid, practice sessions are unpriced: ${(err as Error).message}`,
+      );
+      return {};
+    }
+  }
+
   async getWelcomeCredits(): Promise<WelcomeCreditTable> {
     const raw = await this.get(
       WELCOME_CREDITS_KEY,

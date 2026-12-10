@@ -13,6 +13,10 @@ const scored = (id: string, over: Record<string, unknown> = {}) => ({
   gaps: [],
   candidate: { name: `Nom ${id}` },
   cv_text: `CV de ${id}`,
+  // Its dossier (candidate-dossier.ts): nothing beyond the CV unless a test says.
+  interviews: [],
+  application: null,
+  external_application: null,
   ...over,
 });
 
@@ -66,6 +70,7 @@ function make(
   const chat: any = {
     cvTextOf: jest.fn((r: { cv_text: string }) => Promise.resolve(r.cv_text)),
     countryOf: jest.fn().mockResolvedValue('Kenya'),
+    testWeight: jest.fn().mockResolvedValue(30),
     streamReply: jest.fn(),
   };
   return {
@@ -170,6 +175,60 @@ describe('CvCompareService', () => {
         'Qui choisir ?',
       ]);
       expect(turn.remaining).toBe(18);
+    });
+
+    it('gives each candidate’s dossier, and charts the offer’s overall score', async () => {
+      const graded = {
+        status: 'SUBMITTED',
+        questions: [],
+        answers: [],
+        time_limit_minutes: null,
+        sent_at: new Date('2026-12-01T08:00:00Z'),
+        expires_at: new Date('2026-12-08T08:00:00Z'),
+        started_at: null,
+        submitted_at: new Date('2026-12-02T09:10:00Z'),
+        score: 20,
+        points: 1,
+        max_points: 5,
+      };
+      const { service } = make({
+        resumes: [
+          scored('a'),
+          scored('b', {
+            external_application: {
+              status: 'PENDING',
+              created_at: new Date('2026-11-28T10:00:00Z'),
+              shortlisted_at: null,
+              retained_at: null,
+              refused_at: null,
+              refusal_message: null,
+              refused_automatically: false,
+              withdrawn_at: null,
+              knocked_out: false,
+              answers_score: null,
+              source: null,
+              origin: 'CAREERS',
+              referrer: null,
+              test_attempt: graded,
+              reference_request: null,
+              interviews: [],
+              team_notes: [],
+              team_opinions: [],
+            },
+          }),
+        ],
+      });
+      const turn = await service.prepare('p1', 's1', 'c1', 'Qui choisir ?');
+      const context = turn.messages[1].content as string;
+      expect(context).toContain('Score du test pratique : 20/100');
+      expect(context).toContain('#### Entretiens');
+      const b = turn.resumes.find(
+        (r) =>
+          r.candidate && (r.candidate as { name: string }).name === 'Nom b',
+      );
+      const plain = turn.resumes.find((r) => r !== b);
+      // b's chart score mixes its test in (30 %); a's stays its CV's.
+      expect(b?.score).toBe(Math.round((plain?.score ?? 0) * 0.7 + 20 * 0.3));
     });
 
     it('counts the questions per CV, across its comparisons: a new group gives none back', async () => {

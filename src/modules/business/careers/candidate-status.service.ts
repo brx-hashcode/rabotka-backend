@@ -14,6 +14,11 @@ import {
 import { PrismaService } from '../../../common/services/prisma/prisma.service';
 import { offerLanguage } from '../../mail/templates/external-application';
 import { notifyProfile } from '../../profile-notification/profile-notification.events';
+import { CandidateIdentityService } from './candidate-identity.service';
+import { OfferLetterService } from './offer-letter.service';
+import { REFERENCES_OPEN } from './references';
+import { ReferencesService } from './references.service';
+import { PracticalTestService } from './practical-test.service';
 import { CLOSED_OFFER_REFUSAL } from './refuse-closed-offer';
 import { applicationOfStatusToken } from './status-link';
 
@@ -72,6 +77,10 @@ export class CandidateStatusService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly events: EventEmitter2,
+    private readonly identity: CandidateIdentityService,
+    private readonly letters: OfferLetterService,
+    private readonly references: ReferencesService,
+    private readonly tests: PracticalTestService,
   ) {}
 
   async view(token: string) {
@@ -88,6 +97,12 @@ export class CandidateStatusService {
       (i) => i.status !== InterviewStatus.CANCELLED,
     );
     const status = candidateStatus({ ...a, interviews: interviews.length });
+    const identity = await this.identity.forCandidate(a.id, a.status, a.phone);
+    const offerLetter = await this.letters.forCandidate(a.id, a.status);
+    const references = await this.references.forCandidate(
+      a.id,
+      REFERENCES_OPEN.includes(a.status),
+    );
     return {
       firstName: a.first_name,
       appliedAt: a.created_at.toISOString(),
@@ -121,6 +136,17 @@ export class CandidateStatusService {
         location: i.mode === InterviewMode.IN_PERSON ? i.location : null,
         status: i.status,
       })),
+      /** « Vérifier l'identité » asked by the business; null: nothing asked. */
+      identity,
+      /** « Proposition d'emploi »: the latest one; null: none. */
+      offerLetter,
+      /** « Références » asked by the business; null: none. Never the answers. */
+      references,
+      /** « Test pratique »: whether there is one to take; never the score. */
+      test: await this.tests.forCandidate(
+        a.id,
+        REFERENCES_OPEN.includes(a.status),
+      ),
     };
   }
 
@@ -178,6 +204,7 @@ export class CandidateStatusService {
             origin: true,
             first_name: true,
             last_name: true,
+            phone: true,
             status: true,
             refusal_message: true,
             created_at: true,

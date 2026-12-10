@@ -8,7 +8,7 @@ import {
   resolveCountryScope,
   viewerCountry,
 } from '../../common/queries/country-scope';
-import { takenSeats } from './utils/offer-seats';
+import { seatsFull, statusForSeats, takenSeats } from './utils/offer-seats';
 import {
   AdminCacheService,
   ADMIN_LIST_TTL_SECONDS,
@@ -23,6 +23,10 @@ import {
   Inject,
   Optional,
 } from '@nestjs/common';
+import {
+  autoRefuseColumns,
+  autoRefuseView,
+} from '../business/automations/automations';
 import { normalizeQuestions, ownerQuestion } from './offer-questions';
 import { rescoreAnswers } from './answer-rescore';
 import { BusinessSubscriptionService } from '../business/subscription/business-subscription.service';
@@ -106,6 +110,13 @@ import {
   type ProfilesArchivedEvent,
   type ProfilesRestoredEvent,
 } from '../profile/profile-lifecycle.events';
+import {
+  hiddenWhilePending,
+  OFFER_APPROVAL_REQUESTED_EVENT,
+  offerApproval,
+  type OfferActor,
+  publishStatus,
+} from './offer-approval';
 
 const REFERENCE_MAX_ATTEMPTS = 5;
 
@@ -260,7 +271,7 @@ export type AdminJobOfferListItem = {
   countryCode: string | null;
   countryName: string | null;
   note: string | null;
-  quantity: number;
+  quantity: number | null;
   status: string;
   employerName: string;
   employerEmail: string | null;
@@ -399,9 +410,27 @@ export type AdminJobOfferListParams = {
   status?: JobOfferStatus[];
   employment_type?: EmploymentType[];
   payment_flow?: PaymentFlow[];
+  /** ISO 3166-1 alpha-2. */
+  country_code?: string[];
   amount_min?: number;
   amount_max?: number;
   deleted?: boolean;
+};
+
+/** One value of a breakdown and how many live offers have it; null: not set. */
+export type AdminJobOfferCount<T extends string> = {
+  value: T | null;
+  count: number;
+};
+
+/** `GET admin/job-offers/stats`: the Missions page's cards, over live offers. */
+export type AdminJobOfferStats = {
+  total: number;
+  status: AdminJobOfferCount<JobOfferStatus>[];
+  paymentFlow: AdminJobOfferCount<PaymentFlow>[];
+  employmentType: AdminJobOfferCount<EmploymentType>[];
+  /** By country, the most first; remote offers have none. */
+  country: AdminJobOfferCount<string>[];
 };
 
 export type JobOfferListItem = {
@@ -422,7 +451,7 @@ export type JobOfferListItem = {
   city: string | null;
   country_name: string | null;
   note: string | null;
-  quantity: number;
+  quantity: number | null;
   acceptedCount: number;
   status: string;
   /** Set when the employer closed it themselves, cleared on republishing. */
@@ -606,6 +635,8 @@ export class JobOfferService {
   async create(
     employerId: string,
     dto: CreateJobOfferDto,
+    /** The business member publishing (its token's `mid`); none for the holder. */
+    actor?: OfferActor,
   ): Promise<JobOfferListItem> {
     const employer = await this.prisma.profile.findUnique({
       where: { id: employerId },
@@ -688,8 +719,18 @@ export class JobOfferService {
       throw new BadRequestException(DATE_NOT_AHEAD_MESSAGE);
     }
 
+    const approval = await offerApproval(
+      this.prisma,
+      employerId,
+      actor,
+      dto.hiring_manager_member_id,
+    );
     const baseData = {
       employer_id: employerId,
+      // « Refus automatique »: a business's ATS setting only.
+      ...(employer.is_business && dto.autoRefuse
+        ? autoRefuseColumns(dto.autoRefuse)
+        : {}),
       title: dto.title.trim(),
       description: dto.description.trim(),
       scheduled_at: scheduledAt,
@@ -718,8 +759,15 @@ export class JobOfferService {
             ...location,
           }),
       note: dto.note?.trim() ?? null,
-      quantity: dto.quantity ?? 1,
-      status: JobOfferStatus.ACTIVE,
+      // A business may leave the number of posts open (null: no limit);
+      // anyone else's offer says it, 1 when the caller does not.
+      quantity: employer.is_business
+        ? (dto.quantity ?? null)
+        : (dto.quantity ?? 1),
+      // A Recruteur's offer waits for an Administrateur when the organisation asks (item 13).
+      status: publishStatus(approval.pending),
+      created_by_member_id: approval.createdBy,
+      hiring_manager_member_id: approval.managerId,
       priority_until: priorityUntil,
       ...(dto.category_id ? { category_id: dto.category_id } : {}),
     };
@@ -812,6 +860,15 @@ export class JobOfferService {
       surface: 'job_offer_create',
     });
 
+    // Waiting for approval: the administrators are told; workers hear of it
+    // once it is approved (OfferApprovalService).
+    if (approval.pending) {
+      this.eventEmitter.emit(OFFER_APPROVAL_REQUESTED_EVENT, {
+        offerId: offer.id,
+      });
+      return this.toListItem(offer);
+    }
+
     // Queued rather than chained onto the index above, so an indexing failure
     // no longer takes the notification down with it and the fan-out survives a
     // restart.
@@ -824,9 +881,12 @@ export class JobOfferService {
    * Worker-facing offers must still have at least one free slot.
    * Status can lag (e.g. ACTIVE while acceptedCount === quantity); we filter on counts.
    */
-  private offerHasOpenSlots(quantity: number, acceptedCount: number): boolean {
+  private offerHasOpenSlots(
+    quantity: number | null,
+    acceptedCount: number,
+  ): boolean {
     const accepted = Number.isFinite(acceptedCount) ? acceptedCount : 0;
-    return accepted < quantity;
+    return !seatsFull(accepted, quantity);
   }
 
   /**
@@ -888,7 +948,7 @@ export class JobOfferService {
       latitude: number | null;
       longitude: number | null;
       note: string | null;
-      quantity: number;
+      quantity: number | null;
       status: string;
       employer_id: string;
       category_id: string | null;
@@ -946,7 +1006,7 @@ export class JobOfferService {
         latitude: number | null;
         longitude: number | null;
         note: string | null;
-        quantity: number;
+        quantity: number | null;
         status: string;
         employer_id: string;
         category_id: string | null;
@@ -997,7 +1057,9 @@ export class JobOfferService {
         ${notOwn}
         ${inCountry}
       GROUP BY jo.id
-      HAVING COUNT(a.id) FILTER (WHERE a.status = 'ACCEPTED') < jo.quantity
+      -- No number of posts (a business offer that does not say): never full.
+      HAVING jo.quantity IS NULL
+          OR COUNT(a.id) FILTER (WHERE a.status = 'ACCEPTED') < jo.quantity
       ORDER BY jo.scheduled_at ASC NULLS LAST, jo.created_at DESC
       LIMIT ${take}
     `;
@@ -1090,7 +1152,9 @@ export class JobOfferService {
           ${notOwn}
           ${inCountry}
         GROUP BY jo.id
-        HAVING COUNT(a.id) FILTER (WHERE a.status = 'ACCEPTED') < jo.quantity
+        -- No number of posts (a business offer that does not say): never full.
+      HAVING jo.quantity IS NULL
+          OR COUNT(a.id) FILTER (WHERE a.status = 'ACCEPTED') < jo.quantity
       ) t
     `;
 
@@ -1179,9 +1243,28 @@ export class JobOfferService {
     return { data, nextCursor };
   }
 
-  async findById(id: string): Promise<JobOfferDetail | null> {
+  /**
+   * « Refus automatique » for the owner's edit form. Kept out of findById:
+   * the worker feed spreads that shape, and a candidate must not learn it.
+   */
+  async autoRefuseFor(id: string) {
+    const offer = await this.prisma.jobOffer.findUnique({
+      where: { id },
+      select: { auto_refuse_days: true, auto_refuse_message: true },
+    });
+    return offer ? autoRefuseView(offer) : null;
+  }
+
+  /**
+   * `viewerId`: who reads it. An offer waiting for approval (item 13) exists
+   * only for its own employer; to everyone else it is not found.
+   */
+  async findById(
+    id: string,
+    viewerId?: string | null,
+  ): Promise<JobOfferDetail | null> {
     const offer = await this.prisma.jobOffer.findFirst({
-      where: { id, deleted_at: null },
+      where: { id, deleted_at: null, ...hiddenWhilePending(viewerId) },
       include: {
         questions: { orderBy: { position: 'asc' } },
         employer: {
@@ -1224,11 +1307,12 @@ export class JobOfferService {
     };
   }
 
+  /** Never an offer waiting for approval: read by workers and VoVa only. */
   async findByReference(ref: string): Promise<JobOfferDetail | null> {
     const normalized = normalizeJobReference(ref);
     if (!isValidReferenceShape(normalized)) return null;
-    const offer = await this.prisma.jobOffer.findUnique({
-      where: { reference: normalized },
+    const offer = await this.prisma.jobOffer.findFirst({
+      where: { reference: normalized, ...hiddenWhilePending(null) },
       include: {
         employer: {
           select: {
@@ -1462,6 +1546,8 @@ export class JobOfferService {
     id: string,
     actorProfileId: string,
     scheduledAt: Date | null,
+    /** The business member republishing: a Recruteur may have to wait for approval. */
+    member?: OfferActor,
   ): Promise<JobOfferListItem> {
     const [offer, actor] = await Promise.all([
       this.prisma.jobOffer.findUnique({ where: { id } }),
@@ -1504,7 +1590,7 @@ export class JobOfferService {
       offer.status === JobOfferStatus.EXPIRED ||
       (offer.status === JobOfferStatus.FILLED &&
         offer.closed_at !== null &&
-        seatsTaken < offer.quantity);
+        !seatsFull(seatsTaken, offer.quantity));
     if (!reopenable) {
       throw new BadRequestException(
         offer.status === JobOfferStatus.FILLED
@@ -1530,7 +1616,9 @@ export class JobOfferService {
       throw new BadRequestException(DATE_NOT_AHEAD_MESSAGE);
     }
 
-    // Republishing is publishing: it counts for the period too.
+    // Republishing is publishing: approved again when the organisation asks.
+    const approval = await offerApproval(this.prisma, actorProfileId, member);
+    // It counts for the period too.
     const charged =
       (await this.subscriptions?.consumeOffer(actorProfileId)) ?? null;
     let updated: Awaited<ReturnType<typeof this.prisma.jobOffer.update>>;
@@ -1539,10 +1627,10 @@ export class JobOfferService {
         where: { id },
         data: {
           scheduled_at: scheduledAt,
-          status:
-            seatsTaken > 0
-              ? JobOfferStatus.PARTIALLY_FILLED
-              : JobOfferStatus.ACTIVE,
+          status: publishStatus(approval.pending, seatsTaken),
+          ...(approval.pending
+            ? { approved_at: null, refused_at: null, refusal_reason: null }
+            : {}),
           priority_until: priorityUntil,
           closed_at: null,
         },
@@ -1561,8 +1649,52 @@ export class JobOfferService {
       entityId: String(updated.id),
       timestamp: new Date().toISOString(),
     });
+    if (approval.pending) {
+      this.eventEmitter.emit(OFFER_APPROVAL_REQUESTED_EVENT, {
+        offerId: updated.id,
+      });
+    }
 
     return this.toListItem(updated);
+  }
+
+  /**
+   * « Valider l'offre » (ATS plan, item 13): an offer waiting for approval
+   * goes online, and what publishing skipped runs now — the vector index
+   * (its payload carries the status) and the workers' « nouvelle offre ».
+   * Who may approve is the caller's (OfferApprovalService) to check.
+   */
+  async approve(id: string, employerId: string): Promise<JobOfferListItem> {
+    const { count } = await this.prisma.jobOffer.updateMany({
+      where: {
+        id,
+        employer_id: employerId,
+        deleted_at: null,
+        status: JobOfferStatus.PENDING_APPROVAL,
+      },
+      data: {
+        status: JobOfferStatus.ACTIVE,
+        approved_at: new Date(),
+        refused_at: null,
+        refusal_reason: null,
+      },
+    });
+    if (count === 0) {
+      throw new BadRequestException("Cette offre n'attend pas de validation.");
+    }
+    const offer = await this.prisma.jobOffer.findUniqueOrThrow({
+      where: { id },
+    });
+    void this.matchingService
+      .indexJobOffer(offer.id)
+      .catch((err: unknown) =>
+        this.logger.warn(
+          `index failed for offer ${offer.id}`,
+          err instanceof Error ? err.message : String(err),
+        ),
+      );
+    await this.jobNotification.enqueue(offer.id);
+    return this.toListItem(offer);
   }
 
   async updateStatusByAdmin(
@@ -1717,6 +1849,10 @@ export class JobOfferService {
         `La note ne peut pas dépasser ${NOTE_MAX} caractères`,
       );
     }
+    // Only a business may leave the number of posts open.
+    if (dto.quantity == null && !isBusiness) {
+      throw new BadRequestException('Au moins 1 personne requise');
+    }
     if (
       dto.quantity != null &&
       (!Number.isInteger(dto.quantity) ||
@@ -1742,6 +1878,78 @@ export class JobOfferService {
     );
   }
 
+  /**
+   * The Missions page's cards: live offers by status, payment flow, type and
+   * country, most first. Cached with the list: an offer write drops both.
+   */
+  async getJobOfferStatsForAdmin(): Promise<AdminJobOfferStats> {
+    return this.cache.wrap(
+      this.cache.listKey('jobs', { stats: true }),
+      ADMIN_LIST_TTL_SECONDS,
+      () => this.loadJobOfferStatsForAdmin(),
+    );
+  }
+
+  private async loadJobOfferStatsForAdmin(): Promise<AdminJobOfferStats> {
+    const where = { deleted_at: null };
+    const [total, status, paymentFlow, employmentType, country] =
+      await Promise.all([
+        this.prisma.jobOffer.count({ where }),
+        this.prisma.jobOffer.groupBy({
+          by: ['status'],
+          where,
+          _count: { _all: true },
+        }),
+        this.prisma.jobOffer.groupBy({
+          by: ['payment_flow'],
+          where,
+          _count: { _all: true },
+        }),
+        this.prisma.jobOffer.groupBy({
+          by: ['employment_type'],
+          where,
+          _count: { _all: true },
+        }),
+        this.prisma.jobOffer.groupBy({
+          by: ['country_code'],
+          where,
+          _count: { _all: true },
+        }),
+      ]);
+    const most = <T extends string>(
+      rows: { value: T | null; count: number }[],
+    ) =>
+      rows
+        .filter((r) => r.count > 0)
+        // The most first; « not set » last, whatever its size.
+        .sort(
+          (a, b) =>
+            Number(a.value === null) - Number(b.value === null) ||
+            b.count - a.count,
+        );
+    return {
+      total,
+      status: most(
+        status.map((r) => ({ value: r.status, count: r._count._all })),
+      ),
+      paymentFlow: most(
+        paymentFlow.map((r) => ({
+          value: r.payment_flow,
+          count: r._count._all,
+        })),
+      ),
+      employmentType: most(
+        employmentType.map((r) => ({
+          value: r.employment_type,
+          count: r._count._all,
+        })),
+      ),
+      country: most(
+        country.map((r) => ({ value: r.country_code, count: r._count._all })),
+      ),
+    };
+  }
+
   private async loadGetJobOffersForAdmin(
     params: AdminJobOfferListParams,
   ): Promise<{
@@ -1757,6 +1965,7 @@ export class JobOfferService {
       status,
       employment_type,
       payment_flow,
+      country_code,
       amount_min,
       amount_max,
       deleted,
@@ -1787,6 +1996,10 @@ export class JobOfferService {
 
     if (payment_flow != null && payment_flow.length > 0) {
       where.payment_flow = { in: payment_flow };
+    }
+
+    if (country_code != null && country_code.length > 0) {
+      where.country_code = { in: country_code };
     }
 
     // Only one bound may be given, so the two are applied independently rather
@@ -2533,7 +2746,7 @@ export class JobOfferService {
       Object.assign(data, this.geo.resolveLocation(dto));
     }
     if (dto.note !== undefined) data.note = dto.note.trim() || null;
-    if (dto.quantity !== undefined) data.quantity = dto.quantity;
+    if (dto.quantity != null) data.quantity = dto.quantity;
 
     const updatedOffer = await this.prisma.jobOffer.update({
       where: { id },
@@ -2577,10 +2790,13 @@ export class JobOfferService {
       );
     }
     // Still recruiting, with some posts already filled, it can be edited too:
-    // a description to fix, a post to add.
+    // a description to fix, a post to add. And while it waits for approval
+    // (item 13): a Recruteur fixes what an Administrateur sent back.
+    const pending = offer.status === JobOfferStatus.PENDING_APPROVAL;
     if (
       offer.status !== JobOfferStatus.ACTIVE &&
-      offer.status !== JobOfferStatus.PARTIALLY_FILLED
+      offer.status !== JobOfferStatus.PARTIALLY_FILLED &&
+      !pending
     ) {
       throw new BadRequestException(
         'Seule une offre en ligne peut être modifiée.',
@@ -2601,12 +2817,16 @@ export class JobOfferService {
             dto.currency,
           );
     const undated = dto.scheduled_at === null || !offer.scheduled_at;
-    const owner = undated
-      ? await this.prisma.profile.findUnique({
-          where: { id: actorProfileId },
-          select: { is_business: true },
-        })
-      : null;
+    // Whether it is a business's: an undated contract and an open number of
+    // posts are theirs only.
+    const quantity = dto.quantity !== undefined ? dto.quantity : offer.quantity;
+    const owner =
+      undated || quantity === null
+        ? await this.prisma.profile.findUnique({
+            where: { id: actorProfileId },
+            select: { is_business: true },
+          })
+        : null;
     this.validateCreateDto(
       {
         title: dto.title ?? offer.title,
@@ -2623,7 +2843,7 @@ export class JobOfferService {
         ...(dto.payment_flow ? { payment_flow: dto.payment_flow } : {}),
         address: dto.address ?? offer.address ?? undefined,
         note: dto.note ?? offer.note ?? undefined,
-        quantity: dto.quantity ?? offer.quantity,
+        quantity,
       },
       owner?.is_business ?? false,
       await this.amountRules(currency),
@@ -2661,7 +2881,7 @@ export class JobOfferService {
     }
     // Rabotka hires and careers-page candidates retained alike.
     const slotsTaken = await takenSeats(this.prisma, id);
-    if (dto.quantity !== undefined && dto.quantity < slotsTaken) {
+    if (dto.quantity != null && dto.quantity < slotsTaken) {
       throw new BadRequestException(
         `Le nombre de personnes ne peut pas être inférieur aux ${slotsTaken} candidat(s) déjà retenu(s).`,
       );
@@ -2692,13 +2912,11 @@ export class JobOfferService {
     if (dto.note !== undefined) data.note = dto.note.trim() || null;
     if (dto.quantity !== undefined) {
       data.quantity = dto.quantity;
-      // The posts taken against the new number: full, partly, or none yet.
-      data.status =
-        slotsTaken === 0
-          ? JobOfferStatus.ACTIVE
-          : slotsTaken >= dto.quantity
-            ? JobOfferStatus.FILLED
-            : JobOfferStatus.PARTIALLY_FILLED;
+    }
+    // The posts taken against the new number: full, partly, or none yet. An
+    // offer waiting for approval keeps waiting: editing never publishes it.
+    if (dto.quantity !== undefined && !pending) {
+      data.status = statusForSeats(slotsTaken, dto.quantity);
     }
     if (dto.isRemote !== undefined) data.is_remote = dto.isRemote;
     if (dto.isRemote) {
@@ -2723,6 +2941,9 @@ export class JobOfferService {
       }
     }
 
+    if (dto.autoRefuse !== undefined) {
+      Object.assign(data, autoRefuseColumns(dto.autoRefuse));
+    }
     const questions =
       dto.questions === undefined ? null : normalizeQuestions(dto.questions);
     const updated = await this.prisma.$transaction(async (tx) => {
@@ -2838,7 +3059,7 @@ export class JobOfferService {
       city: string | null;
       country_name: string | null;
       note: string | null;
-      quantity: number;
+      quantity: number | null;
       status: string;
       employer_id: string;
       created_at: Date;

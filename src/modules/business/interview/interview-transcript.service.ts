@@ -10,7 +10,7 @@ import { PrismaService } from '../../../common/services/prisma/prisma.service';
 import { BusinessSubscriptionService } from '../subscription/business-subscription.service';
 import { frWhen } from './interview-emails';
 import { hashToken } from './interview.service';
-import { visioUrl } from './interview-visio.service';
+import { visioUrls } from './interview-visio.service';
 import { businessPersonName } from './interview-people';
 import { assertVideoPlan } from './interview-plan';
 import {
@@ -353,7 +353,7 @@ export class InterviewTranscriptService {
   private async byRoom(room: string) {
     if (!ROOM.test(room)) throw new NotFoundException('Visio introuvable.');
     const interview = await this.prisma.interview.findFirst({
-      where: { location: visioUrl(room), mode: InterviewMode.VIDEO },
+      where: { location: { in: visioUrls(room) }, mode: InterviewMode.VIDEO },
       orderBy: { starts_at: 'desc' },
     });
     if (!interview) throw new NotFoundException('Visio introuvable.');
@@ -377,7 +377,7 @@ function isRabotkaVisio(i: { mode: InterviewMode; location: string | null }) {
   return (
     i.mode === InterviewMode.VIDEO &&
     !!i.location &&
-    /\/visio\/Rabotka-[A-Za-z0-9]{6,32}$/.test(i.location)
+    /\/vi(?:deo|sio)\/Rabotka-[A-Za-z0-9]{6,32}$/.test(i.location)
   );
 }
 

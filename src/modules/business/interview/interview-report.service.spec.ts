@@ -99,6 +99,18 @@ function setup(
         ],
       }),
     },
+    // « Grille d'entretien »: the team rated the candidate on one criterion.
+    offerCriterion: {
+      findMany: jest
+        .fn()
+        .mockResolvedValue([{ id: 'c1', label: 'Service en salle' }]),
+    },
+    criterionRating: {
+      findMany: jest.fn().mockResolvedValue([
+        { criterion_id: 'c1', rating: 4 },
+        { criterion_id: 'c1', rating: 5 },
+      ]),
+    },
     cvScreeningResume: {
       findUnique: jest.fn().mockResolvedValue({
         summary: 'Bon profil.',
@@ -270,6 +282,13 @@ describe('InterviewReportService', () => {
     expect(human).toContain('Service en salle.');
     expect(human).toContain('Permis ? : no');
     expect(human).toContain('Bon profil.');
+    // The team's scorecard, as an average per criterion, without names.
+    expect(human).toContain('- Service en salle : 4,5/5 (2 avis)');
+    expect(prisma.criterionRating.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { external_application_id: 'e1', criterion_id: { in: ['c1'] } },
+      }),
+    );
     expect(prisma.cvScreeningResume.findUnique).toHaveBeenCalledWith(
       expect.objectContaining({ where: { id: 'r1' } }),
     );
@@ -361,7 +380,7 @@ describe('InterviewReportService', () => {
     expect(sent.to).toBe('paul@example.com');
     expect(sent.subject).toContain('Votre compte rendu est prêt');
     expect(sent.html).toContain('Candidate motivée');
-    expect(sent.html).toContain('entretiens?compte-rendu=i1');
+    expect(sent.html).toContain('interviews?report=i1');
   });
 
   it('e-mails the recruiting contacts when no member ran it, never when it failed', async () => {

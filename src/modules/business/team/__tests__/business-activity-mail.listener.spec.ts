@@ -15,6 +15,12 @@ function make({ business = true } = {}) {
         profile: { email: 'boss@zua.cg', first_name: 'Awa' },
       }),
     },
+    // No « responsable du recrutement »: the whole team.
+    jobOffer: {
+      findFirst: jest
+        .fn()
+        .mockResolvedValue({ hiring_manager_member_id: null }),
+    },
     businessMember: {
       findMany: jest
         .fn()
@@ -69,7 +75,7 @@ describe('BusinessActivityMailListener', () => {
     expect(mail.sendMail.mock.calls[0][0].subject).toBe(
       'Nouvelle candidature : Caissier',
     );
-    expect(mail.sendMail.mock.calls[0][0].html).toContain('/espace/offres/o1');
+    expect(mail.sendMail.mock.calls[0][0].html).toContain('/app/jobs/o1');
     expect(redis.set.mock.calls[0]).toEqual([
       expect.stringContaining('business-mail:p1:app:o1'),
       '1',
@@ -77,6 +83,28 @@ describe('BusinessActivityMailListener', () => {
       APPLICATION_MAIL_PACE_S,
       'NX',
     ]);
+  });
+
+  it('links a handed-in test to its offer, opened on the candidature', async () => {
+    const { listener, mail } = make();
+    await listener.handle({
+      recipientId: 'p1',
+      input: {
+        type: 'TEST_SUBMITTED',
+        attemptId: 't1',
+        sentAt: '2026-12-09T10:00:00.000Z',
+        applicationId: 'a1',
+        jobOfferId: 'o1',
+        jobTitle: 'Caissier',
+        workerName: 'Grâce Mavoungou',
+        score: 80,
+        result: 'SUBMITTED',
+      },
+    });
+    const html = mail.sendMail.mock.calls[0][0].html as string;
+    expect(html).toContain('/app/jobs/o1?application=a1');
+    // The client app's path has no page in the business space.
+    expect(html).not.toContain('/app/applications/');
   });
 
   it('e-mails a new message, linking the conversation', async () => {
@@ -91,9 +119,7 @@ describe('BusinessActivityMailListener', () => {
       },
     });
     expect(mail.sendMail).toHaveBeenCalledTimes(2);
-    expect(mail.sendMail.mock.calls[0][0].html).toContain(
-      '/espace/discussions/c1',
-    );
+    expect(mail.sendMail.mock.calls[0][0].html).toContain('/app/messages/c1');
     expect(redis.set.mock.calls[0][3]).toBe(MESSAGE_MAIL_PACE_S);
   });
 

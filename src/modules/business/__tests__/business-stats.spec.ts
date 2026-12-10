@@ -347,4 +347,54 @@ describe('externalAsStats', () => {
       accepted_at: null,
     });
   });
+
+  it('ranks the referrers who brought this period’s candidates, hires first', () => {
+    const awa = { id: 'r1', name: 'Awa' };
+    const ben = { id: 'r2', name: 'Ben' };
+    const s = computeBusinessStats(
+      input({
+        offers: [offer({ id: 'a' })],
+        applications: [
+          app({ job_offer_id: 'a', source: 'referral', referrer: ben }),
+          app({ job_offer_id: 'a', source: 'referral', referrer: ben }),
+          app({
+            job_offer_id: 'a',
+            source: 'referral',
+            referrer: awa,
+            status: ApplicationStatus.ACCEPTED,
+            accepted_at: ago(1 * D),
+          }),
+          // A removed referrer's link: cooptation, nobody named.
+          app({ job_offer_id: 'a', source: 'referral', referrer: null }),
+          // Before the period: not counted.
+          app({
+            job_offer_id: 'a',
+            source: 'referral',
+            referrer: awa,
+            created_at: ago(40 * D),
+          }),
+        ],
+      }),
+    );
+    expect(s.referrers).toEqual([
+      { name: 'Awa', received: 1, hired: 1 },
+      { name: 'Ben', received: 2, hired: 0 },
+    ]);
+    expect(s.sources.find((x) => x.source === 'referral')?.received).toBe(4);
+  });
+
+  it('carries an outside application’s referrer into the stats', () => {
+    const row = externalAsStats({
+      job_offer_id: 'a',
+      status: 'PENDING',
+      created_at: NOW,
+      viewed_at: null,
+      retained_at: null,
+      refused_at: null,
+      refusal_message: null,
+      source: 'referral',
+      referrer: { id: 'r1', name: 'Awa' },
+    });
+    expect(row.referrer).toEqual({ id: 'r1', name: 'Awa' });
+  });
 });

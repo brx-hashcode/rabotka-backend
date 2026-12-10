@@ -59,7 +59,10 @@ RUN pnpm exec prisma generate
 
 COPY . .
 
-RUN pnpm run build
+# `nest build` type-checks the whole app; it outgrew Node's default ~2 GB heap
+# (develop deploy of 2026-12-08 died "JavaScript heap out of memory"). The CI
+# runner has room; the API's own runtime limit is set further down.
+RUN NODE_OPTIONS="--max-old-space-size=4096" pnpm run build
 
 # ─── fastembed target — the ONNX weights, baked ───────────────────────────────
 #

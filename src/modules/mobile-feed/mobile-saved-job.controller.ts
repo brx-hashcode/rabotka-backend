@@ -35,6 +35,7 @@ import type { ProfileAuthenticatedRequest } from '../auth/guards/jwt-auth.guard'
 import { JobOfferService } from '../job-offer/job-offer.service';
 import { InteractionEventService } from '../recommendation-engine/interaction-event.service';
 import { toWorkerJobShape } from './worker-job-shape';
+import { hiddenWhilePending } from '../job-offer/offer-approval';
 
 /**
  * Worker bookmarks ("save a job for later"). Save/unsave a job offer and list the
@@ -62,7 +63,11 @@ export class MobileSavedJobController {
     await this.assertWorker(profileId);
 
     const offer = await this.prisma.jobOffer.findFirst({
-      where: { id: jobOfferId, deleted_at: null },
+      where: {
+        id: jobOfferId,
+        deleted_at: null,
+        ...hiddenWhilePending(profileId),
+      },
       select: { id: true, category_id: true, employer_id: true },
     });
     if (!offer) {
@@ -164,14 +169,16 @@ export class MobileSavedJobController {
 
     const ids = rows.map((r) => r.job_offer_id);
     const offers = (
-      await Promise.all(ids.map((id) => this.jobOfferService.findById(id)))
+      await Promise.all(
+        ids.map((id) => this.jobOfferService.findById(id, profileId)),
+      )
     ).filter((o): o is NonNullable<typeof o> => o !== null);
 
     const applied = ids.length
       ? await this.prisma.application.findMany({
           where: { worker_id: profileId, job_offer_id: { in: ids } },
           select: CHATTABLE_APPLICATION_SELECT,
-            orderBy: CHATTABLE_APPLICATION_ORDER,
+          orderBy: CHATTABLE_APPLICATION_ORDER,
         })
       : [];
     const summaries = applicationSummaries(applied);

@@ -46,7 +46,8 @@ export type StatsOffer = {
   id: string;
   title: string;
   status: JobOfferStatus;
-  quantity: number;
+  /** Null: the business did not set a number of posts (no limit). */
+  quantity: number | null;
   created_at: Date;
   category: { name: string } | null;
 };
@@ -62,7 +63,12 @@ export type StatsApplication = {
   rejection_source?: RejectionSource | null;
   /** Where the candidate came from: rabotka, agent, or the careers page's source. */
   source?: string;
+  /** « Cooptation »: the employee whose link brought them. */
+  referrer?: { id: string; name: string } | null;
 };
+
+/** The « Cooptation » row: the referrers who brought the most, at most this many. */
+export const TOP_REFERRERS = 3;
 
 export type StatsAssignment = {
   status: AssignmentStatus;
@@ -105,8 +111,12 @@ export const isHired = (a: StatsApplication) =>
 
 /** The first sign the employer looked: opened, accepted or turned down. */
 function firstResponse(a: StatsApplication): Date | null {
+  // Refused by no one: a full offer, or the offer's « Refus automatique ».
   const rejected =
-    a.rejection_source === RejectionSource.AUTO_FILL ? null : a.rejected_at;
+    a.rejection_source === RejectionSource.AUTO_FILL ||
+    a.rejection_source === RejectionSource.AUTO_KNOCKOUT
+      ? null
+      : a.rejected_at;
   const times = [a.viewed_at, a.accepted_at, rejected]
     .filter((d): d is Date => !!d)
     .map((d) => d.getTime());
@@ -142,8 +152,12 @@ export function computeBusinessStats(input: StatsInput) {
       );
     }
   }
+  // Posts still to fill, on the offers that say how many.
   const openPositions = open.reduce(
-    (n, o) => n + Math.max(0, o.quantity - (hiredByOffer.get(o.id) ?? 0)),
+    (n, o) =>
+      o.quantity === null
+        ? n
+        : n + Math.max(0, o.quantity - (hiredByOffer.get(o.id) ?? 0)),
     0,
   );
 
@@ -199,8 +213,12 @@ export function computeBusinessStats(input: StatsInput) {
     (o) =>
       within(o.created_at, current) && o.status !== JobOfferStatus.CANCELLED,
   );
-  const proposed = periodOffers.reduce((n, o) => n + o.quantity, 0);
-  const filled = periodOffers.reduce(
+  // The fill rate is over the offers that say how many posts they have.
+  const counted = periodOffers.filter(
+    (o): o is StatsOffer & { quantity: number } => o.quantity !== null,
+  );
+  const proposed = counted.reduce((n, o) => n + o.quantity, 0);
+  const filled = counted.reduce(
     (n, o) => n + Math.min(o.quantity, hiredByOffer.get(o.id) ?? 0),
     0,
   );
@@ -285,6 +303,30 @@ export function computeBusinessStats(input: StatsInput) {
   const sources = [...bySource]
     .map(([source, n]) => ({ source, ...n }))
     .sort((a, b) => b.received - a.received);
+  // ── Who among the staff brought them (« Cooptation ») ──
+  const byReferrer = new Map<
+    string,
+    { name: string; received: number; hired: number }
+  >();
+  for (const a of cohort) {
+    if (!a.referrer) continue;
+    const row = byReferrer.get(a.referrer.id) ?? {
+      name: a.referrer.name,
+      received: 0,
+      hired: 0,
+    };
+    row.received += 1;
+    if (isHired(a)) row.hired += 1;
+    byReferrer.set(a.referrer.id, row);
+  }
+  const referrers = [...byReferrer.values()]
+    .sort(
+      (a, b) =>
+        b.hired - a.hired ||
+        b.received - a.received ||
+        a.name.localeCompare(b.name),
+    )
+    .slice(0, TOP_REFERRERS);
 
   const categories = [...byCategory]
     .map(([name, count]) => ({ name, applications: count }))
@@ -355,6 +397,7 @@ export function computeBusinessStats(input: StatsInput) {
     topOffers,
     categories,
     sources,
+    referrers,
   };
 }
 
@@ -373,7 +416,10 @@ export function externalAsStats(a: {
   retained_at: Date | null;
   refused_at: Date | null;
   refusal_message: string | null;
+  /** Optional: an older caller never selected it. */
+  refused_automatically?: boolean;
   source: string | null;
+  referrer?: { id: string; name: string } | null;
 }): StatsApplication {
   const status =
     a.status === ExternalApplicationStatus.REFUSED
@@ -393,10 +439,13 @@ export function externalAsStats(a: {
     viewed_at: a.viewed_at,
     accepted_at: a.retained_at,
     rejected_at: a.refused_at,
-    source: a.source ?? 'carrieres',
+    source: a.source ?? 'careers',
+    referrer: a.referrer ?? null,
     rejection_source:
       a.refusal_message === CLOSED_OFFER_REFUSAL
         ? RejectionSource.AUTO_FILL
-        : null,
+        : a.refused_automatically
+          ? RejectionSource.AUTO_KNOCKOUT
+          : null,
   };
 }

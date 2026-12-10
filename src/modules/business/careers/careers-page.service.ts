@@ -147,7 +147,7 @@ export class CareersPageService {
     }
     if (!b.public_slug) throw new NotFoundException('Page carrières absente.');
 
-    const url = `${businessSiteUrl()}/carrieres/${b.public_slug}/${offer.reference}`;
+    const url = `${businessSiteUrl()}/careers/${b.public_slug}/${offer.reference}`;
     const qr = await QRCode.toDataURL(`${url}?source=qr`, {
       margin: 1,
       width: 640,

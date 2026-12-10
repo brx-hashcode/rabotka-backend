@@ -131,6 +131,11 @@ enum KycDocumentCategory {
 }
 
 enum JobOfferStatus {
+  /// « En attente de validation » (ATS plan, item 13): a Recruteur's offer
+  /// while its organisation asks for approval. Hidden everywhere an offer is
+  /// public, since every such query asks for ACTIVE / PARTIALLY_FILLED.
+  /// `refused_at` set: an Administrateur sent it back, with `refusal_reason`.
+  PENDING_APPROVAL
   ACTIVE
   PARTIALLY_FILLED
   FILLED
@@ -205,6 +210,7 @@ enum PaymentType {
   CONTACT_UNLOCK
   WALLET_TOP_UP
   BUSINESS_SUBSCRIPTION
+  INTERVIEW_PRACTICE
 }
 
 enum PaymentFlow {
@@ -267,6 +273,10 @@ enum WalletTransactionType {
   MOBILE_MONEY_WITHDRAWAL
   TOP_UP_CREDIT
   REFERRAL_CREDIT
+  /// A worker's « S'entraîner à l'entretien » session paid from the wallet,
+  /// and the system wallet's side of it.
+  INTERVIEW_PRACTICE_DEBIT
+  INTERVIEW_PRACTICE_PAYMENT
 }
 
 /// Lifecycle of one referral. Four of the five states mean "no money moved",
@@ -325,6 +335,8 @@ enum PaymentRequestType {
   BUSINESS_SUBSCRIPTION
   /// A pack of credits bought on top of the plan (BusinessCredit).
   BUSINESS_CREDIT_PACK
+  /// One more « S'entraîner à l'entretien » session for an invitation.
+  INTERVIEW_PRACTICE
 }
 
 enum ClaimStatus {
@@ -413,6 +425,9 @@ enum InteractionKind {
 enum RejectionSource {
   EMPLOYER
   AUTO_FILL
+  /// The offer's « Refus automatique » after a failed éliminatoire question:
+  /// the business switched it on, nobody decided. Not a preference signal.
+  AUTO_KNOCKOUT
 }
 
 /**
@@ -1479,7 +1494,8 @@ model JobOffer {
   latitude                Float?
   longitude               Float?
   note                    String?
-  quantity                Int            @default(1)
+  /// Posts to fill; null on a business offer that does not say (no limit: it stays open until closed).
+  quantity                Int?           @default(1)
   status                  JobOfferStatus @default(ACTIVE)
   /// Shown before other offers until then: the employer's business plan
   /// includes priority visibility (set on activation, cleared on expiry).
@@ -1493,6 +1509,13 @@ model JobOffer {
   applications            Application[]
   /// Questions the candidates answer when they apply (« Questions aux candidats »).
   questions               OfferQuestion[]
+  /// « Test pratique »: sent by the team to the candidates it chooses.
+  test                    OfferTest?
+  /// « Refus automatique »: days after applying before a candidate who failed
+  /// an éliminatoire question is refused, unless the team touched them. Null: off.
+  auto_refuse_days        Int?
+  /// The refusal sent then, placeholders ({prenom}, {poste}, {entreprise}) filled.
+  auto_refuse_message     String?
   answer_files            AnswerFile[]
   external_applications   ExternalApplication[]
   assignments             Assignment[]
@@ -1502,6 +1525,7 @@ model JobOffer {
   agent_leads             AgentLead[]
   cv_screenings           CvScreening[]
   cv_grids                CvGrid[]
+  criteria                OfferCriterion[]
   interviews              Interview[]
   linkedin_posts          JobOfferLinkedinPost[]
   deleted_at              DateTime?              @db.Timestamptz
@@ -1510,6 +1534,21 @@ model JobOffer {
   closed_at               DateTime?              @db.Timestamptz
   /// The business was told its candidates' CVs go soon.
   cv_notice_at            DateTime?              @db.Timestamptz
+  /// The business member who wrote it; null for the account holder, an older
+  /// offer, or a member since removed (ATS plan, item 13).
+  created_by_member_id    String?                @db.Uuid
+  /// « Responsable du recrutement »: gets this offer's e-mails, with the
+  /// Administrateurs, instead of the whole team.
+  hiring_manager_member_id String?               @db.Uuid
+  /// Put online by an Administrateur after waiting for approval. The careers
+  /// alerts read it as the offer's publication date.
+  approved_at             DateTime?              @db.Timestamptz
+  /// Sent back by an Administrateur; cleared when sent again for approval.
+  refused_at              DateTime?              @db.Timestamptz
+  refusal_reason          String?
+
+  created_by_member     BusinessMember? @relation("OfferCreatedBy", fields: [created_by_member_id], references: [id], onDelete: SetNull)
+  hiring_manager_member BusinessMember? @relation("OfferHiringManager", fields: [hiring_manager_member_id], references: [id], onDelete: SetNull)
 
   @@index([employer_id], name: "idx_job_offer_employer")
   @@index([status], name: "idx_job_offer_status")
@@ -1599,8 +1638,13 @@ model Application {
   /// conversations became one per pair: the key is the pair, not this row.
   conversations          ProfileConversation[]
   interviews             Interview[]
+  /// « Test pratique », sent by a business to this Rabotka applicant.
+  test_attempt           TestAttempt?
+  /// « Demander des références », asked by a business of this Rabotka applicant.
+  reference_request      ReferenceRequest?
   team_notes             CandidateNote[]
   team_opinions          CandidateOpinion[]
+  team_ratings           CriterionRating[]
   deleted_at             DateTime?             @db.Timestamptz
 
   /// NOT unique any more. Uniqueness is enforced by a PARTIAL index created in
@@ -1781,7 +1825,8 @@ model Payment {
   created_at     DateTime      @default(now())
   updated_at     DateTime      @updatedAt
   type           PaymentType
-  profile_id     String        @db.Uuid
+  /// Null only for a payment made without an account (INTERVIEW_PRACTICE).
+  profile_id     String?       @db.Uuid
   amount         Decimal       @db.Decimal(10, 2)
   payment_method PaymentMethod
   transaction_id String        @unique
@@ -1789,7 +1834,7 @@ model Payment {
   paid_at        DateTime?
   description    String?
 
-  profile Profile  @relation(fields: [profile_id], references: [id], onDelete: Cascade)
+  profile Profile? @relation(fields: [profile_id], references: [id], onDelete: Cascade)
   invoice Invoice?
 
   @@index([transaction_id], name: "idx_payment_transaction")
@@ -2115,7 +2160,9 @@ model PaymentRequest {
   id                        String               @id @default(uuid()) @db.Uuid
   created_at                DateTime             @default(now())
   updated_at                DateTime             @updatedAt
-  profile_id                String               @db.Uuid
+  /// The payer. Null only for a payment made without an account: an
+  /// INTERVIEW_PRACTICE session bought from an interview invitation link.
+  profile_id                String?              @db.Uuid
   token                     String               @unique
   status                    PaymentRequestStatus @default(PENDING)
   payment_reference         String?
@@ -2154,8 +2201,13 @@ model PaymentRequest {
   /// is its XAF value, what the wallet receives. Null otherwise.
   quoted_currency           String?              @db.VarChar(3)
   quoted_amount             Decimal?             @db.Decimal(14, 2)
+  /// INTERVIEW_PRACTICE: the invitation a practice session is bought for.
+  interview_id              String?              @db.Uuid
+  /// Where the receipt goes when there is no profile (the invitation's address).
+  payer_email               String?
 
-  profile    Profile   @relation(fields: [profile_id], references: [id], onDelete: Cascade)
+  profile    Profile?   @relation(fields: [profile_id], references: [id], onDelete: Cascade)
+  interview  Interview? @relation(fields: [interview_id], references: [id], onDelete: SetNull)
   invoice    Invoice?
   referral   Referral?
   deleted_at DateTime? @db.Timestamptz
@@ -2165,6 +2217,7 @@ model PaymentRequest {
   @@index([status], name: "idx_payment_request_status")
   @@index([request_type], name: "idx_payment_request_type")
   @@index([deleted_at], name: "idx_payment_request_deleted_at")
+  @@index([interview_id], name: "idx_payment_request_interview")
   @@map("payment_requests")
 }
 
@@ -2351,6 +2404,10 @@ enum ProfileNotificationType {
   // Worker
   PROFILE_VIEW
   JOB_RECOMMENDATION
+  /// A business sent this Rabotka applicant a « Test pratique ».
+  TEST_RECEIVED
+  /// A business asks this Rabotka applicant for referees.
+  REFERENCES_ASKED
   APPLICATION_ACCEPTED
   APPLICATION_REJECTED
   HIRE_CANCELLED
@@ -2362,6 +2419,16 @@ enum ProfileNotificationType {
   APPLICATION_CANCELLED
   /// An outside candidate withdrew their application (status page).
   APPLICATION_WITHDRAWN
+  /// An outside candidate's identity check has its result.
+  CANDIDATE_IDENTITY_RESULT
+  /// An outside candidate accepted or declined a « Proposition d'emploi »,
+  /// let it expire, or accepted once every post was taken.
+  OFFER_LETTER_ANSWERED
+  /// A referee answered, or declined, a « Demander des références ».
+  REFERENCE_ANSWERED
+  TEST_SUBMITTED
+  /// « Rappel hebdomadaire »: candidates waiting for more than 7 days.
+  APPLICATIONS_WAITING
   MISSION_COMPLETED
   // Both
   CONTACT_UNLOCKED
@@ -2422,6 +2489,10 @@ enum ProfileNotificationType {
   BUSINESS_CREDITS_ADDED
   /// CVs reach the end of their time in a month (email + in-app only).
   CV_EXPIRING
+  /// A Recruteur's offer waits for approval (to the organisation).
+  OFFER_APPROVAL_REQUESTED
+  /// An Administrateur approved or sent back an offer (to the organisation).
+  OFFER_APPROVAL_DECIDED
 }
 
 /// The in-app feed behind the bell in rabotka-client.
@@ -2522,6 +2593,7 @@ enum InvoiceReason {
   WALLET_TOP_UP
   BUSINESS_SUBSCRIPTION
   BUSINESS_CREDIT_PACK
+  INTERVIEW_PRACTICE
   OTHER
 }
 
@@ -3009,9 +3081,12 @@ enum IdentityCheckStatus {
 /// approve is the claim scored against their verified profile, and the partner
 /// receives match levels and a score — never the stored data itself.
 model IdentityCheck {
-  id     String   @id @default(uuid()) @db.Uuid
-  app_id String   @db.Uuid
-  app    OAuthApp @relation(fields: [app_id], references: [id], onDelete: Cascade)
+  id                String                    @id @default(uuid()) @db.Uuid
+  /// The partner app; null when a business asked about an outside candidate
+  /// (`candidate_request`): no webhook then, the request is updated instead.
+  app_id            String?                   @db.Uuid
+  app               OAuthApp?                 @relation(fields: [app_id], references: [id], onDelete: Cascade)
+  candidate_request CandidateIdentityRequest?
 
   /// The profile the number resolved to, or null when it resolved to none.
   /// Never returned to the partner.
@@ -3590,6 +3665,15 @@ model Business {
   /// Its open offers go to Google and the job sites. Its careers page stays
   /// reachable by link either way.
   distribute_offers   Boolean            @default(true)
+  /// « Message de présélection »: sent to a candidate as they are shortlisted
+  /// (e-mail or the Rabotka chat), placeholders filled. Null: off.
+  shortlist_message   String?
+  /// « Rappel hebdomadaire »: the team hears every Monday of the candidates
+  /// waiting for more than 7 days.
+  waiting_reminder    Boolean            @default(false)
+  /// « Les offres des recruteurs doivent être validées » (ATS plan, item 13):
+  /// a Recruteur's new offer waits for an Administrateur. Off by default.
+  offers_need_approval Boolean           @default(false)
   /// The careers page's wide photo, above the company's name.
   cover_url           String?
   /// Up to six photos of the place and the team, on the careers page.
@@ -3627,7 +3711,7 @@ model Business {
   rejection_reason    String?
   deleted_at          DateTime?          @db.Timestamptz
 
-  profile       Profile                @relation(fields: [profile_id], references: [id], onDelete: Cascade)
+  profile            Profile                    @relation(fields: [profile_id], references: [id], onDelete: Cascade)
   documents     BusinessDocument[]
   subscriptions BusinessSubscription[]
   /// Plans made for it alone (« sur mesure »).
@@ -3644,8 +3728,12 @@ model Business {
   credits            BusinessCredit[]
   candidate_notes    CandidateNote[]
   candidate_opinions CandidateOpinion[]
+  criterion_ratings  CriterionRating[]
   admin_notes        AdminBusinessNote[]
   careers_alerts     CareersAlert[]
+  identity_requests  CandidateIdentityRequest[]
+  offer_letters      OfferLetter[]
+  referrers          BusinessReferrer[]
 
   @@index([verification_status], name: "idx_business_verification_status")
   @@index([category], name: "idx_business_category")
@@ -3698,57 +3786,62 @@ enum BusinessBillingPeriod {
 /// A business plan, edited in admin: prices, quotas and what it includes.
 /// Never hard-coded — the catalog is this table.
 model BusinessPlan {
-  id                    String   @id @default(uuid()) @db.Uuid
-  created_at            DateTime @default(now())
-  updated_at            DateTime @updatedAt
-  code                  String   @unique
-  name                  String
-  description           String?  @db.Text
-  monthly_price_fcfa    Int
-  annual_price_fcfa     Int
+  id                         String    @id @default(uuid()) @db.Uuid
+  created_at                 DateTime  @default(now())
+  updated_at                 DateTime  @updatedAt
+  code                       String    @unique
+  name                       String
+  description                String?   @db.Text
+  monthly_price_fcfa         Int
+  annual_price_fcfa          Int
   /// Contact unlocks covered per period (employer side). Null: unlimited.
-  unlocks_per_period    Int?
+  unlocks_per_period         Int?
   /// Job offers published per period. Null: unlimited.
-  active_offers_limit   Int?
-  includes_preselection Boolean  @default(false)
-  priority_visibility   Boolean  @default(false)
+  active_offers_limit        Int?
+  includes_preselection      Boolean   @default(false)
+  priority_visibility        Boolean   @default(false)
   /// « Publier sur LinkedIn »: the business's team posts its offers on their
   /// own LinkedIn from Rabotka. The share link stays open to every plan.
-  linkedin_posting      Boolean  @default(false)
+  linkedin_posting           Boolean   @default(false)
   /// « Exports RH »: an offer's candidates, the staff register.
-  hr_exports            Boolean  @default(false)
+  hr_exports                 Boolean   @default(false)
   /// « Visio dans Rabotka »: a link made in Rabotka, guests, transcription.
   /// A Meet or Zoom link pasted by hand stays open to every plan.
-  video_interviews      Boolean  @default(false)
+  video_interviews           Boolean   @default(false)
   /// CVs the AI screening reads per period. Null: unlimited; 0: not included.
-  cv_screenings_per_period Int?  @default(0)
+  cv_screenings_per_period   Int?      @default(0)
   /// CVs in one screening, 100 at most: sent in several requests when many.
-  cv_batch_max          Int      @default(5)
+  cv_batch_max               Int       @default(5)
   /// Largest CV file accepted, in MB.
-  cv_file_max_mb        Int      @default(5)
+  cv_file_max_mb             Int       @default(5)
   /// Unused since CVs stay until the business deletes them
   /// (business.cv_limit_months): dropped once no running process reads it.
-  cv_retention_days     Int      @default(30)
+  cv_retention_days          Int       @default(30)
   /// Questions a business may ask about one analysed CV (its chat).
-  cv_chat_questions     Int      @default(20)
+  cv_chat_questions          Int       @default(20)
   /// Offers the AI writes per period (« Rédiger avec l'IA »). Null: unlimited; 0: not included.
-  offer_drafts_per_period Int?   @default(20)
+  offer_drafts_per_period    Int?      @default(20)
   /// Administrateurs a business may add besides its account holder. Null: unlimited; 0: none.
-  admins_limit          Int?     @default(0)
+  admins_limit               Int?      @default(0)
   /// Recruteurs a business may invite. Null: unlimited; 0: none.
-  recruiters_limit      Int?     @default(0)
+  recruiters_limit           Int?      @default(0)
   /// Évaluateurs a business may invite. Null: unlimited; 0: none.
-  reviewers_limit       Int?     @default(0)
+  reviewers_limit            Int?      @default(0)
   /// Mailboxes the team may connect, all together, to import CVs from.
   /// Null: unlimited; 0: not included.
-  mailboxes_limit       Int?     @default(3)
-  is_active             Boolean  @default(true)
-  sort_order            Int      @default(0)
+  mailboxes_limit            Int?      @default(3)
+  /// « Vérifier l'identité » of outside candidates per period. Null: unlimited.
+  identity_checks_per_period Int?
+  /// Practical tests sent to outside candidates per period. Null: unlimited;
+  /// 0: not included.
+  tests_per_period           Int?
+  is_active                  Boolean   @default(true)
+  sort_order                 Int       @default(0)
   /// Deleted by an admin: hidden everywhere, kept for the periods and payments that point to it.
-  deleted_at            DateTime?
+  deleted_at                 DateTime?
   /// A custom plan (« sur mesure »): made for this business alone, which is
   /// the only one to see, buy or be granted it. Null: the public catalog.
-  business_id           String?  @db.Uuid
+  business_id                String?   @db.Uuid
 
   business      Business?             @relation(fields: [business_id], references: [id], onDelete: Cascade)
   subscriptions BusinessSubscription[]
@@ -3775,6 +3868,11 @@ model BusinessSubscription {
   cv_screened         Int                        @default(0)
   /// Offers the AI wrote for this period.
   offer_drafts_used   Int                        @default(0)
+  /// Identity checks asked of outside candidates this period (given back
+  /// when the candidate never answers).
+  identity_checks_used      Int                        @default(0)
+  /// Practical tests sent this period (given back when never started).
+  tests_used                Int                        @default(0)
   /// Offers published (or republished) during this period.
   offers_published    Int                        @default(0)
   /// Of the units above, those paid from the business's credits (packs),
@@ -3944,6 +4042,11 @@ model CvScreeningResume {
   expires_at      DateTime?              @db.Timestamptz
   /// Deleted by the business: never rebuilt.
   removed_at      DateTime?              @db.Timestamptz
+  /// « Mes profils » search (ATS plan, item 12): when this CV's vector went
+  /// into the business_candidates collection; null = to index (or re-index
+  /// after a new analysis). Cleared when the CV is forgotten and its point
+  /// deleted.
+  search_indexed_at DateTime?            @db.Timestamptz
 
   subscription         BusinessSubscription? @relation(fields: [subscription_id], references: [id], onDelete: SetNull)
   external_application ExternalApplication?
@@ -3954,6 +4057,7 @@ model CvScreeningResume {
   interviews Interview[]
 
   @@index([screening_id], name: "idx_cv_screening_resume_screening")
+  @@index([search_indexed_at], name: "idx_cv_screening_resume_search_indexed")
   @@index([grid_id], name: "idx_cv_screening_resume_grid")
   @@map("cv_screening_resumes")
   kept_by BusinessTalent[]
@@ -4088,6 +4192,11 @@ model Interview {
   /// When the call really began: the business joined it (the visio page
   /// says so). The compte rendu tells the times held, not only those planned.
   call_started_at    DateTime? @db.Timestamptz
+  /// « S'entraîner à l'entretien »: the candidate's practice sessions with
+  /// the AI. The candidate's alone: never shown to the business.
+  practices          InterviewPractice[]
+  practice_purchases InterviewPracticePurchase[]
+  payment_requests   PaymentRequest[]
 
   @@index([business_id, starts_at], name: "idx_interview_business_starts")
   @@index([status, starts_at], name: "idx_interview_status_starts")
@@ -4113,6 +4222,73 @@ model InterviewGuest {
 
   @@unique([interview_id, email], name: "interview_guest_email")
   @@map("interview_guests")
+}
+
+enum InterviewPracticeStatus {
+  IN_PROGRESS
+  /// The 5 answers are in; the debrief is written (or being written).
+  DONE
+}
+
+/// One « S'entraîner à l'entretien » session: 5 questions the AI asks aloud,
+/// the candidate's recorded answers (kept as text only), and a debrief. The
+/// candidate's alone: no business route ever reads it.
+model InterviewPractice {
+  id               String                  @id @default(uuid()) @db.Uuid
+  created_at       DateTime                @default(now()) @db.Timestamptz
+  interview_id     String                  @db.Uuid
+  status           InterviewPracticeStatus @default(IN_PROGRESS)
+  /// 'fr' or 'en': the offer's language.
+  language         String                  @db.VarChar(2)
+  /// The questions, in order: [{ text }].
+  questions        Json
+  /// { score, answers: [{ good, improve }], tips: [] } once written.
+  debrief          Json?
+  score            Int?
+  finished_at      DateTime?               @db.Timestamptz
+  /// Tries at writing the debrief; given up at 3.
+  debrief_attempts Int                     @default(0)
+
+  interview Interview                 @relation(fields: [interview_id], references: [id], onDelete: Cascade)
+  answers   InterviewPracticeAnswer[]
+
+  @@index([interview_id, created_at], name: "idx_interview_practice_interview")
+  @@index([status], name: "idx_interview_practice_status")
+  @@map("interview_practices")
+}
+
+/// An answer to one practice question: its transcript; the recording is
+/// thrown away once transcribed.
+model InterviewPracticeAnswer {
+  id          String   @id @default(uuid()) @db.Uuid
+  created_at  DateTime @default(now()) @db.Timestamptz
+  practice_id String   @db.Uuid
+  index       Int
+  transcript  String   @db.Text
+  seconds     Int
+
+  practice InterviewPractice @relation(fields: [practice_id], references: [id], onDelete: Cascade)
+
+  @@unique([practice_id, index], name: "uq_interview_practice_answer")
+  @@map("interview_practice_answers")
+}
+
+/// One more practice session bought for an invitation: by mobile money (its
+/// payment request, once approved) or from a worker's wallet.
+model InterviewPracticePurchase {
+  id                 String        @id @default(uuid()) @db.Uuid
+  created_at         DateTime      @default(now()) @db.Timestamptz
+  interview_id       String        @db.Uuid
+  /// Unique: a payment approved twice (webhook and poller) buys one session.
+  payment_request_id String?       @unique @db.Uuid
+  /// XAF, as charged.
+  amount             Decimal       @db.Decimal(10, 2)
+  method             PaymentMethod
+
+  interview Interview @relation(fields: [interview_id], references: [id], onDelete: Cascade)
+
+  @@index([interview_id], name: "idx_interview_practice_purchase_interview")
+  @@map("interview_practice_purchases")
 }
 
 /// One sentence of an interview's transcription, as the speaker's own
@@ -4442,7 +4618,10 @@ model BusinessMember {
   activities BusinessActivity[]
   notes      CandidateNote[]
   opinions   CandidateOpinion[]
+  ratings    CriterionRating[]
   message_templates BusinessMessageTemplate[]
+  offers_created    JobOffer[]          @relation("OfferCreatedBy")
+  offers_managed    JobOffer[]          @relation("OfferHiringManager")
 
   @@unique([business_id, email])
   @@index([email, status], name: "idx_business_member_email_status")
@@ -4520,6 +4699,51 @@ model CandidateOpinion {
   @@map("candidate_opinions")
 }
 
+/// « Grille d'entretien »: what the team rates every candidate of an offer
+/// on. Pre-filled from the offer's CV grid, else a few defaults; editable.
+model OfferCriterion {
+  id           String            @id @default(uuid()) @db.Uuid
+  created_at   DateTime          @default(now()) @db.Timestamptz
+  updated_at   DateTime          @updatedAt
+  job_offer_id String            @db.Uuid
+  label        String
+  position     Int
+  /// Taken off the grid once rated: its ratings stay, it is no longer asked.
+  archived_at  DateTime?         @db.Timestamptz
+  job_offer    JobOffer          @relation(fields: [job_offer_id], references: [id], onDelete: Cascade)
+  ratings      CriterionRating[]
+
+  @@index([job_offer_id, position])
+  @@map("offer_criteria")
+}
+
+/// One member's 1–5 on one criterion of one candidate. Other members'
+/// ratings are only shown to a member who has rated every criterion.
+model CriterionRating {
+  id                      String               @id @default(uuid()) @db.Uuid
+  created_at              DateTime             @default(now()) @db.Timestamptz
+  updated_at              DateTime             @updatedAt
+  business_id             String               @db.Uuid
+  member_id               String               @db.Uuid
+  criterion_id            String               @db.Uuid
+  application_id          String?              @db.Uuid
+  external_application_id String?              @db.Uuid
+  rating                  Int
+  comment                 String?              @db.Text
+
+  business             Business             @relation(fields: [business_id], references: [id], onDelete: Cascade)
+  member               BusinessMember       @relation(fields: [member_id], references: [id], onDelete: Cascade)
+  criterion            OfferCriterion       @relation(fields: [criterion_id], references: [id], onDelete: Cascade)
+  application          Application?         @relation(fields: [application_id], references: [id], onDelete: Cascade)
+  external_application ExternalApplication? @relation(fields: [external_application_id], references: [id], onDelete: Cascade)
+
+  @@unique([member_id, criterion_id, application_id])
+  @@unique([member_id, criterion_id, external_application_id])
+  @@index([application_id])
+  @@index([external_application_id])
+  @@map("criterion_ratings")
+}
+
 enum ExternalApplicationStatus {
   PENDING
   RETAINED
@@ -4563,6 +4787,263 @@ model CareersAlert {
   @@map("careers_alerts")
 }
 
+enum CandidateIdentityStatus {
+  /// Waiting for the candidate: their status page, then WhatsApp.
+  REQUESTED
+  /// They approved and the names match their KYC-verified profile.
+  VERIFIED
+  /// They approved; the names are close but not the same.
+  TO_REVIEW
+  /// Declined, a name that doesn't match, or no answer in time.
+  NOT_VERIFIED
+}
+
+/// « Vérifier l'identité » on an outside application (ATS plan, item 1,
+/// option A). The candidate confirms their WhatsApp number on their status
+/// page; when it belongs to a KYC-verified Rabotka profile, Rabotka asks
+/// them on WhatsApp (an IdentityCheck with no partner app) and, once they
+/// approve, compares the application's name with the profile's. The
+/// business only ever sees the outcome.
+model CandidateIdentityRequest {
+  id                      String                  @id @default(uuid()) @db.Uuid
+  created_at              DateTime                @default(now()) @db.Timestamptz
+  updated_at              DateTime                @updatedAt
+  business_id             String                  @db.Uuid
+  external_application_id String                  @db.Uuid
+  /// The period charged; given back when the candidate never answers.
+  subscription_id         String?                 @db.Uuid
+  status                  CandidateIdentityStatus @default(REQUESTED)
+  /// The candidate's time to answer; then NOT_VERIFIED and the quota back.
+  expires_at              DateTime                @db.Timestamptz
+  /// The WhatsApp consent in progress, or the one they answered.
+  identity_check_id       String?                 @unique @db.Uuid
+  /// WhatsApp requests sent for it, capped.
+  consent_requests        Int                     @default(0)
+  last_consent_at         DateTime?               @db.Timestamptz
+  decided_at              DateTime?               @db.Timestamptz
+  /// Never shown: approved, declined or expired.
+  outcome                 String?
+  business                Business                @relation(fields: [business_id], references: [id], onDelete: Cascade)
+  external_application    ExternalApplication     @relation(fields: [external_application_id], references: [id], onDelete: Cascade)
+  identity_check          IdentityCheck?          @relation(fields: [identity_check_id], references: [id], onDelete: SetNull)
+
+  @@index([external_application_id, created_at], map: "idx_candidate_identity_application")
+  @@index([status, expires_at])
+  @@map("candidate_identity_requests")
+}
+
+enum OfferLetterStatus {
+  /// Waiting for the candidate's answer (until expires_at).
+  SENT
+  ACCEPTED
+  DECLINED
+  /// Not answered in time.
+  EXPIRED
+  /// Taken back by the business, or the application ended first.
+  CANCELLED
+}
+
+/// « Proposition d'emploi » (ATS plan, item 7): what a business offers an
+/// outside candidate, who accepts or declines it from their status page. Not
+/// binding; acceptance is a click recorded with its date and IP, and it
+/// retains the candidate as « Retenir » does. One SENT per application (a
+/// partial unique index, in SQL).
+model OfferLetter {
+  id                      String              @id @default(uuid()) @db.Uuid
+  created_at              DateTime            @default(now()) @db.Timestamptz
+  updated_at              DateTime            @updatedAt
+  business_id             String              @db.Uuid
+  external_application_id String              @db.Uuid
+  position                String              @db.VarChar(200)
+  contract_type           EmploymentType
+  /// Null: « à convenir ».
+  start_date              DateTime?           @db.Date
+  /// Null: « à convenir ».
+  amount                  Decimal?            @db.Decimal(12, 2)
+  /// The offer's currency when sent.
+  currency                String              @db.VarChar(3)
+  payment_flow            PaymentFlow?
+  conditions              String?
+  /// fr or en: the offer's language, which the letter and its PDF are in.
+  language                String              @db.VarChar(2)
+  status                  OfferLetterStatus   @default(SENT)
+  expires_at              DateTime            @db.Timestamptz
+  answered_at             DateTime?           @db.Timestamptz
+  /// Where the « J'accepte » / « Je refuse » click came from.
+  answer_ip               String?             @db.VarChar(45)
+  /// The candidate's optional word with their answer.
+  answer_message          String?
+  business                Business            @relation(fields: [business_id], references: [id], onDelete: Cascade)
+  external_application    ExternalApplication @relation(fields: [external_application_id], references: [id], onDelete: Cascade)
+
+  @@index([external_application_id, created_at], map: "idx_offer_letters_application")
+  @@index([status, expires_at])
+  @@map("offer_letters")
+}
+
+enum ReferenceStatus {
+  /// Sent to the referee, waiting for their answer (until expires_at).
+  REQUESTED
+  ANSWERED
+  /// « Je ne connais pas cette personne » / « Je préfère ne pas répondre ».
+  DECLINED
+  /// Not answered in time.
+  EXPIRED
+  /// The application ended first.
+  CANCELLED
+}
+
+/// A referee's « Le réembaucheriez-vous ? ».
+enum ReferenceRehire {
+  YES
+  MAYBE
+  NO
+}
+
+/// « Test pratique » (ATS plan, item 11): an offer's questions with right
+/// answers, which the team sends to the candidates it chooses.
+model OfferTest {
+  id                 String   @id @default(uuid()) @db.Uuid
+  job_offer_id       String   @unique @db.Uuid
+  job_offer          JobOffer @relation(fields: [job_offer_id], references: [id], onDelete: Cascade)
+  /// CHOICE / YES_NO / NUMBER questions with their right answers and points
+  /// (practical-test.ts). Never shown to candidates as stored.
+  questions          Json
+  /// Minutes from « Commencer »; null: no limit.
+  time_limit_minutes Int?
+  created_at         DateTime @default(now())
+  updated_at         DateTime @updatedAt
+
+  @@map("offer_tests")
+}
+
+enum TestAttemptStatus {
+  /// Sent, not started yet.
+  SENT
+  STARTED
+  /// Handed in, or graded on its saved answers once the time ran out.
+  SUBMITTED
+  /// Never started before its date.
+  EXPIRED
+  /// The application ended first.
+  CANCELLED
+}
+
+/// Why a test ended: handed in, out of time, or the candidate left the page.
+enum TestEndReason {
+  SUBMITTED
+  TIME_UP
+  /// Left the page once too often (TEST_LEAVE_LIMIT): graded on the saved answers.
+  LEFT_PAGE
+}
+
+/// One outside candidate's test: the questions as they were when sent.
+model TestAttempt {
+  id                      String              @id @default(uuid()) @db.Uuid
+  /// A careers-page candidate's, or (application_id) a Rabotka applicant's:
+  /// exactly one of the two is set (a CHECK in the migration).
+  external_application_id String?              @unique @db.Uuid
+  external_application    ExternalApplication? @relation(fields: [external_application_id], references: [id], onDelete: Cascade)
+  application_id          String?              @unique @db.Uuid
+  application             Application?         @relation(fields: [application_id], references: [id], onDelete: Cascade)
+  questions               Json
+  time_limit_minutes      Int?
+  status                  TestAttemptStatus   @default(SENT)
+  /// The plan period it was counted on, to give it back if never started.
+  subscription_id         String?             @db.Uuid
+  sent_at                 DateTime            @default(now())
+  /// The date to finish it by.
+  expires_at              DateTime
+  started_at              DateTime?
+  /// started_at + the time limit (capped at expires_at); null: no limit.
+  deadline_at             DateTime?
+  submitted_at            DateTime?
+  /// The answers so far, one per question (saved as the candidate goes).
+  answers                 Json?
+  /// Points out of 100, once submitted.
+  score                   Int?
+  points                  Int?
+  max_points              Int?
+  /// Times the candidate left the page (tab, app or reload) while taking it.
+  left_count              Int                 @default(0)
+  /// Why it ended; null before it ended, and on tests ended before 2026-12.
+  end_reason              TestEndReason?
+  updated_at              DateTime            @updatedAt
+
+  @@index([status, expires_at], name: "idx_test_attempts_due")
+  @@map("test_attempts")
+}
+
+/// « Demander des références » (ATS item 3): the business asks an outside
+/// candidate for 1 to 3 referees, entered from their status page. One per
+/// application; asking again changes how many.
+model ReferenceRequest {
+  id                      String               @id @default(uuid()) @db.Uuid
+  /// A careers-page candidate's, or (application_id) a Rabotka applicant's:
+  /// exactly one of the two is set (a CHECK in the migration).
+  external_application_id String?              @unique @db.Uuid
+  external_application    ExternalApplication? @relation(fields: [external_application_id], references: [id], onDelete: Cascade)
+  application_id          String?              @unique @db.Uuid
+  application             Application?         @relation(fields: [application_id], references: [id], onDelete: Cascade)
+  /// How many referees the candidate is asked for (1 to 3).
+  count                   Int
+  /// The free questions each referee answers, as the recruiter worded them
+  /// (« Retravailleriez-vous avec… ? » is always asked on top).
+  questions               String[]            @default([])
+  created_at              DateTime            @default(now())
+  updated_at              DateTime            @updatedAt
+  references              Reference[]
+
+  @@map("reference_requests")
+}
+
+/// One referee, as the candidate entered them, and their answer. Its link is
+/// the id signed with the server's secret (reference-link.ts). The answers
+/// are the business's only: never shown to the candidate.
+model Reference {
+  id           String           @id @default(uuid()) @db.Uuid
+  request_id   String           @db.Uuid
+  request      ReferenceRequest @relation(fields: [request_id], references: [id], onDelete: Cascade)
+  name         String
+  email        String
+  /// How they know the candidate: « Ancien responsable », « Collègue »…
+  relationship String
+  company      String?
+  status       ReferenceStatus  @default(REQUESTED)
+  rehire       ReferenceRehire?
+  /// { period, role, strengths, watch }: free text, as the referee wrote it.
+  answers      Json?
+  answered_at  DateTime?
+  reminded_at  DateTime?
+  expires_at   DateTime
+  created_at   DateTime         @default(now())
+
+  @@index([request_id])
+  @@index([status, expires_at], map: "idx_candidate_references_due")
+  @@map("candidate_references")
+}
+
+/// « Cooptation »: an employee who brings candidates with a personal link.
+/// No account: a member adds them by name. Their link is the offer's careers
+/// link with `?source=ref-<code>`; any bonus stays between the business and
+/// them, Rabotka only shows who brought whom.
+model BusinessReferrer {
+  id           String                @id @default(uuid()) @db.Uuid
+  created_at   DateTime              @default(now()) @db.Timestamptz
+  updated_at   DateTime              @updatedAt
+  business_id  String                @db.Uuid
+  name         String
+  /// In their links; never reused, even once removed.
+  code         String                @unique
+  /// Removed: their links stop naming them; their candidates keep the name.
+  archived_at  DateTime?             @db.Timestamptz
+  business     Business              @relation(fields: [business_id], references: [id], onDelete: Cascade)
+  applications ExternalApplication[]
+
+  @@index([business_id])
+  @@map("business_referrers")
+}
+
 /// An application from a business's public careers page, by someone with no
 /// Rabotka account: `Application` needs a Profile, and no hidden account is
 /// made for them. They gave their contact themselves, so it costs no unlock.
@@ -4583,6 +5064,8 @@ model ExternalApplication {
   answers         Json                      @default("[]")
   /// A wrong answer to an « éliminatoire » question: kept, listed after the others.
   knocked_out     Boolean                   @default(false)
+  /// Refused by the offer's « Refus automatique », not by a person.
+  refused_automatically Boolean             @default(false)
   /// The points its answers got, out of 100; null when no question is scored.
   answers_score   Int?
   /// Where they came from: google, jooble, qr, whatsapp… Null before tracking.
@@ -4630,11 +5113,21 @@ model ExternalApplication {
   interviews Interview[]
   team_notes    CandidateNote[]
   team_opinions CandidateOpinion[]
+  team_ratings  CriterionRating[]
+  identity_requests CandidateIdentityRequest[]
+  offer_letters     OfferLetter[]
+  reference_request ReferenceRequest?
+  test_attempt      TestAttempt?
+  signals           ExternalApplicationSignals?
+  /// « Cooptation »: the employee whose link brought them (`ref-<code>`).
+  referrer_id     String?                   @db.Uuid
+  referrer        BusinessReferrer?         @relation(fields: [referrer_id], references: [id], onDelete: SetNull)
 
   @@unique([job_offer_id, email])
   @@index([created_at], name: "idx_external_application_created")
   // Per offer and status: the offer page, the sweeps every few minutes.
   @@index([job_offer_id, status], name: "idx_external_application_offer_status")
+  @@index([referrer_id])
   @@map("external_applications")
   kept_by BusinessTalent[]
 }
@@ -4652,6 +5145,33 @@ enum OfferQuestionKind {
   /// A document sent with the application (a diploma, a letter, a portfolio).
   /// The answer's value is `<AnswerFile id>:<file name>`.
   FILE
+  /// A recording of up to 2 minutes, made in the browser (ATS plan, item 5).
+  /// Stored as an AnswerFile like FILE (same value); transcribed in the
+  /// background (answer-transcription.service.ts). Never scored nor a knockout.
+  VOICE
+}
+
+/// « Rédaction à vérifier »: hints that a careers-page candidate did not write
+/// their own answers or CV. Made on applying while business.ai_signals is on.
+model ExternalApplicationSignals {
+  external_application_id String              @id @db.Uuid
+  external_application    ExternalApplication @relation(fields: [external_application_id], references: [id], onDelete: Cascade)
+  /// How each written answer was typed: { label, pasted (% pasted) }[].
+  typing                  Json                @default("[]")
+  /// Nearly the same answer by an earlier candidate: { label, applicationId, percent }[].
+  similar                 Json                @default("[]")
+  /// The model's reading: { level, reasons: { quote, why }[] }. Null once the CV is deleted.
+  cv_reading              Json?
+  /// The same for each answer long enough, with its label.
+  answer_readings         Json?
+  attempts                Int                 @default(0)
+  /// Null until read (or given up on, at 3 attempts).
+  checked_at              DateTime?           @db.Timestamptz
+  created_at              DateTime            @default(now())
+  updated_at              DateTime            @updatedAt
+
+  @@index([checked_at, created_at], map: "idx_external_application_signals_due")
+  @@map("external_application_signals")
 }
 
 /// A file a candidate sent as the answer to a FILE question. Uploaded before
@@ -4669,8 +5189,13 @@ model AnswerFile {
   /// Null once purged.
   storage_key    String?
   storage_bucket String?
-  /// Its text (PDF, Word), read by the CV analysis with the CV.
+  /// Its text (PDF, Word), read by the CV analysis with the CV. For a VOICE
+  /// answer: its transcript, once `transcribed_at` is set.
   text           String?   @db.Text
+  /// VOICE: when the transcript was written (empty text: nothing was said).
+  transcribed_at      DateTime? @db.Timestamptz
+  /// VOICE: tries so far; given up at 3 (answer-transcription.service.ts).
+  transcribe_attempts Int       @default(0)
   /// Set once an application answered with it.
   attached_at    DateTime? @db.Timestamptz
   /// When it goes, once attached: as the CVs do (cv-retention.service.ts).

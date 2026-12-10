@@ -34,6 +34,8 @@ export function planView(
     cvRetentionDays: p.cv_retention_days,
     cvChatQuestions: p.cv_chat_questions,
     offerDraftsPerPeriod: p.offer_drafts_per_period,
+    identityChecksPerPeriod: p.identity_checks_per_period,
+    testsPerPeriod: p.tests_per_period,
     adminsLimit: p.admins_limit,
     recruitersLimit: p.recruiters_limit,
     reviewersLimit: p.reviewers_limit,
@@ -63,6 +65,8 @@ export function planData(dto: {
   cvRetentionDays?: number;
   cvChatQuestions?: number;
   offerDraftsPerPeriod?: number | null;
+  identityChecksPerPeriod?: number | null;
+  testsPerPeriod?: number | null;
   adminsLimit?: number | null;
   recruitersLimit?: number | null;
   reviewersLimit?: number | null;
@@ -90,6 +94,8 @@ export function planData(dto: {
     cv_retention_days: dto.cvRetentionDays,
     cv_chat_questions: dto.cvChatQuestions,
     offer_drafts_per_period: dto.offerDraftsPerPeriod,
+    identity_checks_per_period: dto.identityChecksPerPeriod,
+    tests_per_period: dto.testsPerPeriod,
     admins_limit: dto.adminsLimit,
     recruiters_limit: dto.recruitersLimit,
     reviewers_limit: dto.reviewersLimit,

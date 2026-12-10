@@ -19,7 +19,7 @@ export type ReportTable = DataTable;
 const SOURCE_LABEL: Record<string, string> = {
   rabotka: 'Rabotka',
   agent: 'Agents Rabotka',
-  carrieres: 'Page carrières',
+  careers: 'Page carrières',
   direct: 'Lien direct',
   google: 'Google',
   bing: 'Bing',
@@ -29,7 +29,8 @@ const SOURCE_LABEL: Record<string, string> = {
   x: 'X',
   whatsapp: 'WhatsApp',
   qr: 'Affiche (QR code)',
-  alerte: 'Alerte e-mail',
+  alert: 'Alerte e-mail',
+  referral: 'Cooptation',
   site: 'Votre site web',
   jooble: 'Jooble',
   careerjet: 'Careerjet',
@@ -133,7 +134,7 @@ export function reportTables(input: ReportInput): ReportTable[] {
       OFFER_STATUS_LABEL[o.status],
       o.received,
       o.hired,
-      o.positions,
+      o.positions ?? 'Non précisé',
     ]),
   };
 

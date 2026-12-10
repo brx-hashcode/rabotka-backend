@@ -75,7 +75,7 @@ export const personOf = (memberId: string | undefined): string =>
 
 /** The business site's origin, where the careers pages live. */
 export function businessOrigin(): string {
-  return businessDashboardUrl().replace(/\/espace$/, '');
+  return businessDashboardUrl().replace(/\/app$/, '');
 }
 
 /** Where LinkedIn sends the member back after consenting. */
@@ -85,7 +85,7 @@ export function linkedinRedirectUri(): string {
 
 /** The offer's careers page, tagged so its candidates count as « LinkedIn ». */
 export function careersOfferUrl(slug: string, reference: string): string {
-  return `${businessOrigin()}/carrieres/${encodeURIComponent(slug)}/${encodeURIComponent(reference)}?source=linkedin`;
+  return `${businessOrigin()}/careers/${encodeURIComponent(slug)}/${encodeURIComponent(reference)}?source=linkedin`;
 }
 
 /** The card's text under the title: the description's start, on one line. */
@@ -517,7 +517,7 @@ export class LinkedinService implements OnModuleInit {
     }
     try {
       const res = await fetch(
-        `${businessOrigin()}/carrieres/${encodeURIComponent(offer.slug)}/${encodeURIComponent(offer.reference)}/opengraph-image`,
+        `${businessOrigin()}/careers/${encodeURIComponent(offer.slug)}/${encodeURIComponent(offer.reference)}/opengraph-image`,
         { signal: AbortSignal.timeout(15_000) },
       );
       if (!res.ok || !res.headers.get('content-type')?.startsWith('image/')) {

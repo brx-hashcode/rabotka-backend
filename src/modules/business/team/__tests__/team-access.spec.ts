@@ -23,6 +23,7 @@ describe('team access', () => {
       ['POST', '/business/me/mailboxes'],
       ['PUT', '/business/me/talents/:workerId'],
       ['POST', '/business/me/contacts/:workerId'],
+      ['PUT', '/business/me/offers/:offerId/criteria'],
       ['PATCH', '/business/me/member'],
       // Writing to candidates is hiring, not the account.
       ['POST', '/profile/discussions/applications/:applicationId'],
@@ -39,6 +40,7 @@ describe('team access', () => {
       ['POST', '/business/me/subscription'],
       ['POST', '/business/me/subscription/:subscriptionId/start-now'],
       ['PATCH', '/business/me/careers-page'],
+      ['PUT', '/business/me/automations'],
       ['POST', '/business/me/careers-page/cover'],
       ['POST', '/business/me/interviews/calendar/reset'],
       ['POST', '/business/me/team'],
@@ -73,6 +75,8 @@ describe('team access', () => {
       ['POST', '/business/me/applications/:kind/:id/notes'],
       ['PATCH', '/business/me/applications/:kind/:id/notes/:noteId'],
       ['PUT', '/business/me/applications/:kind/:id/opinion'],
+      // « Grille d'entretien »: rating is giving its opinion.
+      ['PUT', '/business/me/applications/:kind/:id/scorecard'],
       ['PUT', '/business/me/interviews/:id/report/notes'],
       ['POST', '/business/me/interviews/:id/report/write'],
       ['POST', '/business/me/interviews/:id/report/send'],
@@ -91,6 +95,8 @@ describe('team access', () => {
       ['POST', '/business/me/interviews'],
       ['POST', '/business/me/cv-screenings'],
       ['POST', '/business/me/contacts/:workerId'],
+      // The criteria are the offer's: those who hire change them.
+      ['PUT', '/business/me/offers/:offerId/criteria'],
       // A route nobody listed yet is refused, not opened.
       ['POST', '/business/me/something-new'],
     ])('changes nothing else: %s %s', (method, path) => {
@@ -126,5 +132,32 @@ describe('the holder’s own fields', () => {
   it('lets a member change the rest, and the holder everything', () => {
     expect(holderOnlyRefusal('m-2', {})).toBeNull();
     expect(holderOnlyRefusal(undefined, { email: 'me@x.cg' })).toBeNull();
+  });
+
+  describe('offer approval (ATS plan, item 13)', () => {
+    it('keeps approving offers and the setting with the Administrateurs', () => {
+      for (const [method, path] of [
+        ['POST', '/business/me/job-offers/:id/approve'],
+        ['POST', '/business/me/job-offers/:id/refuse'],
+        ['PUT', '/business/me/offer-approval'],
+      ]) {
+        expect(may('RECRUITER', method, path)).toBe(false);
+        expect(may('REVIEWER', method, path)).toBe(false);
+        expect(may('ADMIN', method, path)).toBe(true);
+      }
+    });
+
+    it('lets a Recruteur send its offer again and pick its manager', () => {
+      expect(
+        may('RECRUITER', 'POST', '/business/me/job-offers/:id/submit'),
+      ).toBe(true);
+      expect(
+        may('RECRUITER', 'PUT', '/business/me/job-offers/:id/manager'),
+      ).toBe(true);
+      expect(may('RECRUITER', 'GET', '/business/me/offer-approval')).toBe(true);
+      expect(
+        may('REVIEWER', 'POST', '/business/me/job-offers/:id/submit'),
+      ).toBe(false);
+    });
   });
 });

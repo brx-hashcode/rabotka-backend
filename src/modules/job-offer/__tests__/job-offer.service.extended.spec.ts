@@ -604,6 +604,85 @@ describe('JobOfferService (extended)', () => {
     });
   });
 
+  describe('getJobOfferStatsForAdmin()', () => {
+    it('counts live offers by status, payment, type and country, most first', async () => {
+      (prisma.jobOffer.count as jest.Mock).mockResolvedValue(9);
+      const groupBy = jest.fn(({ by: [field] }: { by: string[] }) => {
+        const rows: Record<string, [string | null, number][]> = {
+          status: [
+            ['CLOSED', 2],
+            ['PUBLISHED', 7],
+          ],
+          payment_flow: [
+            [null, 5],
+            ['DAILY', 1],
+            ['MONTHLY', 3],
+          ],
+          employment_type: [['MISSION', 9]],
+          country_code: [
+            ['CD', 2],
+            [null, 1],
+            ['CG', 6],
+          ],
+        };
+        return Promise.resolve(
+          rows[field].map(([value, count]) => ({
+            [field]: value,
+            _count: { _all: count },
+          })),
+        );
+      });
+      (prisma.jobOffer as unknown as { groupBy: jest.Mock }).groupBy = groupBy;
+
+      const stats = await service.getJobOfferStatsForAdmin();
+
+      for (const [call] of groupBy.mock.calls) {
+        expect(call.where).toEqual({ deleted_at: null });
+      }
+      expect(prisma.jobOffer.count).toHaveBeenCalledWith({
+        where: { deleted_at: null },
+      });
+      expect(stats).toEqual({
+        total: 9,
+        status: [
+          { value: 'PUBLISHED', count: 7 },
+          { value: 'CLOSED', count: 2 },
+        ],
+        // « Not set » last, even when it's the biggest.
+        paymentFlow: [
+          { value: 'MONTHLY', count: 3 },
+          { value: 'DAILY', count: 1 },
+          { value: null, count: 5 },
+        ],
+        employmentType: [{ value: 'MISSION', count: 9 }],
+        country: [
+          { value: 'CG', count: 6 },
+          { value: 'CD', count: 2 },
+          { value: null, count: 1 },
+        ],
+      });
+    });
+  });
+
+  describe('getJobOffersForAdmin() — country', () => {
+    it('filters by country', async () => {
+      (prisma.jobOffer.findMany as jest.Mock).mockResolvedValue([]);
+      (prisma.jobOffer.count as jest.Mock).mockResolvedValue(0);
+      await service.getJobOffersForAdmin({
+        page: 1,
+        limit: 10,
+        country_code: ['CG', 'CD'],
+      });
+      expect(prisma.jobOffer.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            country_code: { in: ['CG', 'CD'] },
+          }),
+        }),
+      );
+    });
+  });
+
   describe('getJobOfferDetailForAdmin()', () => {
     const detailOffer = {
       ...mockOffer,

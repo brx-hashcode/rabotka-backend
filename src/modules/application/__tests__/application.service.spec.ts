@@ -1197,6 +1197,20 @@ describe('ApplicationService', () => {
       ).not.toHaveBeenCalled();
     });
 
+    it('no number of posts (a business offer): never full, however many accepted', async () => {
+      (prisma.application.findUnique as jest.Mock).mockResolvedValue({
+        ...mockApplication,
+        job_offer: { ...mockJobOffer, quantity: null },
+      });
+      (prisma.application.count as jest.Mock).mockResolvedValue(30);
+      await service.accept(APPLICATION_ID, EMPLOYER_ID);
+      expect(prisma.jobOffer.update as jest.Mock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: { status: JobOfferStatus.PARTIALLY_FILLED },
+        }),
+      );
+    });
+
     it('quantity=4: first acceptance → offer becomes PARTIALLY_FILLED', async () => {
       const offerWithQty4 = { ...mockJobOffer, quantity: 4 };
       (prisma.application.findUnique as jest.Mock).mockResolvedValue({

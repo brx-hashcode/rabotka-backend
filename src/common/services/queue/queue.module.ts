@@ -53,6 +53,24 @@ export const INTERVIEW_REPORT_QUEUE = 'interview-report-queue';
 export const LINKEDIN_POST_QUEUE = 'linkedin-post-queue';
 /** « Recevoir les nouvelles offres »: the daily digest of a careers page's new offers. */
 export const CAREERS_ALERT_QUEUE = 'careers-alert-queue';
+/** « Vérifier l'identité »: closes the requests no candidate answered in time. */
+export const CANDIDATE_IDENTITY_QUEUE = 'candidate-identity-queue';
+/** « Proposition d'emploi »: closes the ones no candidate answered in time. */
+export const OFFER_LETTER_QUEUE = 'offer-letter-queue';
+/** The business's automations: « Refus automatique », « Rappel hebdomadaire ». */
+export const BUSINESS_AUTOMATION_QUEUE = 'business-automation-queue';
+/** « Références »: referees' reminder and lapse, hourly. */
+export const REFERENCE_QUEUE = 'reference-queue';
+/** « Test pratique »: tests that lapsed, ran out of time, or whose application ended. */
+export const PRACTICAL_TEST_QUEUE = 'practical-test-queue';
+/** « Rédaction à vérifier »: careers-page applications read for signs of AI writing. */
+export const AI_SIGNALS_QUEUE = 'ai-signals-queue';
+/** « Mes profils » search: CVs into the business_candidates vectors, and out again once forgotten. */
+export const CANDIDATE_SEARCH_QUEUE = 'candidate-search-queue';
+/** « Réponse vocale »: recordings written out by speech-to-text, a few a minute. */
+export const ANSWER_TRANSCRIBE_QUEUE = 'answer-transcribe-queue';
+/** « S'entraîner à l'entretien »: debriefs written, failed ones tried again, old sessions deleted. */
+export const INTERVIEW_PRACTICE_QUEUE = 'interview-practice-queue';
 
 @Module({})
 export class QueueModule {

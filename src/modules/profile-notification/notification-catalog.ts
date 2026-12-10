@@ -18,7 +18,8 @@ export type PaymentKind =
   | 'PENALTY'
   | 'CONTACT_UNLOCK'
   | 'RECOMMENDATION_CONTACT'
-  | 'BUSINESS_SUBSCRIPTION';
+  | 'BUSINESS_SUBSCRIPTION'
+  | 'INTERVIEW_PRACTICE';
 
 export function paymentKindOf(
   requestType: PaymentRequestType | null | undefined,
@@ -33,6 +34,8 @@ export function paymentKindOf(
     case PaymentRequestType.BUSINESS_SUBSCRIPTION:
     case PaymentRequestType.BUSINESS_CREDIT_PACK:
       return 'BUSINESS_SUBSCRIPTION';
+    case PaymentRequestType.INTERVIEW_PRACTICE:
+      return 'INTERVIEW_PRACTICE';
     default:
       // Null predates the column and was always a penalty — same fallback as
       // `resolvePaymentType`.
@@ -116,6 +119,78 @@ export type NotificationInput =
       workerName: string;
     }
   | {
+      /**
+       * « Vérifier l'identité » answered (or never answered) by an outside
+       * candidate. Only the outcome: never the profile's data nor the reason.
+       */
+      type: 'CANDIDATE_IDENTITY_RESULT';
+      applicationId: string;
+      jobOfferId: string;
+      jobTitle: string;
+      workerName: string;
+      result: 'VERIFIED' | 'TO_REVIEW' | 'NOT_VERIFIED';
+    }
+  | {
+      /** « Rappel hebdomadaire »: candidates of live offers waiting for an answer. */
+      type: 'APPLICATIONS_WAITING';
+      count: number;
+      days: number;
+    }
+  | {
+      type: 'REFERENCE_ANSWERED';
+      referenceId: string;
+      applicationId: string;
+      jobOfferId: string;
+      jobTitle: string;
+      workerName: string;
+      refereeName: string;
+      /** DECLINED: they would rather not answer, or don't know the candidate. */
+      result: 'ANSWERED' | 'DECLINED';
+    }
+  | {
+      /** A Recruteur's offer waits for an Administrateur (ATS plan, item 13). */
+      type: 'OFFER_APPROVAL_REQUESTED';
+      jobOfferId: string;
+      jobTitle: string;
+      /** The Recruteur who wrote it; null when unknown. */
+      memberName: string | null;
+    }
+  | {
+      /** An Administrateur approved the offer, or sent it back with a reason. */
+      type: 'OFFER_APPROVAL_DECIDED';
+      jobOfferId: string;
+      jobTitle: string;
+      approved: boolean;
+      reason: string | null;
+    }
+  | {
+      type: 'TEST_SUBMITTED';
+      attemptId: string;
+      /** When this test was sent: a test sent again is the same attempt, handed in afresh. */
+      sentAt: string;
+      applicationId: string;
+      jobOfferId: string;
+      jobTitle: string;
+      workerName: string;
+      /** Out of 100. */
+      score: number;
+      /**
+       * TIME_UP: graded on the answers saved when the time ran out.
+       * LEFT_PAGE: the candidate left the page once too often.
+       */
+      result: 'SUBMITTED' | 'TIME_UP' | 'LEFT_PAGE';
+    }
+  | {
+      type: 'OFFER_LETTER_ANSWERED';
+      letterId: string;
+      applicationId: string;
+      jobOfferId: string;
+      jobTitle: string;
+      workerName: string;
+      /** NO_SEAT: they accepted, but every post was already taken. */
+      result: 'ACCEPTED' | 'DECLINED' | 'EXPIRED' | 'NO_SEAT';
+    }
+  | {
       type: 'APPLICATION_CANCELLED';
       jobOfferId: string;
       /** Lets the business space open the candidature itself. */
@@ -148,6 +223,8 @@ export type NotificationInput =
       currency?: string | null;
       /** `amount` as the recipient reads it (ProfileNotificationService). */
       money?: string;
+      /** INTERVIEW_PRACTICE: the invitation, whose practice page it opens. */
+      interviewId?: string | null;
     }
   | { type: 'CLAIM_COMMENTED'; claimId: string; claimTitle: string }
   | {
@@ -277,6 +354,28 @@ export type NotificationInput =
       reason: string | null;
     }
   | {
+      /** To a Rabotka applicant: a business sent them a « Test pratique ». */
+      type: 'TEST_RECEIVED';
+      applicationId: string;
+      businessName: string;
+      jobTitle: string;
+      /** The last day to take it, already written out (« 17 décembre »). */
+      until: string;
+      /** The app path that opens the test (`/practical-test/<token>`). */
+      path: string;
+    }
+  | {
+      /** To a Rabotka applicant: a business asks them for referees. */
+      type: 'REFERENCES_ASKED';
+      applicationId: string;
+      businessName: string;
+      jobTitle: string;
+      /** How many more referees to name. */
+      count: number;
+      /** The app path where they name them (`/references/<token>`). */
+      path: string;
+    }
+  | {
       type: 'JOB_INVITATION';
       jobOfferId: string;
       jobTitle: string;
@@ -397,8 +496,8 @@ export function notificationMoney(amount: number, currency: string): string {
 /** The business space's candidatures, opened on one of them when known. */
 function candidatureLink(applicationId: string | null | undefined): string {
   return applicationId
-    ? `/espace/candidatures?candidature=${applicationId}`
-    : '/espace/candidatures';
+    ? `/app/applications?application=${applicationId}`
+    : '/app/applications';
 }
 
 /**
@@ -422,12 +521,19 @@ const PAYMENT_LABEL: Record<PaymentKind, string> = {
   CONTACT_UNLOCK: 'le déblocage du contact',
   RECOMMENDATION_CONTACT: 'le déblocage du contact',
   BUSINESS_SUBSCRIPTION: 'votre abonnement Rabotka Business',
+  INTERVIEW_PRACTICE: 'votre entraînement à l’entretien',
 };
 
-function paymentLink(kind: PaymentKind, failed: boolean): string {
+function paymentLink(
+  kind: PaymentKind,
+  failed: boolean,
+  interviewId?: string | null,
+): string {
   if (kind === 'PENALTY' && failed) return '/penalites/paiement';
+  if (kind === 'INTERVIEW_PRACTICE' && interviewId)
+    return `/entretiens/${interviewId}/entrainement`;
   // The business dashboard's page, not the client app's wallet.
-  if (kind === 'BUSINESS_SUBSCRIPTION') return '/espace/abonnement';
+  if (kind === 'BUSINESS_SUBSCRIPTION') return '/app/subscription';
   return '/portefeuille';
 }
 
@@ -546,6 +652,93 @@ export function renderNotification(
         link: `/candidatures/${input.applicationId}?offre=${input.jobOfferId}`,
       };
 
+    case 'CANDIDATE_IDENTITY_RESULT':
+      return {
+        title:
+          input.result === 'VERIFIED'
+            ? 'Identité vérifiée'
+            : input.result === 'TO_REVIEW'
+              ? 'Identité à vérifier'
+              : 'Identité non vérifiée',
+        body:
+          input.result === 'VERIFIED'
+            ? `L’identité de ${input.workerName} est vérifiée par Rabotka, pour votre offre${quoted(input.jobTitle)}.`
+            : input.result === 'TO_REVIEW'
+              ? `L’identité de ${input.workerName} n’a pas pu être confirmée entièrement : vérifiez-la lors de l’entretien (offre${quoted(input.jobTitle)}).`
+              : `Rabotka n’a pas pu vérifier l’identité de ${input.workerName} (offre${quoted(input.jobTitle)}).`,
+        link: `/candidatures/${input.applicationId}?offre=${input.jobOfferId}`,
+      };
+
+    case 'APPLICATIONS_WAITING':
+      return {
+        title:
+          input.count === 1
+            ? 'Une candidature attend votre réponse'
+            : `${input.count} candidatures attendent votre réponse`,
+        body:
+          input.count === 1
+            ? `Un candidat attend depuis plus de ${input.days} jours. Répondez-lui, même pour dire non.`
+            : `${input.count} candidats attendent depuis plus de ${input.days} jours. Répondez-leur, même pour dire non.`,
+        link: '/candidatures',
+      };
+
+    case 'REFERENCE_ANSWERED':
+      return {
+        title:
+          input.result === 'ANSWERED'
+            ? 'Référence reçue'
+            : 'Référence sans réponse',
+        body:
+          input.result === 'ANSWERED'
+            ? `${input.refereeName} a répondu à propos de ${input.workerName}${quoted(input.jobTitle)}.`
+            : `${input.refereeName} a préféré ne pas répondre à propos de ${input.workerName}${quoted(input.jobTitle)}.`,
+        link: `/candidatures/${input.applicationId}?offre=${input.jobOfferId}`,
+      };
+
+    case 'OFFER_APPROVAL_REQUESTED':
+      return {
+        title: 'Offre à valider',
+        body: `${input.memberName ?? 'Un recruteur'} a écrit l'offre${quoted(input.jobTitle)} : elle sera en ligne dès que vous la validez.`,
+        link: `/offres/${input.jobOfferId}`,
+      };
+
+    case 'OFFER_APPROVAL_DECIDED':
+      return input.approved
+        ? {
+            title: 'Offre validée',
+            body: `L'offre${quoted(input.jobTitle)} est en ligne.`,
+            link: `/offres/${input.jobOfferId}`,
+          }
+        : {
+            title: 'Offre à revoir',
+            body: `L'offre${quoted(input.jobTitle)} n'a pas été validée${input.reason ? ` : ${input.reason}` : '.'}`,
+            link: `/offres/${input.jobOfferId}`,
+          };
+
+    case 'TEST_SUBMITTED':
+      return {
+        title: `Test pratique : ${input.score}/100`,
+        body: testSubmittedBody(input.result, input.workerName, input.jobTitle),
+        link: `/candidatures/${input.applicationId}?offre=${input.jobOfferId}`,
+      };
+
+    case 'OFFER_LETTER_ANSWERED':
+      return {
+        title: {
+          ACCEPTED: 'Proposition acceptée',
+          DECLINED: 'Proposition refusée',
+          EXPIRED: 'Proposition sans réponse',
+          NO_SEAT: 'Proposition acceptée, poste pourvu',
+        }[input.result],
+        body: {
+          ACCEPTED: `${input.workerName} a accepté votre proposition d’emploi${quoted(input.jobTitle)} : sa candidature est retenue.`,
+          DECLINED: `${input.workerName} a refusé votre proposition d’emploi${quoted(input.jobTitle)}.`,
+          EXPIRED: `${input.workerName} n’a pas répondu à temps à votre proposition d’emploi${quoted(input.jobTitle)}.`,
+          NO_SEAT: `${input.workerName} veut accepter votre proposition${quoted(input.jobTitle)}, mais tous les postes sont pourvus. Libérez un poste ou annulez la proposition.`,
+        }[input.result],
+        link: `/candidatures/${input.applicationId}?offre=${input.jobOfferId}`,
+      };
+
     case 'APPLICATION_CANCELLED':
       return {
         title: 'Candidature annulée',
@@ -587,14 +780,14 @@ export function renderNotification(
       return {
         title: 'Paiement confirmé',
         body: `Votre paiement de ${input.money ?? fcfa(input.amount)} pour ${PAYMENT_LABEL[input.kind]} a été confirmé.`,
-        link: paymentLink(input.kind, false),
+        link: paymentLink(input.kind, false, input.interviewId),
       };
 
     case 'PAYMENT_FAILED':
       return {
         title: 'Paiement échoué',
         body: `Votre paiement de ${input.money ?? fcfa(input.amount)} pour ${PAYMENT_LABEL[input.kind]} n’a pas abouti. Vous pouvez réessayer.`,
-        link: paymentLink(input.kind, true),
+        link: paymentLink(input.kind, true, input.interviewId),
       };
 
     case 'NEW_MESSAGE':
@@ -717,35 +910,35 @@ export function renderNotification(
       return {
         title: 'Organisation vérifiée',
         body: `${input.businessName} est vérifiée : votre compte entreprise est actif. Vous pouvez publier vos offres.`,
-        link: '/espace',
+        link: '/app',
       };
 
     case 'BUSINESS_REJECTED':
       return {
         title: 'Vérification de l’organisation refusée',
         body: `Les documents de ${input.businessName} n’ont pas pu être validés. Motif : ${input.reason?.trim() || 'non précisé'}. Corrigez-les depuis votre espace.`,
-        link: '/espace/organisation',
+        link: '/app/organization',
       };
 
     case 'BUSINESS_TRIAL_STARTED':
       return {
         title: 'Essai gratuit activé',
         body: `Votre essai de la formule ${input.planName} est actif jusqu’au ${shortDate(input.endsAt)}.`,
-        link: subscriptionLink('actuelle'),
+        link: subscriptionLink('current'),
       };
 
     case 'BUSINESS_SUBSCRIPTION_ACTIVE':
       return {
         title: 'Abonnement confirmé',
         body: `Votre abonnement ${input.planName} est actif jusqu’au ${shortDate(input.endsAt)}.`,
-        link: subscriptionLink('actuelle'),
+        link: subscriptionLink('current'),
       };
 
     case 'BUSINESS_CREDITS_ADDED':
       return {
         title: 'Pack ajouté',
         body: `+${input.what}, à utiliser jusqu’au ${shortDate(input.expiresAt)}.`,
-        link: '/espace/abonnement',
+        link: '/app/subscription',
       };
 
     case 'BUSINESS_SUBSCRIPTION_EXPIRING':
@@ -756,7 +949,7 @@ export function renderNotification(
         body: input.trial
           ? `Votre essai gratuit se termine le ${shortDate(input.endsAt)}. Choisissez une formule pour continuer.`
           : `Votre abonnement ${input.planName} se termine le ${shortDate(input.endsAt)}. Renouvelez-le pour garder vos avantages.`,
-        link: subscriptionLink('actuelle'),
+        link: subscriptionLink('current'),
       };
 
     case 'BUSINESS_SUBSCRIPTION_GRANTED': {
@@ -767,7 +960,7 @@ export function renderNotification(
         body: later
           ? `L’équipe Rabotka vous a attribué la formule ${input.planName}, qui prendra le relais le ${shortDate(input.startsAt)}, jusqu’au ${shortDate(input.endsAt)}.`
           : `L’équipe Rabotka vous a attribué la formule ${input.planName}, active jusqu’au ${shortDate(input.endsAt)}.`,
-        link: subscriptionLink(input.subscriptionId ?? 'actuelle'),
+        link: subscriptionLink(input.subscriptionId ?? 'current'),
       };
     }
 
@@ -780,7 +973,7 @@ export function renderNotification(
       return {
         title: 'Abonnement arrêté',
         body: `Votre abonnement ${input.planName} a été arrêté par l’équipe Rabotka.${motif}`,
-        link: '/espace/abonnement',
+        link: '/app/subscription',
       };
     }
 
@@ -790,7 +983,21 @@ export function renderNotification(
         body: input.trial
           ? 'Votre essai gratuit est terminé. Choisissez une formule pour continuer à publier.'
           : `Votre abonnement ${input.planName} est terminé. Renouvelez-le pour retrouver vos avantages.`,
-        link: subscriptionLink('formules'),
+        link: subscriptionLink('plans'),
+      };
+
+    case 'TEST_RECEIVED':
+      return {
+        title: 'Test pratique',
+        body: `${input.businessName} vous envoie un test pratique pour${quoted(input.jobTitle)}. Passez-le avant le ${input.until}, sans quitter la page pendant le test.`,
+        link: input.path,
+      };
+
+    case 'REFERENCES_ASKED':
+      return {
+        title: 'Références demandées',
+        body: `${input.businessName} vous demande ${input.count === 1 ? 'une référence' : `${input.count} références`} pour${quoted(input.jobTitle)}. Indiquez les personnes qui peuvent parler de votre travail.`,
+        link: input.path,
       };
 
     case 'JOB_INVITATION':
@@ -841,7 +1048,7 @@ export function renderNotification(
         ? {
             title: 'Votre compte rendu est prêt',
             body: `Le compte rendu de l’entretien avec ${input.candidateName} pour${quoted(input.jobTitle)} est rédigé : relisez-le avant de l’envoyer.`,
-            link: `/espace/entretiens?compte-rendu=${encodeURIComponent(input.interviewId)}`,
+            link: `/app/interviews?report=${encodeURIComponent(input.interviewId)}`,
           }
         : {
             title: 'Compte rendu non rédigé',
@@ -853,7 +1060,7 @@ export function renderNotification(
       return {
         title: 'Des CV vont être supprimés',
         body: `Les CV reçus pour${quoted(input.jobTitle)} seront supprimés à partir du ${shortDate(input.until)}${input.others > 0 ? `, et ceux de ${input.others} autre${input.others > 1 ? 's' : ''}` : ''}. Les notes restent.`,
-        link: `/espace/${input.path}`,
+        link: `/app/${input.path}`,
       };
 
     case 'CV_SCREENING_DONE':
@@ -863,7 +1070,7 @@ export function renderNotification(
           input.scored === 0
             ? `Aucun CV n’a pu être lu pour${quoted(input.jobTitle)}. Ils ne sont pas décomptés.`
             : `${input.scored} CV classé${input.scored > 1 ? 's' : ''} pour${quoted(input.jobTitle)}${input.best !== null ? ` : le meilleur obtient ${input.best}/100` : ''}.`,
-        link: `/espace/analyse-cv/${input.screeningId}`,
+        link: `/app/cv-screening/${input.screeningId}`,
       };
 
     case 'LINKEDIN_POST':
@@ -871,19 +1078,19 @@ export function renderNotification(
         ? {
             title: 'Offre publiée sur LinkedIn',
             body: `${quoted(input.jobTitle).trim()} est en ligne sur le LinkedIn de ${input.authorName} : les candidats postulent sur votre page carrières.`,
-            link: `/espace/offres/${input.jobOfferId}`,
+            link: `/app/jobs/${input.jobOfferId}`,
           }
         : {
             title: 'Publication LinkedIn non aboutie',
             body: `${quoted(input.jobTitle).trim()} n’a pas pu être publiée sur LinkedIn${input.error ? ` : ${input.error}` : '.'}`,
-            link: `/espace/offres/${input.jobOfferId}`,
+            link: `/app/jobs/${input.jobOfferId}`,
           };
 
     case 'BUSINESS_DOCUMENT_REJECTED':
       return {
         title: 'Document à remplacer',
         body: `${input.documentLabel} n’a pas été accepté. Motif : ${input.reason?.trim() || 'non précisé'}. Envoyez une nouvelle version depuis votre espace.`,
-        link: '/espace/organisation',
+        link: '/app/organization',
       };
 
     case 'UNLOCK_CONVERTED_TO_CREDIT':
@@ -898,14 +1105,29 @@ export function renderNotification(
 /** « Entretiens », with that interview brought into view and highlighted. */
 function interviewLink(interviewId?: string): string {
   return interviewId
-    ? `/espace/entretiens?entretien=${encodeURIComponent(interviewId)}`
-    : '/espace/entretiens';
+    ? `/app/interviews?interview=${encodeURIComponent(interviewId)}`
+    : '/app/interviews';
 }
 
 /**
  * « Abonnement », with what the notice is about brought into view: a period
- * (its id), the running plan (« actuelle ») or the plans to choose (« formules »).
+ * (its id), the running plan (`current`) or the plans to choose (`plans`).
  */
 function subscriptionLink(focus: string): string {
-  return `/espace/abonnement?periode=${encodeURIComponent(focus)}`;
+  return `/app/subscription?period=${encodeURIComponent(focus)}`;
+}
+
+/** How a « Test pratique » ended, in the team's notification. */
+function testSubmittedBody(
+  result: 'SUBMITTED' | 'TIME_UP' | 'LEFT_PAGE',
+  workerName: string,
+  jobTitle: string,
+): string {
+  if (result === 'LEFT_PAGE') {
+    return `${workerName} a quitté la page du test${quoted(jobTitle)} : le test est terminé et ses réponses enregistrées sont notées.`;
+  }
+  if (result === 'TIME_UP') {
+    return `Le temps du test de ${workerName}${quoted(jobTitle)} est écoulé : ses réponses enregistrées sont notées.`;
+  }
+  return `${workerName} a terminé le test${quoted(jobTitle)}.`;
 }

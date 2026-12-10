@@ -119,7 +119,7 @@ describe('emails to a careers-page applicant', () => {
 });
 
 describe('the status page link', () => {
-  const url = 'https://business.rabotka.work/carrieres/suivi/x.y';
+  const url = 'https://business.rabotka.work/careers/status/x.y';
 
   it('is a button in the receipt, a line under each decision', () => {
     expect(

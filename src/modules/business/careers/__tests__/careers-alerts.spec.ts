@@ -44,7 +44,7 @@ describe('alert links', () => {
 describe('the digest e-mail', () => {
   const offer = (title: string): DigestOffer => ({
     title,
-    url: `https://business.rabotka.work/carrieres/acme/${title}`,
+    url: `https://business.rabotka.work/careers/acme/${title}`,
     employmentType: EmploymentType.CDI,
     isRemote: false,
     city: 'Brazzaville',
@@ -67,8 +67,8 @@ describe('the digest e-mail', () => {
     const html = alertDigestEmail({
       businessName: 'Acme <script>',
       offers,
-      careersUrl: 'https://business.rabotka.work/carrieres/acme',
-      stopUrl: 'https://business.rabotka.work/carrieres/alertes/arreter/x',
+      careersUrl: 'https://business.rabotka.work/careers/acme',
+      stopUrl: 'https://business.rabotka.work/careers/alerts/stop/x',
       language: 'fr',
     });
     expect(html).toContain('Poste-9');
@@ -131,7 +131,7 @@ describe('CareersAlertsService', () => {
       const sent = mail.sendMail.mock.calls[0][0];
       expect(sent.to).toBe('ada@example.com');
       expect(sent.html).toContain(
-        `/carrieres/alertes/confirmer/${alertToken('confirm', ID)}`,
+        `/careers/alerts/confirm/${alertToken('confirm', ID)}`,
       );
     });
 
@@ -306,7 +306,7 @@ describe('CareersAlertsService', () => {
       expect(byTo['a@x.co'].subject).toBe('Acme : 2 nouvelles offres');
       expect(byTo['b@x.co'].subject).toBe('Acme recrute : Poste R2');
       expect(byTo['c@x.co']).toBeUndefined();
-      expect(byTo['a@x.co'].html).toContain('/carrieres/acme/R2?source=alerte');
+      expect(byTo['a@x.co'].html).toContain('/careers/acme/R2?source=alert');
       expect(byTo['a@x.co'].headers['List-Unsubscribe']).toContain(
         `/public/careers/alerts/${alertToken('stop', 'a1')}/stop`,
       );

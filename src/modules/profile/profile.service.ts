@@ -664,6 +664,26 @@ function addableAccountType(
     : ProfileType.WORKER;
 }
 
+type KindStats = {
+  total: number;
+  /** Sign-ups in the last 30 days, and the 30 before. */
+  period: { current: number; previous: number };
+};
+
+/** `GET admin/profiles/stats`: the Profiles page's cards. */
+export type AdminProfileStats = {
+  businesses: KindStats;
+  /** Individuals who hire (not a business). */
+  employers: KindStats;
+  workers: KindStats;
+  /** Identity checks (KYC) of non-business profiles. */
+  verification: {
+    verified: number;
+    pending: number;
+    rejected: number;
+    notSubmitted: number;
+  };
+};
 @Injectable()
 export class ProfileService {
   private readonly logger = new Logger(ProfileService.name);
@@ -1428,15 +1448,23 @@ export class ProfileService {
     limit: number,
   ): Promise<ProfileApplicationsResponse> {
     const skip = (page - 1) * limit;
+    // Same rule as the detail (findWorkerMissionById): a deleted application,
+    // or one on an offer an admin archived, has no page to open, so listing it
+    // led to « Mission introuvable ».
+    const where: Prisma.ApplicationWhereInput = {
+      worker_id: profileId,
+      deleted_at: null,
+      job_offer: { deleted_at: null },
+    };
     const [applications, total] = await Promise.all([
       this.prisma.application.findMany({
-        where: { worker_id: profileId },
+        where,
         orderBy: { created_at: 'desc' },
         skip,
         take: limit,
         include: { job_offer: true, contract: { select: { id: true } } },
       }),
-      this.prisma.application.count({ where: { worker_id: profileId } }),
+      this.prisma.application.count({ where }),
     ]);
     const data: ProfileApplicationItem[] = applications.map((a) => ({
       id: a.id,
@@ -2401,6 +2429,74 @@ export class ProfileService {
       ADMIN_LIST_TTL_SECONDS,
       () => this.loadGetProfilesForAdmin(params),
     );
+  }
+
+  /**
+   * The Profiles page's cards: live accounts by kind (business, individual
+   * employer, worker), each with its sign-ups of the last 30 days against the
+   * 30 before, and where the identity checks stand. A business is checked on
+   * its organisation's papers, not on KYC, so the KYC counts leave it out.
+   * Cached with the profiles list: a profile write drops both.
+   */
+  async getProfileStatsForAdmin(now = new Date()): Promise<AdminProfileStats> {
+    return this.cache.wrap(
+      this.cache.listKey('profiles', { stats: true }),
+      ADMIN_LIST_TTL_SECONDS,
+      () => this.loadProfileStatsForAdmin(now),
+    );
+  }
+
+  private async loadProfileStatsForAdmin(
+    now: Date,
+  ): Promise<AdminProfileStats> {
+    const DAY = 24 * 60 * 60 * 1000;
+    const since = new Date(now.getTime() - 30 * DAY);
+    const before = new Date(now.getTime() - 60 * DAY);
+    const live = { deleted_at: null };
+    const KINDS = {
+      businesses: { is_business: true },
+      employers: { profile_type: ProfileType.EMPLOYER, is_business: false },
+      workers: { profile_type: ProfileType.WORKER, is_business: false },
+    } satisfies Record<string, Prisma.ProfileWhereInput>;
+    const kind = async (where: Prisma.ProfileWhereInput) => {
+      const [total, current, previous] = await Promise.all([
+        this.prisma.profile.count({ where: { ...live, ...where } }),
+        this.prisma.profile.count({
+          where: { ...live, ...where, created_at: { gte: since } },
+        }),
+        this.prisma.profile.count({
+          where: {
+            ...live,
+            ...where,
+            created_at: { gte: before, lt: since },
+          },
+        }),
+      ]);
+      return { total, period: { current, previous } };
+    };
+    const [businesses, employers, workers, verification] = await Promise.all([
+      kind(KINDS.businesses),
+      kind(KINDS.employers),
+      kind(KINDS.workers),
+      this.prisma.profile.groupBy({
+        by: ['verification_status'],
+        where: { ...live, is_business: false },
+        _count: { _all: true },
+      }),
+    ]);
+    const count = (s: VerificationStatus) =>
+      verification.find((v) => v.verification_status === s)?._count._all ?? 0;
+    return {
+      businesses,
+      employers,
+      workers,
+      verification: {
+        verified: count(VerificationStatus.VERIFIED),
+        pending: count(VerificationStatus.PENDING),
+        rejected: count(VerificationStatus.REJECTED),
+        notSubmitted: count(VerificationStatus.NOT_SUBMITTED),
+      },
+    };
   }
 
   private async loadGetProfilesForAdmin(params: {

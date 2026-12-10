@@ -1,3 +1,5 @@
+import { testBadge } from '../business/careers/practical-test';
+import { referenceSummary } from '../business/careers/references';
 import {
   BUSINESS_IDENTITY_SELECT,
   publicEmployerName,
@@ -51,7 +53,7 @@ import {
 } from '../penalty/penalty.utils';
 import { closesOnFill } from '../job-offer/utils/employment-type.util';
 import { isTerminalJobOfferStatus } from '../job-offer/utils/job-offer-status.util';
-import { takenSeats } from '../job-offer/utils/offer-seats';
+import { seatsFull, takenSeats } from '../job-offer/utils/offer-seats';
 import { closeRecruitedOfferTx } from '../job-offer/utils/close-recruited-offer';
 import { BotNotificationService } from '../bot/services/bot-notification.service';
 import { ContactUnlockService } from '../contact-unlock/contact-unlock.service';
@@ -80,6 +82,7 @@ import {
   answerFileId,
   answerText,
   checkAnswers,
+  STORED_ANSWER_KINDS,
   type AnswerInput,
 } from '../job-offer/offer-questions';
 import { ContractService } from '../contract/contract.service';
@@ -152,7 +155,7 @@ export type AdminApplicationDetailResponse = AdminApplicationListItem & {
   jobAddress: string;
   jobPaymentFlow: string | null;
   jobStatus: string;
-  jobQuantity: number;
+  jobQuantity: number | null;
   workerReliabilityScore: number | null;
   employerPhone: string;
   penalties: AdminApplicationPenaltyItem[];
@@ -562,9 +565,9 @@ export class ApplicationService {
         `Vous avez atteint votre limite de ${fees.maxDailyApplications} candidatures aujourd'hui. Réessayez demain.`,
       );
     }
-    // « Fichier » answers: each the worker's own upload for this offer.
+    // « Fichier » and « Réponse vocale » answers: each the worker's own upload for this offer.
     const fileValues = answered.rows
-      .filter((r) => r.kind === OfferQuestionKind.FILE)
+      .filter((r) => STORED_ANSWER_KINDS.includes(r.kind))
       .map((r) => r.value);
     if (fileValues.length > 0) {
       if (!this.answerFiles) {
@@ -895,6 +898,17 @@ export class ApplicationService {
         profile_cv: {
           select: { file_name: true, mime_type: true, purged_at: true },
         },
+        // « Test pratique »: where it stands, its score once handed in.
+        test_attempt: {
+          select: { status: true, score: true, expires_at: true },
+        },
+        // « Références »: how many asked, named, answered.
+        reference_request: {
+          select: {
+            count: true,
+            references: { select: { status: true, rehire: true } },
+          },
+        },
         cv_resume: {
           select: {
             id: true,
@@ -968,6 +982,15 @@ export class ApplicationService {
           : { kind: CvChoice.RABOTKA },
       // « Supprimer le CV »: by the business, the score stays.
       cvRemoved: !!a.cv_removed_at,
+      // « Test pratique »: where it stands; its points once handed in.
+      test: testBadge(a.test_attempt),
+      // « Références »: null when never asked.
+      references: a.reference_request
+        ? referenceSummary(
+            a.reference_request.references,
+            a.reference_request.count,
+          )
+        : null,
       // Its CV analysis, in the offer's screening: asked about and compared
       // with the careers-page CVs.
       analysis: a.cv_resume
@@ -1108,20 +1131,21 @@ export class ApplicationService {
         application.job_offer_id,
       );
 
-      const quantityNeeded = application.job_offer.quantity ?? 1;
-      if (currentAcceptedCount >= quantityNeeded) {
+      // A business offer without a number of posts (null) is never full.
+      const quantityNeeded = application.job_offer.quantity;
+      if (seatsFull(currentAcceptedCount, quantityNeeded)) {
         throw new ConflictException(
           'Cette offre a déjà atteint sa capacité maximale de candidats acceptés',
         );
       }
 
       const newAcceptedCount = currentAcceptedCount + 1;
-      let offerStatus: JobOfferStatus;
-      if (newAcceptedCount >= quantityNeeded) {
-        offerStatus = JobOfferStatus.FILLED;
-      } else {
-        offerStatus = JobOfferStatus.PARTIALLY_FILLED;
-      }
+      const offerStatus: JobOfferStatus = seatsFull(
+        newAcceptedCount,
+        quantityNeeded,
+      )
+        ? JobOfferStatus.FILLED
+        : JobOfferStatus.PARTIALLY_FILLED;
 
       await tx.application.update({
         where: { id: applicationId },
@@ -1206,6 +1230,8 @@ export class ApplicationService {
     applicationId: string,
     employerId: string,
     reason?: string,
+    /** The offer's « Refus automatique »: nobody decided, so no preference signal. */
+    opts: { automatic?: boolean } = {},
   ): Promise<ApplicationWithOffer> {
     const application = await this.prisma.application.findUnique({
       where: { id: applicationId },
@@ -1241,9 +1267,12 @@ export class ApplicationService {
         rejected_at: new Date(),
         rejection_message: message,
         // An actual employer decision — distinct from AUTO_FILL, which is what
-        // rejectPendingApplicants writes when an offer simply fills up. Only this
-        // variant may ever be read as a negative preference signal.
-        rejection_source: RejectionSource.EMPLOYER,
+        // rejectPendingApplicants writes when an offer simply fills up, and
+        // AUTO_KNOCKOUT, the offer's « Refus automatique ». Only EMPLOYER may
+        // ever be read as a negative preference signal.
+        rejection_source: opts.automatic
+          ? RejectionSource.AUTO_KNOCKOUT
+          : RejectionSource.EMPLOYER,
       },
     });
     if (count === 0) {
@@ -1268,18 +1297,20 @@ export class ApplicationService {
       },
     });
 
-    void this.interactionEvents.record({
-      actorId: employerId,
-      actorType: InteractionActor.EMPLOYER,
-      kind: InteractionKind.REJECT,
-      objectType: InteractionObject.WORKER_PROFILE,
-      objectId: application.worker_id,
-      categoryId: application.job_offer.category_id,
-      counterpartyId: application.job_offer_id,
-      source: InteractionSource.SERVER,
-      surface: 'application_reject',
-      metadata: reason ? { reason } : undefined,
-    });
+    if (!opts.automatic) {
+      void this.interactionEvents.record({
+        actorId: employerId,
+        actorType: InteractionActor.EMPLOYER,
+        kind: InteractionKind.REJECT,
+        objectType: InteractionObject.WORKER_PROFILE,
+        objectId: application.worker_id,
+        categoryId: application.job_offer.category_id,
+        counterpartyId: application.job_offer_id,
+        source: InteractionSource.SERVER,
+        surface: 'application_reject',
+        metadata: reason ? { reason } : undefined,
+      });
+    }
 
     this.eventEmitter.emit(AdminNotificationEvent.APPLICATION_REJECTED, {
       event: AdminNotificationEvent.APPLICATION_REJECTED,
@@ -1428,13 +1459,10 @@ export class ApplicationService {
               in: isReversibleHire
                 ? [
                     ApplicationStatus.ACCEPTED,
-                    'WAITING_PAYMENT' as ApplicationStatus,
+                    'WAITING_PAYMENT',
                     ApplicationStatus.END,
                   ]
-                : [
-                    ApplicationStatus.ACCEPTED,
-                    'WAITING_PAYMENT' as ApplicationStatus,
-                  ],
+                : [ApplicationStatus.ACCEPTED, 'WAITING_PAYMENT'],
             },
             id: { not: applicationId },
           },
@@ -2928,13 +2956,10 @@ export class ApplicationService {
             in: isReversibleHire
               ? [
                   ApplicationStatus.ACCEPTED,
-                  'WAITING_PAYMENT' as ApplicationStatus,
+                  'WAITING_PAYMENT',
                   ApplicationStatus.END,
                 ]
-              : [
-                  ApplicationStatus.ACCEPTED,
-                  'WAITING_PAYMENT' as ApplicationStatus,
-                ],
+              : [ApplicationStatus.ACCEPTED, 'WAITING_PAYMENT'],
           },
           id: { not: applicationId },
         },

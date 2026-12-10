@@ -64,10 +64,23 @@ export class AdminJobOfferController {
       status: dto.status,
       employment_type: dto.employment_type,
       payment_flow: dto.payment_flow,
+      country_code: dto.country_code,
       amount_min: dto.amount_min,
       amount_max: dto.amount_max,
       deleted: dto.deleted,
     });
+  }
+
+  // Before `:id`, which would take « stats » for an id.
+  @Get('stats')
+  @Roles(UserRole.MODERATOR)
+  @ApiOperation({
+    summary: 'The Missions page’s cards',
+    description:
+      'Live offers by status, payment flow, type and country, most first; `value: null` is « not set ».',
+  })
+  async stats() {
+    return this.jobOfferService.getJobOfferStatsForAdmin();
   }
 
   @Get(':id')

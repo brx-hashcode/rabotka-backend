@@ -48,7 +48,7 @@ describe('status link', () => {
   it('is only for someone who applied, and never throws for a missing secret', () => {
     expect(
       statusUrl({ id: ID, origin: ExternalApplicationOrigin.CAREERS }),
-    ).toMatch(new RegExp(`/carrieres/suivi/${ID}\\.`));
+    ).toMatch(new RegExp(`/careers/status/${ID}\\.`));
     expect(
       statusUrl({ id: ID, origin: ExternalApplicationOrigin.IMPORT }),
     ).toBeNull();
@@ -168,11 +168,19 @@ describe('CandidateStatusService', () => {
       },
     };
     const events = { emit: jest.fn() };
+    const identity = { forCandidate: jest.fn().mockResolvedValue(null) };
+    const letters = { forCandidate: jest.fn().mockResolvedValue(null) };
+    const references = { forCandidate: jest.fn().mockResolvedValue(null) };
+    const tests = { forCandidate: jest.fn().mockResolvedValue(null) };
     const service = new CandidateStatusService(
       prisma as never,
       events as never,
+      identity as never,
+      letters as never,
+      references as never,
+      tests as never,
     );
-    return { prisma, events, service };
+    return { prisma, events, service, identity };
   };
 
   it('shows the application in the candidate’s words, without cancelled interviews or a video link', async () => {

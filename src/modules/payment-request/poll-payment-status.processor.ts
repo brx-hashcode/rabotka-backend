@@ -27,7 +27,10 @@ export type PollPaymentStatusJobData = {
   attempt: number;
   maxAttempts: number;
   intervalMs: number;
-  profileId: string;
+  /** Null for a payment made without an account (a practice session). */
+  profileId: string | null;
+  /** INTERVIEW_PRACTICE: the invitation, for the failed-payment notice. */
+  interviewId?: string | null;
   amount: number;
   phone?: string;
   operator?: string;
@@ -128,15 +131,18 @@ export class PollPaymentStatusProcessor {
       this.paymentStatusGateway.emitPaymentStatus(token, 'REJECTED');
       // Deduplicated against the webhook, which may settle the same request.
       // Not on the timeout below: that one reverts the request to PENDING.
-      notifyProfile(
-        this.events,
-        paymentFailedNotification({
-          id: requestId,
-          profile_id: job.data.profileId,
-          amount: job.data.amount,
-          request_type: job.data.requestType,
-        }),
-      );
+      // Nobody to tell without an account: the pay screen shows it.
+      if (job.data.profileId)
+        notifyProfile(
+          this.events,
+          paymentFailedNotification({
+            id: requestId,
+            profile_id: job.data.profileId,
+            amount: job.data.amount,
+            request_type: job.data.requestType,
+            interview_id: job.data.interviewId,
+          }),
+        );
       return;
     }
 
@@ -243,7 +249,7 @@ export class PollPaymentStatusProcessor {
         action: 'PAYMENT_FAILED',
         entityType: 'payment_request',
         entityId: requestId,
-        profileId,
+        profileId: profileId ?? undefined,
         metadata: {
           reason: options.reason,
           gatewayStatus: options.gatewayStatus ?? null,

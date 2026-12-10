@@ -2,7 +2,7 @@ import {
   recurrenceLabel,
   type RecurrenceLabelInput,
 } from '../../../common/utils/recurrence-label.util';
-import { escapeHtml } from './layout';
+import { emailButton, escapeHtml } from './layout';
 
 function formatDate(iso: string): string {
   const d = new Date(iso);
@@ -42,7 +42,7 @@ export function visioHtml(
 ): string {
   if (visioUrl) {
     return `<p><strong>Visio :</strong> ce lien est personnel, il vous fait entrer dans la réunion sous votre nom (dès 15 minutes avant le début).</p>
-    <p><a href="${escapeHtml(visioUrl)}" style="display: inline-block; padding: 10px 20px; background-color: #00B32C; color: white; text-decoration: none; border-radius: 4px; font-weight: bold;">Rejoindre la visio</a></p>`;
+    ${emailButton(visioUrl, 'Rejoindre la visio')}`;
   }
   if (visioInAdmin) {
     return '<p><strong>Visio :</strong> à rejoindre depuis Rabotka Admin, page HR events.</p>';
@@ -82,7 +82,7 @@ export function eventCreatedEmail({
     ${visioHtml(visioUrl, visioInAdmin)}
     ${description ? `<p><strong>Description :</strong> ${escapeHtml(description)}</p>` : ''}
 
-    ${googleCalendarUrl ? `<p><a href="${escapeHtml(googleCalendarUrl)}" style="display: inline-block; padding: 10px 20px; background-color: #4285F4; color: white; text-decoration: none; border-radius: 4px; font-weight: bold;">📅 Ajouter à Google Calendar</a></p>` : ''}
+    ${googleCalendarUrl ? emailButton(googleCalendarUrl, 'Ajouter à Google Calendar') : ''}
 
     <p>Si vous avez des questions, n'hésitez pas à nous contacter.</p>
     <p>Cordialement,<br /><strong>L'équipe Rabotka</strong></p>

@@ -230,6 +230,8 @@ describe('authored templates', () => {
     // Lands on the conversation LIST, not a thread: the nudge is debounced and
     // may cover several unread messages across more than one conversation.
     'newMessageNudge',
+    'practicalTest',
+    'referencesAsked',
     // Lands on the worker's invitation from a field agent.
     'agentInvitation',
     // Lands on the application a field agent created for the worker.

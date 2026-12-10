@@ -1,4 +1,4 @@
-import { NotFoundException } from '@nestjs/common';
+import { Logger, NotFoundException } from '@nestjs/common';
 import { OfferQuestionKind } from '@prisma/client';
 import {
   slugAfterRename,
@@ -84,7 +84,12 @@ const answerFiles = {
   ),
 };
 
-const serviceWith = (found: unknown, offers: unknown[] = [], one?: unknown) => {
+const serviceWith = (
+  found: unknown,
+  offers: unknown[] = [],
+  one?: unknown,
+  aiSignals = false,
+) => {
   const prisma = {
     business: {
       findFirst: jest.fn().mockResolvedValue(found),
@@ -112,7 +117,10 @@ const serviceWith = (found: unknown, offers: unknown[] = [], one?: unknown) => {
   const service = new CareersService(
     prisma as never,
     storage as never,
-    { get: jest.fn().mockResolvedValue('kyc-bucket') } as never,
+    {
+      get: jest.fn().mockResolvedValue('kyc-bucket'),
+      getAiSignals: jest.fn().mockResolvedValue(aiSignals),
+    } as never,
     { get: jest.fn() } as never,
     { sendMail } as never,
     { wrap } as never,
@@ -700,6 +708,20 @@ describe('CareersService', () => {
         expect(tx.externalApplication.update).not.toHaveBeenCalled();
       });
 
+      it('has no last post when the offer sets no number', async () => {
+        const { service, tx } = withOffer(
+          { quantity: null },
+          { rabotka: 4, outside: 7 },
+        );
+
+        await service.retain('p1', 'a1');
+
+        expect(tx.externalApplication.update).toHaveBeenCalled();
+        expect(tx.jobOffer.update.mock.calls[0][0].data.status).toBe(
+          'PARTIALLY_FILLED',
+        );
+      });
+
       it('refuses on an offer that ended', async () => {
         const { service, tx } = withOffer(
           { status: 'EXPIRED' },
@@ -771,6 +793,55 @@ describe('CareersService', () => {
       });
     });
 
+    it('notes how the answers were typed only while the hints are on', async () => {
+      const withText = {
+        ...open,
+        questions: [
+          ...open.questions,
+          {
+            id: 'q2',
+            kind: OfferQuestionKind.LONG_TEXT,
+            label: 'Pourquoi vous ?',
+            options: [],
+            required: true,
+            knockout: false,
+            accepted: [],
+            position: 1,
+          },
+        ],
+      };
+      const typed = JSON.stringify([
+        { questionId: 'q1', value: 'yes' },
+        {
+          questionId: 'q2',
+          value: 'Parce que',
+          typing: { pasted: 99.6 },
+        },
+      ]);
+      const on = serviceWith(business, [], withText, true);
+      await on.service.apply('kamoa', 'RBT-AC5LF', pdf, {
+        ...dto,
+        answers: typed,
+      });
+      const { data } = on.prisma.externalApplication.create.mock.calls[0][0];
+      expect(data.signals).toEqual({
+        create: {
+          typing: [{ label: 'Pourquoi vous ?', pasted: 100 }],
+        },
+      });
+      // Never among the answers themselves.
+      expect(JSON.stringify(data.answers)).not.toContain('typing');
+
+      const off = serviceWith(business, [], withText);
+      await off.service.apply('kamoa', 'RBT-AC5LF', pdf, {
+        ...dto,
+        answers: typed,
+      });
+      expect(
+        off.prisma.externalApplication.create.mock.calls[0][0].data,
+      ).not.toHaveProperty('signals');
+    });
+
     it('stores a « Fichier » answer’s file once every answer is valid', async () => {
       const withFile = {
         ...open,
@@ -805,9 +876,12 @@ describe('CareersService', () => {
         [diploma],
       );
 
-      expect(answerFiles.upload).toHaveBeenCalledWith('o1', diploma, {
-        attached: true,
-      });
+      expect(answerFiles.upload).toHaveBeenCalledWith(
+        'o1',
+        diploma,
+        { attached: true },
+        'FILE',
+      );
       const stored = prisma.externalApplication.create.mock.calls[0][0].data
         .answers as { kind: string; value: string }[];
       expect(stored[1]).toMatchObject({
@@ -953,13 +1027,25 @@ describe('CareersService', () => {
       ).rejects.toThrow('CV');
     });
 
-    it('drops what a bot sends, and says it worked', async () => {
+    it('drops what a bot sends, says it worked, and logs it without the address', async () => {
       const { prisma, service } = serviceWith(business, [], open);
+      const warn = jest
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => undefined);
 
       await expect(
-        service.apply('kamoa', 'RBT-AC5LF', pdf, { ...dto, website: 'x' }),
+        service.apply('kamoa', 'RBT-AC5LF', pdf, {
+          ...dto,
+          email: 'Awa.Kone@Example.com',
+          website: 'x',
+        }),
       ).resolves.toEqual({ sent: true });
       expect(prisma.externalApplication.create).not.toHaveBeenCalled();
+      const line = warn.mock.calls.map((c) => String(c[0])).join('\n');
+      expect(line).toContain('Careers honeypot filled on kamoa/RBT-AC5LF');
+      expect(line).toContain('@example.com');
+      expect(line).not.toMatch(/awa/i);
+      warn.mockRestore();
     });
 
     it('answers 404 for a closed offer', async () => {

@@ -648,7 +648,9 @@ export class MobileFeedController {
     impression?: { surface: string; requestId?: string; offset?: number },
   ) {
     const offers = (
-      await Promise.all(hits.map((h) => this.jobOfferService.findById(h.id)))
+      await Promise.all(
+        hits.map((h) => this.jobOfferService.findById(h.id, profileId)),
+      )
     ).filter((o): o is NonNullable<typeof o> => o !== null);
     const ids = offers.map((o) => o.id);
 
@@ -752,7 +754,7 @@ export class MobileFeedController {
     const profileId = req.user.profileId;
     await this.assertProfileType(profileId, ProfileType.EMPLOYER);
 
-    const offer = await this.jobOfferService.findById(id);
+    const offer = await this.jobOfferService.findById(id, profileId);
     if (!offer) {
       throw new NotFoundException('Offre introuvable');
     }

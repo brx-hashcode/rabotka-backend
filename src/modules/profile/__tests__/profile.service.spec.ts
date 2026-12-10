@@ -577,6 +577,21 @@ describe('ProfileService', () => {
       expect(result.data).toHaveLength(1);
       expect(result.total).toBe(1);
     });
+
+    it('leaves out deleted applications and those on archived offers, which have no page', async () => {
+      prisma.application.findMany.mockResolvedValue([]);
+      prisma.application.count.mockResolvedValue(0);
+      await service.getApplicationsByProfileId('p-1', 1, 10);
+      const where = {
+        worker_id: 'p-1',
+        deleted_at: null,
+        job_offer: { deleted_at: null },
+      };
+      expect(prisma.application.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where }),
+      );
+      expect(prisma.application.count).toHaveBeenCalledWith({ where });
+    });
   });
 
   describe('getProfileDetailForAdmin()', () => {
@@ -2862,6 +2877,64 @@ describe('ProfileService', () => {
         error = e;
       }
       expect(error?.status).toBe(400);
+    });
+  });
+
+  describe('getProfileStatsForAdmin()', () => {
+    const NOW = new Date('2026-12-08T12:00:00Z');
+
+    it('counts live businesses, individual employers and workers, with their last 30 days', async () => {
+      prisma.profile.count.mockImplementation(({ where }: any) => {
+        const n = where.is_business
+          ? 4
+          : where.profile_type === 'EMPLOYER'
+            ? 20
+            : 70;
+        // The 30 days before, then the last 30 days, then the total.
+        if (where.created_at?.lt) return Promise.resolve(n === 4 ? 0 : 2);
+        if (where.created_at?.gte) return Promise.resolve(n === 4 ? 1 : 5);
+        return Promise.resolve(n);
+      });
+      prisma.profile.groupBy = jest.fn().mockResolvedValue([
+        { verification_status: 'VERIFIED', _count: { _all: 60 } },
+        { verification_status: 'PENDING', _count: { _all: 12 } },
+        { verification_status: 'NOT_SUBMITTED', _count: { _all: 18 } },
+      ]);
+
+      const stats = await service.getProfileStatsForAdmin(NOW);
+
+      expect(stats.businesses).toEqual({
+        total: 4,
+        period: { current: 1, previous: 0 },
+      });
+      expect(stats.employers.total).toBe(20);
+      expect(stats.workers).toEqual({
+        total: 70,
+        period: { current: 5, previous: 2 },
+      });
+      expect(stats.verification).toEqual({
+        verified: 60,
+        pending: 12,
+        rejected: 0,
+        notSubmitted: 18,
+      });
+      // Archived accounts never count; a business is checked on its papers, not KYC.
+      for (const [arg] of prisma.profile.count.mock.calls as any[]) {
+        expect(arg.where.deleted_at).toBeNull();
+      }
+      expect(prisma.profile.groupBy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { deleted_at: null, is_business: false },
+        }),
+      );
+      // An individual employer is not a business.
+      expect(prisma.profile.count).toHaveBeenCalledWith({
+        where: {
+          deleted_at: null,
+          profile_type: 'EMPLOYER',
+          is_business: false,
+        },
+      });
     });
   });
 

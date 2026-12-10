@@ -1,6 +1,10 @@
 import { decodeJwt, decodeProtectedHeader, jwtVerify } from 'jose';
 import { InterviewMode, InterviewStatus } from '@prisma/client';
-import { InterviewVisioService, visioUrl } from './interview-visio.service';
+import {
+  InterviewVisioService,
+  visioUrl,
+  visioUrls,
+} from './interview-visio.service';
 
 const ROOM = 'Rabotka-abcDEF1234';
 
@@ -72,7 +76,7 @@ describe('InterviewVisioService', () => {
     expect(prisma.interview.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({
-          location: visioUrl(ROOM),
+          location: { in: visioUrls(ROOM) },
           business_id: 'b1',
         }),
       }),

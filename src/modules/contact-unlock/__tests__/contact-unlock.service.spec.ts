@@ -194,12 +194,41 @@ describe('ContactUnlockService', () => {
       prisma.jobOffer.findUnique.mockResolvedValue({
         quantity: 1,
         employer_unlock_paid: false,
+        country_code: 'CG',
         scheduled_at: null,
         deleted_at: new Date(),
       });
       await expect(service.initiateUnlock('app-1', 'emp-1')).rejects.toThrow(
         NotFoundException,
       );
+    });
+
+    it('charges the offer’s country’s fees, the employer’s country without one', async () => {
+      prisma.contactUnlockAttempt.findUnique.mockResolvedValue(null);
+      prisma.application.findUnique.mockResolvedValue({
+        worker_id: 'w-1',
+        job_offer_id: 'jo-1',
+      });
+      prisma.contactUnlockAttempt.create.mockResolvedValue(makeAttempt());
+      prisma.jobOffer.findUnique.mockResolvedValue({
+        quantity: 1,
+        employer_unlock_paid: false,
+        scheduled_at: null,
+        country_code: 'CD',
+        employer: { country_code: 'CG' },
+      });
+      await service.initiateUnlock('app-1', 'emp-1');
+      expect(systemConfig.getContactUnlockFees).toHaveBeenLastCalledWith('CD');
+
+      prisma.jobOffer.findUnique.mockResolvedValue({
+        quantity: 1,
+        employer_unlock_paid: false,
+        scheduled_at: null,
+        country_code: null,
+        employer: { country_code: 'CG' },
+      });
+      await service.initiateUnlock('app-1', 'emp-1');
+      expect(systemConfig.getContactUnlockFees).toHaveBeenLastCalledWith('CG');
     });
 
     it('creates a new attempt for single-person job', async () => {
@@ -211,6 +240,7 @@ describe('ContactUnlockService', () => {
       prisma.jobOffer.findUnique.mockResolvedValue({
         quantity: 1,
         employer_unlock_paid: false,
+        country_code: 'CG',
         scheduled_at: new Date(Date.now() + 100 * 60 * 60 * 1000),
       });
       prisma.contactUnlockAttempt.create.mockResolvedValue(makeAttempt());
@@ -235,6 +265,7 @@ describe('ContactUnlockService', () => {
       prisma.jobOffer.findUnique.mockResolvedValue({
         quantity: 3,
         employer_unlock_paid: true,
+        country_code: 'CG',
         scheduled_at: new Date(Date.now() + 100 * 60 * 60 * 1000),
       });
       prisma.contactUnlockAttempt.create.mockResolvedValue(
@@ -271,6 +302,7 @@ describe('ContactUnlockService', () => {
         prisma.jobOffer.findUnique.mockResolvedValue({
           quantity: 1,
           employer_unlock_paid: false,
+          country_code: 'CG',
           scheduled_at: null,
         });
         await service.initiateUnlock('app-1', 'emp-1');
@@ -294,6 +326,7 @@ describe('ContactUnlockService', () => {
       prisma.jobOffer.findUnique.mockResolvedValue({
         quantity: 1,
         employer_unlock_paid: false,
+        country_code: 'CG',
         scheduled_at: new Date(Date.now() + 3 * 60 * 60 * 1000),
       });
       prisma.contactUnlockAttempt.create.mockResolvedValue(makeAttempt());
@@ -1126,6 +1159,46 @@ describe('ContactUnlockService', () => {
         expect.objectContaining({
           where: expect.objectContaining({ job_offer_id: 'jo-1' }),
         }),
+      );
+    });
+  });
+
+  describe('an offer without a number of posts', () => {
+    type Leftovers = {
+      rejectLeftoversIfOfferFilled(id: string): Promise<string[]>;
+    };
+
+    it('is never full: nobody waiting is refused for it', async () => {
+      const tx = prisma._txMock;
+      tx.jobOffer.findUnique.mockResolvedValue({
+        quantity: null,
+        status: 'PARTIALLY_FILLED',
+      });
+      tx.application.count.mockResolvedValue(25);
+
+      const rejected = await (
+        service as unknown as Leftovers
+      ).rejectLeftoversIfOfferFilled('o1');
+
+      expect(rejected).toEqual([]);
+      expect(tx.jobOffer.update).not.toHaveBeenCalled();
+      expect(tx.application.updateMany).not.toHaveBeenCalled();
+    });
+
+    it('still fills an offer with a number once it is reached', async () => {
+      const tx = prisma._txMock;
+      tx.jobOffer.findUnique.mockResolvedValue({
+        quantity: 2,
+        status: 'PARTIALLY_FILLED',
+      });
+      tx.application.count.mockResolvedValue(2);
+
+      await (service as unknown as Leftovers).rejectLeftoversIfOfferFilled(
+        'o1',
+      );
+
+      expect(tx.jobOffer.update).toHaveBeenCalledWith(
+        expect.objectContaining({ data: { status: 'FILLED' } }),
       );
     });
   });

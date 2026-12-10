@@ -23,6 +23,16 @@ import {
   fileAnswerValue,
 } from '../job-offer/offer-questions';
 import { SystemConfigService } from '../system-config/system-config.service';
+import {
+  AUDIO_EXTENSION,
+  audioFileType,
+  isAudioType,
+  MAX_VOICE_BYTES,
+} from './audio-files';
+
+/** The question kinds answered with a stored file. */
+export type FileQuestionKind =
+  typeof OfferQuestionKind.FILE | typeof OfferQuestionKind.VOICE;
 
 /** Above any plan: a diploma or a letter, not a video. */
 export const MAX_ANSWER_FILE_BYTES = 10 * 1024 * 1024;
@@ -44,9 +54,11 @@ export type AnswerUpload = {
 };
 
 /**
- * The files candidates send as answers to an offer's FILE questions:
+ * The files candidates send as answers to an offer's FILE questions —
  * checked (PDF, Word or a photo, 10 MB), stored privately, their text kept
- * for the CV analysis. The answer then holds `<id>:<name>`.
+ * for the CV analysis — and the recordings answering its VOICE questions,
+ * transcribed later (AnswerTranscriptionService). The answer then holds
+ * `<id>:<name>`.
  */
 @Injectable()
 export class AnswerFilesService {
@@ -62,42 +74,68 @@ export class AnswerFilesService {
   /**
    * Stores one file for an open offer that asks for one. From the Rabotka
    * app (`profileId`, attached when the application uses it) or with a
-   * careers application (`attached`, no profile). Returns the answer's value.
+   * careers application (`attached`, no profile). `kind`: the question it
+   * answers — a VOICE question takes a recording, a FILE one a document.
+   * Returns the answer's value.
    */
   async upload(
     jobOfferId: string,
     file: AnswerUpload | undefined,
     by: { profileId: string } | { attached: true },
+    kind: FileQuestionKind = OfferQuestionKind.FILE,
   ): Promise<{ id: string; name: string; value: string }> {
-    if (!file) throw new BadRequestException('Ajoutez un fichier.');
+    const voice = kind === OfferQuestionKind.VOICE;
+    if (!file) {
+      throw new BadRequestException(
+        voice ? 'Enregistrez votre réponse.' : 'Ajoutez un fichier.',
+      );
+    }
     const offer = await this.prisma.jobOffer.findFirst({
       where: {
         id: jobOfferId,
         deleted_at: null,
         status: { in: OPEN },
-        questions: { some: { kind: OfferQuestionKind.FILE } },
+        questions: { some: { kind } },
       },
       select: { id: true },
     });
     if (!offer) {
-      throw new NotFoundException('Cette offre ne demande pas de fichier.');
-    }
-    const name = (file.originalname || 'fichier').slice(0, 200);
-    if (file.size > MAX_ANSWER_FILE_BYTES) {
-      throw new BadRequestException(`« ${name} » dépasse 10 Mo.`);
-    }
-    const type = cvFileType(file.buffer, file.mimetype);
-    if (!type || type === TEXT_MIME) {
-      throw new BadRequestException(
-        `« ${name} » n'est pas accepté : envoyez un PDF, un fichier Word (.docx) ou une photo (JPG, PNG, WEBP).`,
+      throw new NotFoundException(
+        voice
+          ? 'Cette offre ne demande pas de réponse vocale.'
+          : 'Cette offre ne demande pas de fichier.',
       );
     }
+    const name = (
+      file.originalname || (voice ? 'reponse-vocale' : 'fichier')
+    ).slice(0, 200);
+    const max = voice ? MAX_VOICE_BYTES : MAX_ANSWER_FILE_BYTES;
+    if (file.size > max) {
+      throw new BadRequestException(
+        voice
+          ? 'Votre enregistrement est trop long : 2 minutes au plus.'
+          : `« ${name} » dépasse 10 Mo.`,
+      );
+    }
+    const type = voice
+      ? audioFileType(file.buffer)
+      : cvFileType(file.buffer, file.mimetype);
+    if (!type || type === TEXT_MIME) {
+      throw new BadRequestException(
+        voice
+          ? `« ${name} » n'est pas un enregistrement audio.`
+          : `« ${name} » n'est pas accepté : envoyez un PDF, un fichier Word (.docx) ou une photo (JPG, PNG, WEBP).`,
+      );
+    }
+    const extension = isAudioType(type)
+      ? AUDIO_EXTENSION[type]
+      : CV_EXTENSION[type];
 
     const id = randomUUID();
     const bucket = await kycBucket(this.systemConfig, this.config);
     const { key } = await this.storage.upload(
       file.buffer,
-      `${randomUUID()}.${CV_EXTENSION[type]}`,
+      `${randomUUID()}.${extension}`,
       {
         folder: `answer-files/${offer.id}/${id}`,
         mimeType: type,
@@ -180,11 +218,34 @@ export class AnswerFilesService {
     const downloaded = await this.storage.download(file.storage_key, {
       bucket: file.storage_bucket ?? undefined,
     });
+    const extension = isAudioType(file.mime_type)
+      ? AUDIO_EXTENSION[file.mime_type]
+      : (CV_EXTENSION[file.mime_type as keyof typeof CV_EXTENSION] ?? 'bin');
     return {
       ...downloaded,
       contentType: file.mime_type,
-      filename: `fichier-${file.id.slice(0, 8)}.${CV_EXTENSION[file.mime_type as keyof typeof CV_EXTENSION] ?? 'bin'}`,
+      filename: `${isAudioType(file.mime_type) ? 'reponse-vocale' : 'fichier'}-${file.id.slice(0, 8)}.${extension}`,
     };
+  }
+
+  /**
+   * A VOICE answer's transcript, for the business whose offer it answers:
+   * PENDING while the sweep hasn't written it, FAILED after its last try.
+   */
+  async transcriptForEmployer(employerId: string, id: string) {
+    const file = await this.prisma.answerFile.findFirst({
+      where: { id, job_offer: { employer_id: employerId } },
+      select: {
+        mime_type: true,
+        text: true,
+        transcribed_at: true,
+        transcribe_attempts: true,
+        removed_at: true,
+        storage_key: true,
+      },
+    });
+    if (!file) throw new NotFoundException('Fichier introuvable.');
+    return { id, ...transcriptState(file) };
   }
 
   /**
@@ -206,8 +267,12 @@ export class AnswerFilesService {
       knockoutPassed?: boolean;
     }[]
   > {
+    const stored = (r: { kind: OfferQuestionKind; value: string }) =>
+      r.kind === OfferQuestionKind.FILE || r.kind === OfferQuestionKind.VOICE
+        ? fileAnswer(r.value)
+        : null;
     const ids = rows.flatMap((r) => {
-      const f = r.kind === OfferQuestionKind.FILE ? fileAnswer(r.value) : null;
+      const f = stored(r);
       return f ? [f.id] : [];
     });
     const files = ids.length
@@ -219,8 +284,15 @@ export class AnswerFilesService {
     const text = new Map(files.map((f) => [f.id, f.text]));
     return rows.map((r) => {
       let answer = answerText(r);
-      const f = r.kind === OfferQuestionKind.FILE ? fileAnswer(r.value) : null;
-      if (f) {
+      const f = stored(r);
+      if (f && r.kind === OfferQuestionKind.VOICE) {
+        // Transcribed within minutes of applying; an analysis run before
+        // that reads only that there is one.
+        const body = text.get(f.id);
+        answer = body
+          ? `Réponse vocale (transcription) :\n${body}`
+          : 'Réponse vocale (pas encore transcrite)';
+      } else if (f) {
         const body = text.get(f.id);
         answer = body
           ? `Fichier « ${f.name} » :\n${body}`
@@ -297,4 +369,31 @@ export class AnswerFilesService {
       }
     }
   }
+}
+
+/** Tries before a transcript is given up on. */
+export const TRANSCRIBE_ATTEMPTS = 3;
+
+export type TranscriptState =
+  | { status: 'NONE'; text: null }
+  | { status: 'PENDING'; text: null }
+  | { status: 'DONE'; text: string }
+  | { status: 'FAILED'; text: null };
+
+/** Where a recording's transcript stands; NONE for a document, or once gone. */
+export function transcriptState(f: {
+  mime_type: string;
+  text: string | null;
+  transcribed_at: Date | null;
+  transcribe_attempts: number;
+  removed_at: Date | null;
+  storage_key: string | null;
+}): TranscriptState {
+  if (!isAudioType(f.mime_type)) return { status: 'NONE', text: null };
+  // Purged (retention, or deleted with the CV): the transcript went too.
+  if (f.removed_at || !f.storage_key) return { status: 'NONE', text: null };
+  if (f.transcribed_at) return { status: 'DONE', text: f.text ?? '' };
+  return f.transcribe_attempts >= TRANSCRIBE_ATTEMPTS
+    ? { status: 'FAILED', text: null }
+    : { status: 'PENDING', text: null };
 }

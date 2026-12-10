@@ -32,5 +32,7 @@ import { PartnerIdentityCheckController } from './partner-identity-check.control
     IdentityCheckProcessor,
     PartnerClientAuthGuard,
   ],
+  // For CareersModule (CandidateIdentityService): a business's check of an outside candidate.
+  exports: [IdentityCheckService],
 })
 export class IdentityCheckModule {}

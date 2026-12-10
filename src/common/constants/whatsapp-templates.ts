@@ -1651,6 +1651,92 @@ export const WHATSAPP_TEMPLATES = {
     ]
   >,
   /**
+   * « Test pratique »: a business sends a Rabotka applicant a test. Authored
+   * in scripts/whatsapp-templates/definitions.ts, submitted with its
+   * create.ts; until Meta approves it, only the free-form path delivers.
+   *
+   * The free-form twin is `practicalTestWhatsApp` (practical-test.service.ts):
+   * keep both word for word. {{5}} is the app path; the outbound processor
+   * swaps it for a one-tap login code. Business and job names are typed by
+   * the business: flattened like every free-text binding.
+   */
+  practicalTest: {
+    cloudOnly: true,
+    urlSuffixVar: '5',
+    urlSuffixMode: 'shortlink',
+    category: 'UTILITY',
+    cloud: {
+      name: cloudName('TPL_CLOUD_PRACTICAL_TEST', 'rabotka_practical_test_v1'),
+    },
+    variables: (p: {
+      firstName: string;
+      businessName: string;
+      jobTitle: string;
+      until: string;
+      path: string;
+    }) => ({
+      '1': freeTextVar(p.firstName, 'à vous', 60),
+      '2': freeTextVar(p.businessName, 'Une entreprise', 80),
+      '3': freeTextVar(p.jobTitle, 'votre candidature', 120),
+      '4': p.until,
+      '5': p.path,
+    }),
+  } satisfies WhatsAppTemplate<
+    [
+      params: {
+        firstName: string;
+        businessName: string;
+        jobTitle: string;
+        until: string;
+        path: string;
+      },
+    ]
+  >,
+
+  /**
+   * « Demander des références »: a business asks a Rabotka applicant for
+   * referees. Authored in scripts/whatsapp-templates/definitions.ts; until
+   * Meta approves it, only the free-form path delivers. Its free-form twin is
+   * `referencesAskedWhatsApp` (references.service.ts): keep both word for
+   * word. {{3}} is « 1 référence » / « 2 références »; {{5}} the app path.
+   */
+  referencesAsked: {
+    cloudOnly: true,
+    urlSuffixVar: '5',
+    urlSuffixMode: 'shortlink',
+    category: 'UTILITY',
+    cloud: {
+      name: cloudName(
+        'TPL_CLOUD_REFERENCES_ASKED',
+        'rabotka_references_asked_v1',
+      ),
+    },
+    variables: (p: {
+      firstName: string;
+      businessName: string;
+      jobTitle: string;
+      count: string;
+      path: string;
+    }) => ({
+      '1': freeTextVar(p.firstName, 'à vous', 60),
+      '2': freeTextVar(p.businessName, 'Une entreprise', 80),
+      '3': p.count,
+      '4': freeTextVar(p.jobTitle, 'votre candidature', 120),
+      '5': p.path,
+    }),
+  } satisfies WhatsAppTemplate<
+    [
+      params: {
+        firstName: string;
+        businessName: string;
+        jobTitle: string;
+        count: string;
+        path: string;
+      },
+    ]
+  >,
+
+  /**
    * An admin's announcement to a SEGMENT — the broadcast feature's template.
    *
    * MARKETING, and there is no point submitting it as anything else: the body

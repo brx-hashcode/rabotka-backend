@@ -181,7 +181,7 @@ export class CvRetentionService {
         add(o.business_id, {
           title: o.title,
           until: o.until,
-          path: `offres/${o.id}`,
+          path: `jobs/${o.id}`,
         });
       }
     }
@@ -194,7 +194,7 @@ export class CvRetentionService {
         add(s.business_id, {
           title: s.title,
           until: s.until,
-          path: `analyse-cv/${s.id}`,
+          path: `cv-screening/${s.id}`,
         });
       }
     }

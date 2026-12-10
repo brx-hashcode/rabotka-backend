@@ -438,6 +438,15 @@ jobs:
           WRITING_MODEL_GOOGLE=$(echo "$VAULT_SECRET" | jq -r '.WRITING_MODEL_GOOGLE // empty')
           WRITING_MODEL_OPENAI=$(echo "$VAULT_SECRET" | jq -r '.WRITING_MODEL_OPENAI // empty')
           WRITING_MODEL_GOOGLE_FAST=$(echo "$VAULT_SECRET" | jq -r '.WRITING_MODEL_GOOGLE_FAST // empty')
+          # « Réponse vocale » speech-to-text; empty: gpt-4o-mini-transcribe / whisper-large-v3.
+          TRANSCRIBE_MODEL_OPENAI=$(echo "$VAULT_SECRET" | jq -r '.TRANSCRIBE_MODEL_OPENAI // empty')
+          TRANSCRIBE_MODEL_GROQ=$(echo "$VAULT_SECRET" | jq -r '.TRANSCRIBE_MODEL_GROQ // empty')
+          TTS_MODEL_OPENAI=$(echo "$VAULT_SECRET" | jq -r '.TTS_MODEL_OPENAI // empty')
+          TTS_VOICE_OPENAI=$(echo "$VAULT_SECRET" | jq -r '.TTS_VOICE_OPENAI // empty')
+          # Interview practice voice: ElevenLabs when both are set, OpenAI otherwise.
+          ELEVENLABS_API_KEY=$(echo "$VAULT_SECRET" | jq -r '.ELEVENLABS_API_KEY // empty')
+          ELEVENLABS_VOICE_ID=$(echo "$VAULT_SECRET" | jq -r '.ELEVENLABS_VOICE_ID // empty')
+          ELEVENLABS_MODEL=$(echo "$VAULT_SECRET" | jq -r '.ELEVENLABS_MODEL // empty')
           # Per-attempt CEILING, now clamped by the turn deadline rather than
           # standing alone. 20000 here against a 25000ms vova.timeout_ms left
           # 5000ms for everything else, so the fallback chain was unreachable by

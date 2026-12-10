@@ -13,15 +13,49 @@ import {
 import { CareersService } from './careers.service';
 import { CandidateStatusService } from './candidate-status.service';
 import { CareersAlertsController } from './careers-alerts.controller';
+import {
+  CandidateIdentityController,
+  CandidateIdentityPublicController,
+} from './candidate-identity.controller';
+import { CandidateIdentityScheduler } from './candidate-identity.scheduler';
+import {
+  OfferLetterController,
+  OfferLetterPublicController,
+} from './offer-letter.controller';
+import { OfferLetterScheduler } from './offer-letter.scheduler';
+import {
+  RabotkaReferencesController,
+  ReferencesController,
+  ReferencesPublicController,
+} from './references.controller';
+import { ReferencesScheduler } from './references.scheduler';
+import {
+  PracticalTestController,
+  PracticalTestPublicController,
+} from './practical-test.controller';
+import { AiSignalsScheduler } from './ai-signals.scheduler';
+import { AiSignalsService } from './ai-signals.service';
+import { PracticalTestListener } from './practical-test.listener';
+import { PracticalTestScheduler } from './practical-test.scheduler';
+import { PracticalTestService } from './practical-test.service';
+import { LlmModule } from '../../rag/llm/llm.module';
+import { ReferencesService } from './references.service';
+import { OfferLetterService } from './offer-letter.service';
+import { CandidateIdentityService } from './candidate-identity.service';
+import { IdentityCheckModule } from '../../identity-check/identity-check.module';
 import { CareersAlertsScheduler } from './careers-alerts.scheduler';
 import { CareersAlertsService } from './careers-alerts.service';
 import { CareersPageController } from './careers-page.controller';
 import { CareersPageService } from './careers-page.service';
 import { FileModule } from '../../file/file.module';
 import { LogModule } from '../../log/log.module';
+import { NotificationDispatchModule } from '../../notification-dispatch/notification-dispatch.module';
 import { AdminExternalApplicationsController } from './admin-external-applications.controller';
 
 /** A business's public careers page, and who applied from it. */
+import { ReferrersController } from './referrers.controller';
+import { ReferrersService } from './referrers.service';
+
 @Module({
   // AuthModule for ProfileAuthGuard's JwtService.
   imports: [
@@ -34,13 +68,29 @@ import { AdminExternalApplicationsController } from './admin-external-applicatio
     // « Fichier » answers sent with an application.
     AnswerFilesModule,
     BusinessSubscriptionModule,
+    // « Vérifier l'identité »: Rabotka's WhatsApp consent, for an outside candidate.
+    IdentityCheckModule,
+    // « Test pratique » to a Rabotka applicant, on WhatsApp.
+    NotificationDispatchModule,
     FileModule,
     LogModule,
+    // « Suggérer des questions » for a practical test.
+    LlmModule,
   ],
   controllers: [
     CareersController,
     CareersAlertsController,
+    CandidateIdentityPublicController,
+    OfferLetterPublicController,
+    ReferencesPublicController,
+    PracticalTestPublicController,
     ExternalApplicationsController,
+    CandidateIdentityController,
+    OfferLetterController,
+    ReferencesController,
+    RabotkaReferencesController,
+    PracticalTestController,
+    ReferrersController,
     CareersPageController,
     AdminExternalApplicationsController,
   ],
@@ -50,6 +100,18 @@ import { AdminExternalApplicationsController } from './admin-external-applicatio
     CandidateStatusService,
     CareersAlertsService,
     CareersAlertsScheduler,
+    CandidateIdentityService,
+    CandidateIdentityScheduler,
+    OfferLetterService,
+    OfferLetterScheduler,
+    ReferencesService,
+    ReferencesScheduler,
+    PracticalTestService,
+    PracticalTestScheduler,
+    PracticalTestListener,
+    AiSignalsService,
+    AiSignalsScheduler,
+    ReferrersService,
   ],
   // For rabotka-admin's view of a business (AdminBusinessService).
   // CareersService for the CV analysis queue (applicant-score).

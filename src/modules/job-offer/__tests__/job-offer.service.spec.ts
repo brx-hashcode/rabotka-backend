@@ -277,14 +277,33 @@ describe('JobOfferService', () => {
     // assert a case the service's own contract rules out, and the unhandled
     // rejection takes the Jest worker down with it.
 
-    it('defaults quantity to 1 when not provided', async () => {
-      const dtoWithoutQuantity = { ...baseDto, quantity: undefined as any };
+    it('needs the number of posts from anyone but a business', async () => {
+      await expect(
+        service.create(EMPLOYER_ID, { ...baseDto, quantity: undefined }),
+      ).rejects.toThrow('Au moins 1 personne requise');
+      expect(prisma.jobOffer.create).not.toHaveBeenCalled();
+    });
+
+    it('lets a business leave the number of posts open (null)', async () => {
+      (prisma.profile.findUnique as jest.Mock).mockResolvedValue({
+        id: EMPLOYER_ID,
+        status: 'ACTIVE',
+        profile_type: 'EMPLOYER',
+        verification_status: 'VERIFIED',
+        is_business: true,
+      });
       (prisma.jobOffer.create as jest.Mock).mockResolvedValue({
         ...mockOffer,
-        quantity: 1,
+        quantity: null,
       });
-      const result = await service.create(EMPLOYER_ID, dtoWithoutQuantity);
-      expect(result.quantity).toBe(1);
+      const result = await service.create(EMPLOYER_ID, {
+        ...baseDto,
+        quantity: null,
+      });
+      expect(
+        (prisma.jobOffer.create as jest.Mock).mock.calls[0][0].data.quantity,
+      ).toBeNull();
+      expect(result.quantity).toBeNull();
     });
 
     it('throws BadRequestException when quantity < 1', async () => {

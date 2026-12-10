@@ -38,7 +38,7 @@ import {
   type InterviewMail,
 } from './interview-emails';
 import { interviewIcs } from './interview-ics';
-import { visioUrl } from './interview-visio.service';
+import { visioUrls } from './interview-visio.service';
 import { assertVideoPlan } from './interview-plan';
 
 export const INTERVIEW_DURATIONS = [15, 30, 45, 60, 90, 120];
@@ -583,17 +583,21 @@ export class InterviewService {
       },
     });
     // To the business's team: each in the language they read the app in, not the job's.
-    await this.sendToBusiness(updated.business.profile_id, (language) => ({
-      subject:
-        language === 'en'
-          ? `${updated.candidate_name} — ${answer === 'CONFIRMED' ? 'interview confirmed' : answer === 'DECLINED' ? 'interview declined' : 'another time requested'}`
-          : `${updated.candidate_name} — ${answer === 'CONFIRMED' ? 'entretien confirmé' : answer === 'DECLINED' ? 'entretien décliné' : 'autre moment demandé'}`,
-      content: interviewAnsweredEmail(
-        { ...this.mailOf(updated), language },
-        answer,
-        clean,
-      ),
-    }));
+    await this.sendToBusiness(
+      updated.business.profile_id,
+      (language) => ({
+        subject:
+          language === 'en'
+            ? `${updated.candidate_name} — ${answer === 'CONFIRMED' ? 'interview confirmed' : answer === 'DECLINED' ? 'interview declined' : 'another time requested'}`
+            : `${updated.candidate_name} — ${answer === 'CONFIRMED' ? 'entretien confirmé' : answer === 'DECLINED' ? 'entretien décliné' : 'autre moment demandé'}`,
+        content: interviewAnsweredEmail(
+          { ...this.mailOf(updated), language },
+          answer,
+          clean,
+        ),
+      }),
+      updated.offer_id,
+    );
     return publicView(updated);
   }
 
@@ -631,13 +635,17 @@ export class InterviewService {
           mail.language,
         );
       }
-      await this.sendToBusiness(interview.business.profile_id, (language) => ({
-        subject:
-          language === 'en'
-            ? `Reminder: interview with ${interview.candidate_name} tomorrow`
-            : `Rappel : entretien avec ${interview.candidate_name} demain`,
-        content: interviewReminderEmail({ ...mail, language }, 'business'),
-      }));
+      await this.sendToBusiness(
+        interview.business.profile_id,
+        (language) => ({
+          subject:
+            language === 'en'
+              ? `Reminder: interview with ${interview.candidate_name} tomorrow`
+              : `Rappel : entretien avec ${interview.candidate_name} demain`,
+          content: interviewReminderEmail({ ...mail, language }, 'business'),
+        }),
+        interview.offer_id,
+      );
       sent++;
     }
     return sent;
@@ -717,12 +725,18 @@ export class InterviewService {
     location: string | null,
     current: string | null = null,
   ) {
-    if (!location || !location.startsWith(visioUrl(''))) return;
+    const prefix =
+      location && visioUrls('').find((p) => location.startsWith(p));
+    if (!location || !prefix) return;
     if (location !== current) {
       await assertVideoPlan(this.subscriptions, businessId);
     }
+    // The room under either of its links (`/video/`, `/visio/` before).
     const taken = await this.prisma.interview.findFirst({
-      where: { location, business_id: { not: businessId } },
+      where: {
+        location: { in: visioUrls(location.slice(prefix.length)) },
+        business_id: { not: businessId },
+      },
       select: { id: true },
     });
     if (taken) {
@@ -946,11 +960,14 @@ export class InterviewService {
     profileId: string,
     /** The e-mail, written for one reader's language. */
     write: (language: MailLanguage) => { subject: string; content: string },
+    /** Its offer: with a « responsable du recrutement », them and the administrators. */
+    offerId?: string | null,
   ) {
     const recipients = await businessEmailRecipientsOfProfile(
       this.prisma,
       profileId,
       'recruiting',
+      offerId,
     ).catch(() => []);
     for (const r of recipients) {
       const { subject, content } = write(r.language);
@@ -1011,7 +1028,7 @@ export function hashToken(token: string): string {
 }
 
 function answerUrl(token: string): string {
-  return `${businessDashboardUrl().replace(/\/espace$/, '')}/entretien/${token}`;
+  return `${businessDashboardUrl().replace(/\/app$/, '')}/interview/${token}`;
 }
 
 /** For the business. An applicant's e-mail is never part of it. */
@@ -1093,5 +1110,7 @@ function publicView(i: Loaded) {
       .filter((x) => x.starts_at.getTime() >= Date.now())
       .map((x) => ({ id: x.id, startsAt: x.starts_at.toISOString() })),
     past: (slotsOf(i).at(-1)?.starts_at ?? i.starts_at).getTime() < Date.now(),
+    /** The offer's language: the invitation page speaks it, as its e-mails do. */
+    language: interviewLanguage(i),
   };
 }

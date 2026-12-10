@@ -1,7 +1,7 @@
 /** The « Score Rabotka » settings, read from SystemConfig (rules-score.ts). */
 
 export type RulesCriterion =
-  'trade' | 'experience' | 'location' | 'reliability' | 'answers';
+  'trade' | 'experience' | 'location' | 'reliability' | 'answers' | 'test';
 
 export type RulesWeights = Record<RulesCriterion, number>;
 
@@ -22,6 +22,8 @@ export const RULES_DEFAULTS: RulesSettings = {
     reliability: 15,
     // The points on the offer's questions: the recruiter's own say.
     answers: 30,
+    // A careers-page candidate's « Test pratique » (item 11).
+    test: 30,
   },
   halfLifeKm: 15,
   missionsSaturation: 3,

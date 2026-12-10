@@ -35,7 +35,7 @@ const TYPE: Record<EmploymentType, string> = EMPLOYMENT_LABEL;
  */
 export function talentInviteUrl(i: TalentInviteMail): string | null {
   if (!i.businessSlug) return null;
-  return `${businessSiteUrl()}/carrieres/${encodeURIComponent(i.businessSlug)}/${encodeURIComponent(i.reference)}?source=invitation`;
+  return `${businessSiteUrl()}/careers/${encodeURIComponent(i.businessSlug)}/${encodeURIComponent(i.reference)}?source=invitation`;
 }
 
 const TYPE_EN: Record<EmploymentType, string> = EMPLOYMENT_LABEL_EN;

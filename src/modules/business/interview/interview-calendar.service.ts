@@ -117,7 +117,7 @@ export class InterviewCalendarService {
 
 /** The address to paste, and the one that opens the agenda app directly. */
 function urls(token: string) {
-  const origin = businessDashboardUrl().replace(/\/espace$/, '');
+  const origin = businessDashboardUrl().replace(/\/app$/, '');
   const url = `${origin}/api/v1/public/calendar/${token}.ics`;
   return { url, webcalUrl: url.replace(/^https?:/, 'webcal:') };
 }
@@ -140,7 +140,7 @@ export function toEvent(i: Interview): CalendarEvent {
       `${MODE[i.mode]} · ${ANSWER[i.status]}`,
       i.response_note ? `Le candidat : « ${i.response_note} »` : null,
       i.message ? `Votre message : ${i.message}` : null,
-      `${businessDashboardUrl()}/entretiens`,
+      `${businessDashboardUrl()}/interviews`,
     ]
       .filter(Boolean)
       .join('\n'),

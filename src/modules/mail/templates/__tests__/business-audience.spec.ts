@@ -32,7 +32,7 @@ describe('emails to a business', () => {
     process.env = { ...env };
   });
 
-  const dash = 'https://business.example/espace';
+  const dash = 'https://business.example/app';
   const org = `${dash}/organisation`;
   const emails: [string, string][] = [
     [

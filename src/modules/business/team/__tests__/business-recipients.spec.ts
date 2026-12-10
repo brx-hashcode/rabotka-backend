@@ -38,6 +38,37 @@ describe('businessEmailRecipients', () => {
     );
   });
 
+  it('writes about an offer with a manager to them and the administrators only', async () => {
+    const d = db(true, []);
+    d.jobOffer = {
+      findFirst: jest
+        .fn()
+        .mockResolvedValue({ hiring_manager_member_id: 'm-awa' }),
+    };
+    await businessEmailRecipients(d, 'b', 'recruiting', 'o1');
+    expect(d.businessMember.findMany.mock.calls[0][0].where).toEqual({
+      business_id: 'b',
+      status: 'ACTIVE',
+      emails_on: true,
+      OR: [{ role: 'ADMIN' }, { id: 'm-awa' }],
+    });
+  });
+
+  it('writes about an offer without a manager to the whole team', async () => {
+    const d = db(true, []);
+    d.jobOffer = {
+      findFirst: jest
+        .fn()
+        .mockResolvedValue({ hiring_manager_member_id: null }),
+    };
+    await businessEmailRecipients(d, 'b', 'recruiting', 'o1');
+    expect(d.businessMember.findMany.mock.calls[0][0].where).toEqual({
+      business_id: 'b',
+      status: 'ACTIVE',
+      emails_on: true,
+    });
+  });
+
   it('keeps the plan and payments for the administrator', async () => {
     const d = db(true, []);
     await businessEmailRecipients(d, 'b', 'billing');

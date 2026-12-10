@@ -21,6 +21,7 @@ import { ProfileAuthGuard } from '../auth/guards/profile-auth.guard';
 import { WorkAllowedGuard } from '../auth/guards/work-allowed.guard';
 import { ActiveProfileGuard } from '../auth/guards/active-profile.guard';
 import type { ProfileAuthenticatedRequest } from '../auth/guards/jwt-auth.guard';
+import { readerQuestion } from './offer-questions';
 import { JobOfferService } from './job-offer.service';
 import { CreateJobOfferDto } from './dto/create-job-offer.dto';
 import { RepublishJobOfferDto } from './dto/republish-job-offer.dto';
@@ -47,7 +48,9 @@ export class JobOfferController {
     // Publishing sends no WhatsApp message: the employer is already on the web
     // form and gets the reference on the success screen, so a push adds nothing
     // but noise. The bot's own publish flow still answers inline, in-conversation.
-    return this.jobOfferService.create(req.user.profileId, dto);
+    return this.jobOfferService.create(req.user.profileId, dto, {
+      memberId: req.user.memberId,
+    });
   }
 
   @Get('amount-rules')
@@ -121,6 +124,7 @@ export class JobOfferController {
       id,
       req.user.profileId,
       dto.scheduledAt ? new Date(dto.scheduledAt) : null,
+      { memberId: req.user.memberId },
     );
   }
 
@@ -137,20 +141,21 @@ export class JobOfferController {
     @Req() req: ProfileAuthenticatedRequest,
     @Param('id', ParseUUIDPipe) id: string,
   ) {
-    const offer = await this.jobOfferService.findById(id);
+    const offer = await this.jobOfferService.findById(id, req.user?.profileId);
     if (!offer) {
       throw new NotFoundException('Offre introuvable');
     }
-    // Only the owner sees which answers are accepted: a candidate reading it
-    // could otherwise tune theirs.
+    // Only the owner sees which answers are accepted and their points: a
+    // candidate reading it could otherwise tune theirs.
     if (offer.employer_id !== req.user?.profileId) {
       return {
         ...offer,
-        questions: (offer.questions ?? []).map(
-          ({ knockout: _k, accepted: _a, ...q }) => q,
-        ),
+        questions: (offer.questions ?? []).map(readerQuestion),
       };
     }
-    return offer;
+    return {
+      ...offer,
+      autoRefuse: await this.jobOfferService.autoRefuseFor(id),
+    };
   }
 }

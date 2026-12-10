@@ -1,4 +1,8 @@
-import { escapeHtml, type MailLanguage } from '../../mail/templates/layout';
+import {
+  emailButton,
+  escapeHtml,
+  type MailLanguage,
+} from '../../mail/templates/layout';
 import { writtenIn } from '../output-language';
 
 /**
@@ -80,7 +84,7 @@ function details(i: InterviewMail): string {
   const en = i.language === 'en';
   const link =
     i.mode === 'VIDEO' && i.location && /^https?:\/\//.test(i.location)
-      ? `<a href="${escapeHtml(i.location)}">${escapeHtml(i.location)}</a>`
+      ? `<a href="${escapeHtml(i.location)}"><strong>${en ? 'Join the video call' : 'Rejoindre la visio'}</strong></a>`
       : escapeHtml(
           modeLine(i, i.language).replace(
             en ? /^Video call: / : /^En visio : /,
@@ -108,6 +112,21 @@ const signed = (i: InterviewMail) =>
     ? `<p>Kind regards,<br /><strong>${escapeHtml(i.businessName)}</strong>, via Rabotka</p>`
     : `<p>Cordialement,<br /><strong>${escapeHtml(i.businessName)}</strong>, via Rabotka</p>`;
 
+/**
+ * The two answers, as links in the text (no buttons in interview e-mails).
+ * Both open the answer page: confirming is one tap there, never the click in
+ * the e-mail (a mail scanner opening links must not answer for anyone).
+ * `?answer=other-time` opens it on the message box.
+ */
+function answerLinks(url: string, yes: string, other: string): string {
+  const otherUrl = `${url}${url.includes('?') ? '&' : '?'}answer=other-time`;
+  return `
+    <p style="line-height:2;">
+      <a href="${escapeHtml(url)}"><strong>${yes}</strong></a><br />
+      <a href="${escapeHtml(otherUrl)}">${other}</a>
+    </p>`;
+}
+
 const AGENDA_NOTE_FR =
   '<p style="color:#6b7280;font-size:13px;">Le fichier joint ajoute l’entretien à votre agenda.</p>';
 const AGENDA_NOTE_EN =
@@ -134,10 +153,7 @@ export function interviewInviteEmail(
     </p>
     <ul style="margin:12px 0;padding-left:20px;font-size:15px;">${list}</ul>
     ${note(i.message)}
-    <p>
-      <a href="${escapeHtml(url)}"><strong>Choisir mon créneau</strong></a>,
-      ou proposer un autre moment si aucun ne vous convient.
-    </p>
+    ${answerLinks(url, 'Choisir mon créneau', 'Aucun ne me convient')}
     <p>Cordialement,<br /><strong>${escapeHtml(i.businessName)}</strong>, via Rabotka</p>
   `;
   }
@@ -148,10 +164,8 @@ export function interviewInviteEmail(
     </p>
     ${details(i)}
     ${note(i.message)}
-    <p>
-      Merci de confirmer votre présence, ou de proposer un autre moment :
-      <a href="${escapeHtml(url)}">répondre à l’invitation</a>.
-    </p>
+    <p>Merci de confirmer votre présence, ou de proposer un autre moment :</p>
+    ${answerLinks(url, 'Je confirme ma présence', 'Proposer un autre moment')}
     ${AGENDA_NOTE_FR}
     <p>Cordialement,<br /><strong>${escapeHtml(i.businessName)}</strong>, via Rabotka</p>
   `;
@@ -178,10 +192,7 @@ function inviteEnglish(
     </p>
     <ul style="margin:12px 0;padding-left:20px;font-size:15px;">${list}</ul>
     ${note(i.message)}
-    <p>
-      <a href="${escapeHtml(url)}"><strong>Choose my time slot</strong></a>,
-      or suggest another time if none suits you.
-    </p>
+    ${answerLinks(url, 'Choose my time slot', 'None of them suits me')}
     ${signed(i)}
   `;
   }
@@ -192,10 +203,8 @@ function inviteEnglish(
     </p>
     ${details(i)}
     ${note(i.message)}
-    <p>
-      Please confirm that you will attend, or suggest another time:
-      <a href="${escapeHtml(url)}">reply to the invitation</a>.
-    </p>
+    <p>Please confirm that you will attend, or suggest another time:</p>
+    ${answerLinks(url, 'I confirm I will attend', 'Suggest another time')}
     ${AGENDA_NOTE_EN}
     ${signed(i)}
   `;
@@ -336,9 +345,7 @@ export function interviewGuestEmail(
         ${escapeHtml(whenIn(i.startsAt, 'en'))} · ${i.durationMinutes} min
       </td></tr>
     </table>
-    <p style="margin:24px 0;">
-      <a href="${escapeHtml(url)}" style="display:inline-block;padding:12px 22px;border-radius:999px;background:#16a34a;color:#ffffff;font-weight:600;text-decoration:none;">Join the video call</a>
-    </p>
+    ${emailButton(url, 'Join the video call')}
     <p style="color:#6b7280;font-size:13px;">This link is personal: you join under your own name, without an account. It opens the day before the interview.</p>
     `;
   }
@@ -351,9 +358,7 @@ export function interviewGuestEmail(
         ${escapeHtml(frWhen(i.startsAt))} · ${i.durationMinutes} min
       </td></tr>
     </table>
-    <p style="margin:24px 0;">
-      <a href="${escapeHtml(url)}" style="display:inline-block;padding:12px 22px;border-radius:999px;background:#16a34a;color:#ffffff;font-weight:600;text-decoration:none;">Rejoindre la visio</a>
-    </p>
+    ${emailButton(url, 'Rejoindre la visio')}
     <p style="color:#6b7280;font-size:13px;">Ce lien est personnel : vous entrez sous votre nom, sans compte. Il s’ouvre la veille de l’entretien.</p>
     `;
 }

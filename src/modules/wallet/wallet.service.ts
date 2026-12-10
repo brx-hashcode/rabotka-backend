@@ -50,6 +50,9 @@ export const REVENUE_PAYMENT_TYPES = [
   PaymentType.PENALTY,
   PaymentType.JOB_POSTING,
   PaymentType.REGISTRATION,
+  // « S'entraîner à l'entretien » sessions: earned when bought, by mobile
+  // money or from a wallet (whose top-up was not counted).
+  PaymentType.INTERVIEW_PRACTICE,
 ] as const;
 
 export type AdminWalletTransactionItem = {
@@ -167,7 +170,8 @@ export type AdminProfileWallet = {
 
 export type AdminPaymentItem = {
   id: string;
-  profileId: string;
+  /** Null for a payment made without an account (a practice session). */
+  profileId: string | null;
   type: string;
   amount: number;
   paymentMethod: string;
@@ -877,6 +881,7 @@ export class WalletService {
     };
     walletTopUps: { amount: number; count: number };
     businessSubscriptions: { amount: number; count: number };
+    interviewPractice: { amount: number; count: number };
   }> {
     const systemWallet = await this.getOrCreateSystemWallet();
 
@@ -924,6 +929,7 @@ export class WalletService {
     const contactUnlockByMethod = { mobileMoney: 0, wallet: 0, other: 0 };
     const walletTopUps = { amount: 0, count: 0 };
     const businessSubscriptions = { amount: 0, count: 0 };
+    const interviewPractice = { amount: 0, count: 0 };
     for (const group of completedGroups) {
       const amount = Number(group._sum.amount ?? 0);
       completedPaymentsCount += group._count._all;
@@ -935,6 +941,9 @@ export class WalletService {
       } else if (group.type === PaymentType.BUSINESS_SUBSCRIPTION) {
         businessSubscriptions.amount += amount;
         businessSubscriptions.count += group._count._all;
+      } else if (group.type === PaymentType.INTERVIEW_PRACTICE) {
+        interviewPractice.amount += amount;
+        interviewPractice.count += group._count._all;
       } else if (group.type === PaymentType.CONTACT_UNLOCK) {
         if (group.payment_method === PaymentMethod.MOBILE_MONEY) {
           contactUnlockByMethod.mobileMoney += amount;
@@ -963,6 +972,7 @@ export class WalletService {
       contactUnlockByMethod,
       walletTopUps,
       businessSubscriptions,
+      interviewPractice,
     };
   }
 

@@ -45,6 +45,7 @@ import {
   type InterviewReportBody,
   type ReportContext,
 } from './interview-report';
+import { teamRatingsForReport } from '../candidate-notes/scorecard.service';
 
 const MODES = {
   IN_PERSON: 'en personne',
@@ -490,7 +491,7 @@ export class InterviewReportService {
             candidateName: interview.candidate_name,
             jobTitle: interview.job_title,
             when: (await this.held(interview, language)).when,
-            url: `${businessDashboardUrl()}/entretiens?compte-rendu=${encodeURIComponent(interview.id)}`,
+            url: `${businessDashboardUrl()}/interviews?report=${encodeURIComponent(interview.id)}`,
             language,
           }),
           {
@@ -576,7 +577,7 @@ export class InterviewReportService {
             candidateName: interview.candidate_name,
             jobTitle: interview.job_title,
             when: (await this.held(interview, language)).when,
-            url: `${businessDashboardUrl()}/entretiens?onglet=passes`,
+            url: `${businessDashboardUrl()}/interviews?tab=past`,
             language,
           }),
           {
@@ -776,6 +777,17 @@ export class InterviewReportService {
             .map(({ label, value }) => ({ label, value }))
         : [];
     const held = await this.held(i);
+    // The team's 1–5 on the offer's criteria, when it rated the candidate.
+    const ratings =
+      i.offer_id && (i.application_id || i.external_application_id)
+        ? await teamRatingsForReport(
+            this.prisma,
+            i.offer_id,
+            i.application_id
+              ? { application_id: i.application_id }
+              : { external_application_id: i.external_application_id! },
+          )
+        : [];
     return {
       jobTitle: i.job_title,
       businessName: i.business.name,
@@ -785,6 +797,7 @@ export class InterviewReportService {
       durationMinutes: held.minutes ?? i.duration_minutes,
       offerDescription: offer?.description ?? null,
       answers,
+      ratings,
       cv: resume
         ? {
             summary: resume.summary,

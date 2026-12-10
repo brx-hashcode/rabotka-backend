@@ -51,12 +51,12 @@ export function alertOfToken(
 
 /** The page that confirms the sign-up. */
 export function alertConfirmUrl(alertId: string): string {
-  return `${businessSiteUrl()}/carrieres/alertes/confirmer/${alertToken('confirm', alertId)}`;
+  return `${businessSiteUrl()}/careers/alerts/confirm/${alertToken('confirm', alertId)}`;
 }
 
 /** « Ne plus recevoir ces e-mails »: a page with one button, so a mail scanner stops nothing. */
 export function alertStopUrl(alertId: string): string {
-  return `${businessSiteUrl()}/carrieres/alertes/arreter/${alertToken('stop', alertId)}`;
+  return `${businessSiteUrl()}/careers/alerts/stop/${alertToken('stop', alertId)}`;
 }
 
 /**

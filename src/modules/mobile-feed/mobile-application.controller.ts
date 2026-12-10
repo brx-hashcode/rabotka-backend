@@ -294,8 +294,17 @@ export class MobileApplicationController {
       // still needs to know what accepting will cost *before* committing to it.
       // Quote the configured fee alongside the balance it would be drawn from,
       // mirroring the recommended-worker detail endpoint.
+      // The offer's country prices it (the employer's own without one).
+      const offer = await this.prisma.jobOffer.findUnique({
+        where: { id: application.job_offer.id },
+        select: {
+          country_code: true,
+          employer: { select: { country_code: true } },
+        },
+      });
+      const country = offer?.country_code ?? offer?.employer.country_code;
       const [fees, balance] = await Promise.all([
-        this.systemConfig.getContactUnlockFees(),
+        this.systemConfig.getContactUnlockFees(country),
         this.wallet.getProfileWalletBalance(profileId),
       ]);
       return {

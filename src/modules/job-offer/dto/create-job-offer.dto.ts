@@ -17,13 +17,36 @@ import {
   ArrayMaxSize,
   ValidateNested,
   Matches,
+  IsUUID,
 } from 'class-validator';
 import { Type } from 'class-transformer';
 import { EmploymentType, OfferQuestionKind, PaymentFlow } from '@prisma/client';
 import { LocationDto } from '../../../common/dto/location.dto';
+import {
+  AUTO_REFUSE_MAX_DAYS,
+  AUTO_REFUSE_MESSAGE_MAX,
+  AUTO_REFUSE_MIN_DAYS,
+} from '../../business/automations/automations';
 
 /** Mirrored by `ADDRESS_MIN` in the service, which enforces the same bound. */
 const ADDRESS_MIN_LENGTH = 10;
+
+/** « Refus automatique » of the candidates who failed an éliminatoire question. */
+export class AutoRefuseDto {
+  @ApiProperty({ minimum: AUTO_REFUSE_MIN_DAYS, maximum: AUTO_REFUSE_MAX_DAYS })
+  @IsInt()
+  @Min(AUTO_REFUSE_MIN_DAYS)
+  @Max(AUTO_REFUSE_MAX_DAYS)
+  days!: number;
+
+  @ApiPropertyOptional({
+    description: 'The refusal sent; {prenom}, {poste}, {entreprise} filled in.',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(AUTO_REFUSE_MESSAGE_MAX)
+  message?: string | null;
+}
 
 /** One question the candidates answer when they apply. */
 export class OfferQuestionDto {
@@ -191,11 +214,26 @@ export class CreateJobOfferDto extends LocationDto {
   @IsString()
   category_id?: string;
 
-  @ApiProperty({ example: 2, description: 'Number of persons needed' })
+  @ApiPropertyOptional({
+    format: 'uuid',
+    description:
+      '« Responsable du recrutement » (a business): an active member of its team who gets this offer’s e-mails with the administrators.',
+  })
+  @IsOptional()
+  @IsUUID()
+  hiring_manager_member_id?: string;
+
+  @ApiPropertyOptional({
+    example: 2,
+    nullable: true,
+    description:
+      'Number of persons needed. Required except on a business offer, where null leaves it open: no limit, the offer stays open until closed.',
+  })
+  @IsOptional()
   @IsInt()
   @Min(1, { message: 'Au moins 1 personne requise' })
   @Max(100, { message: 'Maximum 100 personnes' })
-  quantity!: number;
+  quantity?: number | null;
 
   @ApiPropertyOptional({
     type: [OfferQuestionDto],
@@ -208,4 +246,15 @@ export class CreateJobOfferDto extends LocationDto {
   @ValidateNested({ each: true })
   @Type(() => OfferQuestionDto)
   questions?: OfferQuestionDto[];
+
+  @ApiPropertyOptional({
+    type: AutoRefuseDto,
+    nullable: true,
+    description:
+      '« Refus automatique » (business offers): null switches it off; omitted leaves it alone on an edit.',
+  })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => AutoRefuseDto)
+  autoRefuse?: AutoRefuseDto | null;
 }

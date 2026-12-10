@@ -35,6 +35,8 @@ const FOR_EMPLOYER: Record<ApplicationStatus, string> = {
 };
 
 const OFFER: Record<JobOfferStatus, string> = {
+  [JobOfferStatus.PENDING_APPROVAL]:
+    'en attente de validation par l’entreprise',
   [JobOfferStatus.ACTIVE]: 'en ligne',
   [JobOfferStatus.PARTIALLY_FILLED]: 'en ligne, une partie des postes pourvue',
   [JobOfferStatus.FILLED]: 'tous les postes pourvus',

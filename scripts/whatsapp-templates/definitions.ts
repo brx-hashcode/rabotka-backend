@@ -55,6 +55,10 @@ export const AUTHORED_KEYS: ReadonlySet<WhatsAppTemplateName> = new Set([
   'agentInvitation',
   // A field agent placed a worker directly. New, Cloud-only.
   'agentPlacement',
+  // « Test pratique » sent to a Rabotka applicant. New, Cloud-only.
+  'practicalTest',
+  // References asked of a Rabotka applicant. New, Cloud-only.
+  'referencesAsked',
 ]);
 
 /**
@@ -413,6 +417,83 @@ export function authoredTemplates(): Partial<
               text: 'Voir mes messages',
               url: 'https://rabotka.work/s/{{1}}',
               example: ['https://rabotka.work/s/discussions'],
+            },
+          ],
+        },
+      ],
+    },
+
+    /**
+     * « Test pratique »: a business sends a Rabotka applicant a test. Word for
+     * word `practicalTestWhatsApp` (practical-test.service.ts), its free-form
+     * twin inside the 24 h window. The button opens the test signed in.
+     */
+    practicalTest: {
+      name: 'rabotka_practical_test_v1',
+      language: 'fr',
+      category: 'UTILITY',
+      components: [
+        {
+          type: 'BODY',
+          text: [
+            'Bonjour {{1}},',
+            '',
+            '{{2}} vous envoie un test pratique pour votre candidature « {{3}} ». Passez-le avant le {{4}}.',
+            '',
+            'Restez sur la page pendant le test : si vous la quittez deux fois, le test se termine.',
+          ].join('\n'),
+          example: {
+            body_text: [
+              ['Jean', 'Hôtel Exemple', 'Réceptionniste', '17 décembre'],
+            ],
+          },
+        },
+        {
+          type: 'BUTTONS',
+          buttons: [
+            {
+              type: 'URL',
+              text: 'Passer le test',
+              url: 'https://rabotka.work/s/{{1}}',
+              example: ['https://rabotka.work/s/practical-test'],
+            },
+          ],
+        },
+      ],
+    },
+
+    /**
+     * « Demander des références »: a business asks a Rabotka applicant for
+     * referees. Word for word `referencesAskedWhatsApp` (references.service.ts).
+     */
+    referencesAsked: {
+      name: 'rabotka_references_asked_v1',
+      language: 'fr',
+      category: 'UTILITY',
+      components: [
+        {
+          type: 'BODY',
+          text: [
+            'Bonjour {{1}},',
+            '',
+            '{{2}} vous demande {{3}} pour votre candidature « {{4}} ».',
+            '',
+            'Indiquez les personnes qui peuvent parler de votre travail : chacune recevra un court questionnaire par e-mail.',
+          ].join('\n'),
+          example: {
+            body_text: [
+              ['Jean', 'Hôtel Exemple', '2 références', 'Réceptionniste'],
+            ],
+          },
+        },
+        {
+          type: 'BUTTONS',
+          buttons: [
+            {
+              type: 'URL',
+              text: 'Indiquer mes références',
+              url: 'https://rabotka.work/s/{{1}}',
+              example: ['https://rabotka.work/s/references'],
             },
           ],
         },

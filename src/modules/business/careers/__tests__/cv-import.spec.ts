@@ -1,3 +1,4 @@
+import { RULES_DEFAULTS } from '../../applicant-score/rules-settings';
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { ExternalApplicationOrigin, Prisma } from '@prisma/client';
 import { CareersService, placeholderName } from '../careers.service';
@@ -32,7 +33,10 @@ const setup = (
   const service = new CareersService(
     prisma as never,
     storage as never,
-    { get: jest.fn().mockResolvedValue('kyc-bucket') } as never,
+    {
+      get: jest.fn().mockResolvedValue('kyc-bucket'),
+      getAiSignals: jest.fn().mockResolvedValue(false),
+    } as never,
     { get: jest.fn() } as never,
     { sendMail } as never,
     { wrap: jest.fn() } as never,
@@ -331,6 +335,7 @@ describe('a CV on its way to its analysis', () => {
     rows: Record<string, unknown>[],
     queuedIds: string[],
     findFirst: unknown = null,
+    aiSignals = false,
   ) => {
     const getJob = jest.fn((id: string) =>
       Promise.resolve(queuedIds.includes(id) ? { id } : undefined),
@@ -340,11 +345,21 @@ describe('a CV on its way to its analysis', () => {
         findMany: jest.fn().mockResolvedValue(rows),
         findFirst: jest.fn().mockResolvedValue(findFirst),
       },
+      $queryRaw: jest.fn().mockResolvedValue([]),
     };
     const service = new CareersService(
       prisma as never,
       {} as never,
-      { get: jest.fn() } as never,
+      {
+        get: jest.fn(),
+        getAiSignals: jest.fn().mockResolvedValue(aiSignals),
+        getRulesScoreSettings: jest.fn().mockResolvedValue(RULES_DEFAULTS),
+        getTestSettings: jest.fn().mockResolvedValue({
+          answerDays: 7,
+          suggestionsPerDay: 20,
+          cvWeight: 30,
+        }),
+      } as never,
       { get: jest.fn() } as never,
       {} as never,
       { wrap: jest.fn() } as never,
@@ -353,7 +368,7 @@ describe('a CV on its way to its analysis', () => {
       { businessOf: jest.fn().mockResolvedValue(null) } as never,
       { getQueue: jest.fn(() => ({ getJob })) } as never,
     );
-    return { service, getJob };
+    return { service, getJob, prisma };
   };
   const row = (over: Record<string, unknown>) => ({
     id: 'a1',
@@ -375,6 +390,8 @@ describe('a CV on its way to its analysis', () => {
     analysis_claimed_at: null,
     job_offer: { id: 'o1', title: 'Comptable', status: 'ACTIVE' },
     cv_resume: null,
+    identity_requests: [],
+    offer_letters: [],
     ...over,
   });
 
@@ -400,6 +417,78 @@ describe('a CV on its way to its analysis', () => {
     ]);
     // Only the unread ones are looked up.
     expect(getJob).toHaveBeenCalledTimes(3);
+  });
+
+  it('says who already applied to another offer, by e-mail or number', async () => {
+    const { service, prisma } = make(
+      [
+        row({ id: 'a1', job_offer_id: 'o1', phone: '06 123 45 67' }),
+        row({ id: 'a2', job_offer_id: 'o1', email: 'jo@example.com' }),
+      ],
+      [],
+    );
+    prisma.$queryRaw.mockResolvedValue([
+      {
+        id: 'x1',
+        job_offer_id: 'o2',
+        title: 'Caissière',
+        created_at: new Date('2026-03-02'),
+        email: null,
+        phone: '+242061234567',
+      },
+    ]);
+    const list = await service.listForBusiness('p1', 'o1');
+    expect(
+      list.map((a) => [a.id, a.alsoApplied.map((x) => x.offerTitle)]),
+    ).toEqual([
+      ['a1', ['Caissière']],
+      ['a2', []],
+    ]);
+    // Postgres gets the regex « \D » (a template literal would cook a lone « \D » into « D »).
+    const sql = (prisma.$queryRaw.mock.calls[0][0] as string[]).join('?');
+    expect(sql).toContain(String.raw`regexp_replace(ea.phone, '\D', '', 'g')`);
+    const [, , emails, phones] = prisma.$queryRaw.mock.calls[0];
+    expect(emails).toEqual(['jo@example.com']);
+    expect(phones).toEqual(['061234567']);
+  });
+
+  it('looks for no one when nobody listed has a contact', async () => {
+    const { service, prisma } = make([row({ id: 'a1' })], []);
+    const [a] = await service.listForBusiness('p1', 'o1');
+    expect(a.alsoApplied).toEqual([]);
+    expect(prisma.$queryRaw).not.toHaveBeenCalled();
+  });
+
+  it('hands the hints on the writing only while the switch is on', async () => {
+    const value = 'Je travaille depuis dix ans dans la vente. '.repeat(5);
+    const rows = [
+      row({
+        id: 'a1',
+        answers: [{ label: 'Pourquoi ?', kind: 'LONG_TEXT', value }],
+        signals: {
+          typing: [{ label: 'Pourquoi ?', pasted: 100 }],
+          similar: [],
+          cv_reading: null,
+          answer_readings: null,
+        },
+      }),
+      row({ id: 'a2', signals: null }),
+    ];
+    const on = await make(rows, [], null, true).service.listForBusiness(
+      'p1',
+      'o1',
+    );
+    expect(on.map((a) => a.signals)).toEqual([
+      {
+        answers: [
+          { label: 'Pourquoi ?', pasted: 100, similarTo: [], ai: null },
+        ],
+        cv: null,
+      },
+      null,
+    ]);
+    const off = await make(rows, []).service.listForBusiness('p1', 'o1');
+    expect(off.map((a) => a.signals)).toEqual([null, null]);
   });
 
   it('is never queued when the queue is out of reach', async () => {

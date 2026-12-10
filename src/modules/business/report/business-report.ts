@@ -13,7 +13,8 @@ import type { BusinessStats } from '../business-stats';
 export type ReportOffer = {
   title: string;
   status: JobOfferStatus;
-  positions: number;
+  /** Null: no number of posts set. */
+  positions: number | null;
   received: number;
   hired: number;
 };
@@ -45,6 +46,7 @@ const BODY = '#2B342F';
 const SUBTLE = '#5A655F';
 
 export const OFFER_STATUS_LABEL: Record<JobOfferStatus, string> = {
+  PENDING_APPROVAL: 'En attente de validation',
   ACTIVE: 'En ligne',
   PARTIALLY_FILLED: 'En partie pourvue',
   FILLED: 'Pourvue',
@@ -186,7 +188,7 @@ export function buildReportHtml(input: ReportInput): string {
           <td style="${TD}">${OFFER_STATUS_LABEL[o.status]}</td>
           <td style="${TD_NUM}">${count(o.received)}</td>
           <td style="${TD_NUM}">${count(o.hired)}</td>
-          <td style="${TD_NUM}">${count(o.positions)}</td>
+          <td style="${TD_NUM}">${o.positions === null ? 'Non précisé' : count(o.positions)}</td>
         </tr>`,
           )
           .join('')}</tbody>

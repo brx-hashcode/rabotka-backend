@@ -260,7 +260,7 @@ describe('BusinessTalentService', () => {
           to: 'awa@example.com',
           subject: 'Love Life vous invite à postuler — Serveuse',
           html: expect.stringContaining(
-            '/carrieres/love-life/RBK-1234?source=invitation',
+            '/careers/love-life/RBK-1234?source=invitation',
           ),
         }),
       );
@@ -288,7 +288,7 @@ describe('BusinessTalentService', () => {
       const { service, sendMail } = setup({ noSlug: true });
       await service.invite('biz', 'w1', 'o1');
       const html = (sendMail.mock.calls[0] as [{ html: string }])[0].html;
-      expect(html).not.toContain('/carrieres/');
+      expect(html).not.toContain('/careers/');
       expect(html).toContain('RBK-1234');
     });
 

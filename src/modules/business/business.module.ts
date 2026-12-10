@@ -16,6 +16,8 @@ import { AdminBusinessSubscriptionController } from './subscription/admin-busine
 import { CvScreeningModule } from './cv-screening/cv-screening.module';
 import { InterviewModule } from './interview/interview.module';
 import { OfferWriterModule } from './offer-writer/offer-writer.module';
+import { AutomationsModule } from './automations/automations.module';
+import { PayBenchmarkModule } from './pay-benchmark/pay-benchmark.module';
 import { RefusalsModule } from './refusals/refusals.module';
 import { ShortlistModule } from './shortlist/shortlist.module';
 import { BusinessMessagesModule } from './messages/business-messages.module';
@@ -31,6 +33,9 @@ import { MailboxModule } from './mailbox/mailbox.module';
 import { AdminBusinessController } from './admin/admin-business.controller';
 import { AdminBusinessService } from './admin/admin-business.service';
 import { CandidateNotesModule } from './candidate-notes/candidate-notes.module';
+import { CandidateSearchModule } from './candidate-search/candidate-search.module';
+import { OfferApprovalModule } from './offer-approval/offer-approval.module';
+import { InterviewPracticeModule } from './interview-practice/interview-practice.module';
 
 /** Business accounts: the public catalog and the dashboard's own routes. */
 import { DemoRequestModule } from './demo-request/demo-request.module';
@@ -38,6 +43,11 @@ import { DemoRequestModule } from './demo-request/demo-request.module';
   // AuthModule for ProfileAuthGuard's JwtService.
   imports: [
     AuthModule,
+    // « Mes profils » search in plain words (PoolCandidatesService).
+    CandidateSearchModule,
+    // Offer approval and the « responsable du recrutement » (item 13).
+    OfferApprovalModule,
+    InterviewPracticeModule,
     ProfileModule,
     PaymentRequestModule,
     LogModule,
@@ -47,6 +57,8 @@ import { DemoRequestModule } from './demo-request/demo-request.module';
     InterviewModule,
     OfferWriterModule,
     RefusalsModule,
+    AutomationsModule,
+    PayBenchmarkModule,
     ShortlistModule,
     BusinessMessagesModule,
     ApplicantScoreModule,

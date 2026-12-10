@@ -1,4 +1,8 @@
 import { EmploymentType } from '@prisma/client';
+import {
+  type ownerQuestion,
+  readerQuestion,
+} from '../job-offer/offer-questions';
 
 /**
  * The snake_case columns that the worker-facing job shape renames.
@@ -11,6 +15,8 @@ type RenamedColumns = {
   employment_type: EmploymentType;
   country_name: string | null;
 };
+
+type OwnerQuestion = ReturnType<typeof ownerQuestion>;
 
 /**
  * The one place a job offer becomes the shape the worker app expects.
@@ -25,17 +31,26 @@ type RenamedColumns = {
  * turned the resulting `undefined` into exactly that.
  *
  * Renaming in one function means the three endpoints cannot disagree again.
+ *
+ * It is also where the offer's questions lose what only their owner may
+ * read (findById gives the owner's shape): which answers pass, and their
+ * points.
  */
-export function toWorkerJobShape<T extends RenamedColumns>(
+export function toWorkerJobShape<
+  T extends RenamedColumns & { questions?: OwnerQuestion[] },
+>(
   offer: T,
-): Omit<T, keyof RenamedColumns> & {
+): Omit<T, keyof RenamedColumns | 'questions'> & {
   isRemote: boolean;
   employmentType: EmploymentType;
   countryName: string | null;
+  questions?: ReturnType<typeof readerQuestion>[];
 } {
-  const { is_remote, employment_type, country_name, ...rest } = offer;
+  const { is_remote, employment_type, country_name, questions, ...rest } =
+    offer;
   return {
     ...rest,
+    ...(questions ? { questions: questions.map(readerQuestion) } : {}),
     isRemote: is_remote,
     employmentType: employment_type,
     countryName: country_name,

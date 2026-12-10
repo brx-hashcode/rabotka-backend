@@ -8,13 +8,17 @@ const RESERVED = new Set([
   'offers',
   'partners',
   'pool',
+  // A candidate leaving the pool: `/careers/withdraw` (`/carrieres/retrait` before 2026-12-09).
+  'withdraw',
   'retrait',
-  // The candidate's status page: `public/careers/status`, `/carrieres/suivi`.
+  // The candidate's status page: `public/careers/status`, `/careers/status` (`/carrieres/suivi` before).
   'status',
   'suivi',
-  // Job alerts: `public/careers/alerts`, `/carrieres/alertes`.
+  // Job alerts: `public/careers/alerts`, `/careers/alerts` (`/carrieres/alertes` before).
   'alerts',
   'alertes',
+  // A referee's form: `/careers/reference`.
+  'reference',
 ]);
 
 /** « Café du Port & Fils » becomes `cafe-du-port-fils`. */

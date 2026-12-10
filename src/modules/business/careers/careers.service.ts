@@ -38,6 +38,7 @@ import {
   answerFileId,
   checkAnswers,
   fileAnswerValue,
+  STORED_ANSWER_KINDS,
 } from '../../job-offer/offer-questions';
 import { businessSiteUrl, businessDashboardUrl } from '../../mail/audience';
 import { LayoutService } from '../../mail/layout.service';
@@ -61,7 +62,7 @@ import {
   CLOSED_OFFER_REFUSAL,
   refuseOutsideCandidates,
 } from './refuse-closed-offer';
-import { takenSeats } from '../../job-offer/utils/offer-seats';
+import { statusForSeats, takenSeats } from '../../job-offer/utils/offer-seats';
 import { feedSite, jobsFeedXml } from './job-feed';
 import { SystemConfigService } from '../../system-config/system-config.service';
 import { BUSINESS_CATEGORY_LABELS } from '../business-catalog';
@@ -71,7 +72,14 @@ import {
   type CvUpload,
 } from '../cv-screening/cv-screening.service';
 import { fillImportedContact } from './imported-contact';
+import { offerLetterBadge } from './offer-letter';
+import { cardScore, testBadge } from './practical-test';
+import { outsideRulesScore } from '../applicant-score/rules-score';
+import { referenceSummary } from './references';
+import { retainSeat } from './retain-seat';
 import { statusUrl } from './status-link';
+import { APPLICANT_PHONE_REFUSAL, applicantPhone } from './applicant-phone';
+import { businessIdentityView } from './candidate-identity.service';
 import {
   BusinessSubscriptionService,
   cvBatchRoom,
@@ -87,6 +95,9 @@ import type { ApplyDto } from './dto/apply.dto';
 import { AnswerFilesService } from '../../answer-files/answer-files.service';
 import { businessEmailRecipientsOfProfile } from '../team/business-recipients';
 import { scoreView } from '../cv-screening/cv-marking';
+import { resolveReferral } from './referral';
+import { alsoApplied, emailKey, phoneKey } from './also-applied';
+import { cleanTyping, signalsOf } from './ai-signals';
 
 const OPEN: JobOfferStatus[] = [
   JobOfferStatus.ACTIVE,
@@ -371,6 +382,8 @@ export class CareersService {
         paymentFlow: offer.payment_flow,
         categoryName: offer.category?.name ?? null,
         questions: offer.questions.map(candidateQuestion),
+        /** The form tells the candidate, and notes which answers are pasted. */
+        aiSignals: await this.systemConfig.getAiSignals(),
         /**
          * The offer's own language, read from its text: its page and its
          * application form speak it, whatever the visitor's browser says. The
@@ -391,7 +404,17 @@ export class CareersService {
     answerFiles: Express.Multer.File[] = [],
   ) {
     // The field only a bot fills: it is told it worked, and nothing is kept.
-    if (dto.website) return { sent: true };
+    // Said in the logs, so a real person caught by it (autofill) can be traced:
+    // the offer and the address's domain only, never the address.
+    if (dto.website) {
+      const domain = dto.email?.split('@')[1]?.trim().toLowerCase() || '?';
+      this.logger.warn(
+        `Careers honeypot filled on ${slug}/${reference} (e-mail @${domain}): application not kept`,
+      );
+      return { sent: true };
+    }
+    const phone = applicantPhone(dto.phone);
+    if (!phone) throw new BadRequestException(APPLICANT_PHONE_REFUSAL);
 
     const business = await this.business(slug);
     const offer = await this.prisma.jobOffer.findFirst({
@@ -443,13 +466,14 @@ export class CareersService {
       }
     }
 
-    // A « Fichier » answer names its file by index: checked like the others
+    // A « Fichier » or « Réponse vocale » answer names its file by index: checked like the others
     // with a stand-in, the file stored only once every answer is valid.
     const fileIndex = new Map<string, number>();
-    const answers = this.parseAnswers(dto.answers).map((a) => {
+    const sentAnswers = this.parseAnswers(dto.answers);
+    const answers = sentAnswers.map((a) => {
       const m = /^file:(\d)$/.exec(String(a?.value ?? ''));
       const q = offer.questions.find((x) => x.id === a?.questionId);
-      if (!m || q?.kind !== OfferQuestionKind.FILE) return a;
+      if (!m || !q || !STORED_ANSWER_KINDS.includes(q.kind)) return a;
       fileIndex.set(q.id, Number(m[1]));
       return { ...a, value: fileAnswerValue(NO_FILE_YET, `#${m[1]}`) };
     });
@@ -460,9 +484,14 @@ export class CareersService {
     for (const row of rows) {
       const i = fileIndex.get(row.question_id);
       if (i === undefined) continue;
-      const stored = await this.answerFiles.upload(offer.id, answerFiles[i], {
-        attached: true,
-      });
+      const stored = await this.answerFiles.upload(
+        offer.id,
+        answerFiles[i],
+        { attached: true },
+        row.kind === OfferQuestionKind.VOICE
+          ? OfferQuestionKind.VOICE
+          : OfferQuestionKind.FILE,
+      );
       row.value = stored.value;
     }
 
@@ -481,9 +510,16 @@ export class CareersService {
 
     const firstName = dto.firstName.trim();
     const lastName = dto.lastName.trim();
+    // « Cooptation »: a `ref-<code>` link names the employee who shared it.
+    const referral = await resolveReferral(
+      this.prisma,
+      business.id,
+      dto.source,
+    );
     // « Garder ma candidature »: for a set time, with a link to take it back.
     const pool =
       dto.poolConsent === 'true' ? await this.poolTerms(new Date()) : null;
+    const aiSignals = await this.systemConfig.getAiSignals();
     try {
       await this.prisma.externalApplication.create({
         data: {
@@ -492,7 +528,7 @@ export class CareersService {
           first_name: firstName,
           last_name: lastName,
           email,
-          phone: dto.phone.trim(),
+          phone,
           answers: rows.map((r) => ({
             label: r.label,
             kind: r.kind,
@@ -504,7 +540,8 @@ export class CareersService {
           })),
           knocked_out: knockedOut,
           answers_score: answersScore,
-          source: dto.source ?? null,
+          source: referral.source,
+          referrer_id: referral.referrerId,
           consented_at: new Date(),
           ...(pool
             ? {
@@ -518,6 +555,16 @@ export class CareersService {
           cv_size_bytes: file.size,
           cv_storage_key: key,
           cv_storage_bucket: bucket,
+          // « Rédaction à vérifier »: read by the sweep, soon after.
+          ...(aiSignals
+            ? {
+                signals: {
+                  create: {
+                    typing: cleanTyping(sentAnswers, offer.questions),
+                  },
+                },
+              }
+            : {}),
         },
       });
     } catch (err) {
@@ -565,6 +612,7 @@ export class CareersService {
       this.prisma,
       business.profile_id,
       'recruiting',
+      offer.id,
     )
       .then(async (recipients) => {
         for (const r of recipients) {
@@ -578,7 +626,7 @@ export class CareersService {
               name,
               offer.title,
               // The offer, where its candidates are, rather than every candidature.
-              `${businessDashboardUrl()}/offres/${offer.id}`,
+              `${businessDashboardUrl()}/jobs/${offer.id}`,
               r.language,
             ),
             r.language,
@@ -767,6 +815,72 @@ export class CareersService {
    * filter in the browser, polled every few seconds while a CV is read.
    * The newest MAX_LISTED.
    */
+  /**
+   * The same people among the business's other offers: careers-page and
+   * imported CVs alike, by e-mail or by number. One query for the whole list.
+   */
+  private async alsoAppliedOf(
+    profileId: string,
+    rows: {
+      id: string;
+      job_offer_id: string;
+      email: string | null;
+      phone: string | null;
+    }[],
+  ) {
+    const listed = rows.map((r) => ({
+      id: r.id,
+      jobOfferId: r.job_offer_id,
+      email: r.email,
+      phone: r.phone,
+    }));
+    const emails = [
+      ...new Set(
+        listed.map((r) => emailKey(r.email)).filter((x) => x !== null),
+      ),
+    ];
+    const phones = [
+      ...new Set(
+        listed.map((r) => phoneKey(r.phone)).filter((x) => x !== null),
+      ),
+    ];
+    if (emails.length === 0 && phones.length === 0) return new Map();
+    const others = await this.prisma.$queryRaw<
+      {
+        id: string;
+        job_offer_id: string;
+        title: string;
+        created_at: Date;
+        email: string | null;
+        phone: string | null;
+      }[]
+    >`
+      SELECT ea.id, ea.job_offer_id, jo.title, ea.created_at, ea.email, ea.phone
+      FROM external_applications ea
+      JOIN job_offers jo ON jo.id = ea.job_offer_id
+      WHERE jo.employer_id = ${profileId}::uuid AND jo.deleted_at IS NULL
+        AND (
+          lower(trim(ea.email)) = ANY(${emails}::text[])
+          OR (
+            length(regexp_replace(coalesce(ea.phone, ''), '\\D', '', 'g')) >= 8
+            AND right(regexp_replace(ea.phone, '\\D', '', 'g'), 9) = ANY(${phones}::text[])
+          )
+        )
+      ORDER BY ea.created_at DESC
+      LIMIT 2000`;
+    return alsoApplied(
+      listed,
+      others.map((o) => ({
+        id: o.id,
+        jobOfferId: o.job_offer_id,
+        offerTitle: o.title,
+        appliedAt: o.created_at,
+        email: o.email,
+        phone: o.phone,
+      })),
+    );
+  }
+
   async listForBusiness(profileId: string, offerId?: string) {
     const rows = await this.prisma.externalApplication.findMany({
       where: {
@@ -791,8 +905,64 @@ export class CareersService {
             screening_id: true,
           },
         },
+        // « Recommandé par … »
+        referrer: { select: { name: true } },
+        // « Vérifier l'identité »: the latest request only.
+        identity_requests: {
+          orderBy: { created_at: 'desc' },
+          take: 1,
+          select: {
+            status: true,
+            created_at: true,
+            expires_at: true,
+            decided_at: true,
+          },
+        },
+        // « Proposition d'emploi »: the latest one, for its badge.
+        offer_letters: {
+          orderBy: { created_at: 'desc' },
+          take: 1,
+          select: { status: true, expires_at: true },
+        },
+        // « Références »: how many asked and answered, for the card's chip.
+        reference_request: {
+          select: {
+            count: true,
+            references: { select: { status: true, rehire: true } },
+          },
+        },
+        // « Test pratique »: where it stands, and its points once handed in.
+        test_attempt: {
+          select: { status: true, score: true, expires_at: true },
+        },
+        // « Rédaction à vérifier »
+        signals: {
+          select: {
+            typing: true,
+            similar: true,
+            cv_reading: true,
+            answer_readings: true,
+          },
+        },
       },
     });
+    const [rules, { cvWeight }, seenElsewhere, aiSignals] = await Promise.all([
+      this.systemConfig.getRulesScoreSettings(),
+      this.systemConfig.getTestSettings(),
+      this.alsoAppliedOf(profileId, rows),
+      this.systemConfig.getAiSignals(),
+    ]);
+    const signals = aiSignals
+      ? signalsOf(
+          rows.map((a) => ({
+            id: a.id,
+            name: `${a.first_name} ${a.last_name}`,
+            answers: a.answers,
+            hasCv: a.cv_storage_key !== null && !a.cv_removed_at,
+            signals: a.signals,
+          })),
+        )
+      : new Map<string, never>();
     // A CV not linked to its analysis yet may already be on its way: queued
     // at import or on applying, or being read now (claimed).
     const unread = rows.filter(
@@ -804,65 +974,117 @@ export class CareersService {
       unread.map((a) => a.id),
     );
     const now = new Date();
-    return rows.map((a) => ({
-      id: a.id,
-      firstName: a.first_name,
-      lastName: a.last_name,
-      email: a.email,
-      phone: a.phone,
-      status: a.status,
-      // As the business reads them: « Oui », a date in words.
-      answers: (Array.isArray(a.answers)
-        ? (a.answers as {
-            kind: OfferQuestionKind;
-            value: string;
-            points?: number;
-            max?: number;
-          }[])
-        : []
-      ).map(({ points, max, ...x }) => ({
-        ...x,
-        value: answerText(x),
-        // « Fichier »: business/me/answer-files/:fileId opens it.
-        fileId: answerFileId(x),
-        points: points ?? null,
-        maxPoints: max ?? null,
-      })),
-      knockedOut: a.knocked_out,
-      /** Its answers' points out of 100; null when no question is scored. */
-      answersScore: a.answers_score,
-      source: a.source,
-      origin: a.origin,
-      hasCv: a.cv_storage_key !== null && !a.cv_removed_at,
-      /** « Supprimer le CV »: by the business, the score stays. */
-      cvRemoved: !!a.cv_removed_at,
-      cvFileName: a.cv_file_name,
-      cvMimeType: a.cv_mime_type,
-      createdAt: a.created_at.toISOString(),
-      viewedAt: a.viewed_at?.toISOString() ?? null,
-      shortlistedAt: a.shortlisted_at?.toISOString() ?? null,
-      /** WITHDRAWN: when the candidate withdrew it from their status page. */
-      withdrawnAt: a.withdrawn_at?.toISOString() ?? null,
-      offer: a.job_offer,
-      // Being read, though no analysis shows yet: nothing to press, it comes.
-      analysisQueued:
-        !a.cv_resume &&
-        !!a.cv_storage_key &&
-        !a.cv_removed_at &&
-        (queued.has(a.id) || claimFresh(a.analysis_claimed_at, now)),
-      analysis: a.cv_resume && {
-        resumeId: a.cv_resume.id,
-        screeningId: a.cv_resume.screening_id,
-        status: a.cv_resume.status,
-        score: a.cv_resume.score,
-        summary: a.cv_resume.summary,
-        strengths: a.cv_resume.strengths,
-        gaps: a.cv_resume.gaps,
-        criteria: a.cv_resume.criteria,
-        /** Marked on the offer's grid; null on the previous formula. */
-        scoring: scoreView(a.cv_resume),
-      },
-    }));
+    return rows.map((a) => {
+      const testScore = testBadge(a.test_attempt, now)?.score ?? null;
+      const rulesScore = outsideRulesScore(
+        { answersScore: a.answers_score, testScore },
+        rules,
+      ).score;
+      const card = cardScore(
+        {
+          cvScore:
+            a.cv_resume?.status === 'SCORED'
+              ? (a.cv_resume.score ?? null)
+              : null,
+          testScore,
+          rulesScore,
+        },
+        cvWeight,
+      );
+      return {
+        id: a.id,
+        firstName: a.first_name,
+        lastName: a.last_name,
+        email: a.email,
+        phone: a.phone,
+        status: a.status,
+        // As the business reads them: « Oui », a date in words.
+        answers: (Array.isArray(a.answers)
+          ? (a.answers as {
+              kind: OfferQuestionKind;
+              value: string;
+              points?: number;
+              max?: number;
+            }[])
+          : []
+        ).map(({ points, max, ...x }) => ({
+          ...x,
+          value: answerText(x),
+          // « Fichier »: business/me/answer-files/:fileId opens it.
+          fileId: answerFileId(x),
+          points: points ?? null,
+          maxPoints: max ?? null,
+        })),
+        knockedOut: a.knocked_out,
+        /** Its answers' points out of 100; null when no question is scored. */
+        answersScore: a.answers_score,
+        /** « Test pratique »: sent, taken, lapsed; its points once handed in. */
+        test: testBadge(a.test_attempt, now),
+        /**
+         * The Score Rabotka of an outside candidate: their answers' points and
+         * their test, weighted like the rest; null when neither is scored.
+         */
+        rulesScore,
+        /**
+         * The score the card shows and the offer ranks by: the CV analysis,
+         * mixed with the test once graded (business.test_cv_weight); before
+         * the analysis, the Score Rabotka. `scoreKind` says which.
+         */
+        score: card.score,
+        scoreKind: card.kind,
+        source: a.source,
+        /** « Cooptation »: who brought them; null otherwise or once unknown. */
+        referrer: a.referrer?.name ?? null,
+        origin: a.origin,
+        hasCv: a.cv_storage_key !== null && !a.cv_removed_at,
+        /** « Supprimer le CV »: by the business, the score stays. */
+        cvRemoved: !!a.cv_removed_at,
+        cvFileName: a.cv_file_name,
+        cvMimeType: a.cv_mime_type,
+        createdAt: a.created_at.toISOString(),
+        viewedAt: a.viewed_at?.toISOString() ?? null,
+        shortlistedAt: a.shortlisted_at?.toISOString() ?? null,
+        /** WITHDRAWN: when the candidate withdrew it from their status page. */
+        withdrawnAt: a.withdrawn_at?.toISOString() ?? null,
+        /** « Vérifier l'identité »: the outcome only; null when never asked. */
+        identity: businessIdentityView(a.identity_requests[0]),
+        /** « Proposition d'emploi »: the latest one's state; null when none. */
+        offerLetter: offerLetterBadge(a.offer_letters[0], a.status),
+        /** « Références »: asked, named, answered and their « réembaucheriez-vous »; null when never asked. */
+        references: a.reference_request
+          ? referenceSummary(
+              a.reference_request.references,
+              a.reference_request.count,
+            )
+          : null,
+        offer: a.job_offer,
+        /** « A déjà postulé à … »: their other offers here, by e-mail or number. */
+        alsoApplied: seenElsewhere.get(a.id) ?? [],
+        /**
+         * « Rédaction à vérifier »: pasted or near-identical answers, text
+         * that reads like an AI's. Hints, never scored; null when none.
+         */
+        signals: signals.get(a.id) ?? null,
+        // Being read, though no analysis shows yet: nothing to press, it comes.
+        analysisQueued:
+          !a.cv_resume &&
+          !!a.cv_storage_key &&
+          !a.cv_removed_at &&
+          (queued.has(a.id) || claimFresh(a.analysis_claimed_at, now)),
+        analysis: a.cv_resume && {
+          resumeId: a.cv_resume.id,
+          screeningId: a.cv_resume.screening_id,
+          status: a.cv_resume.status,
+          score: a.cv_resume.score,
+          summary: a.cv_resume.summary,
+          strengths: a.cv_resume.strengths,
+          gaps: a.cv_resume.gaps,
+          criteria: a.cv_resume.criteria,
+          /** Marked on the offer's grid; null on the previous formula. */
+          scoring: scoreView(a.cv_resume),
+        },
+      };
+    });
   }
 
   /**
@@ -1235,39 +1457,9 @@ export class CareersService {
     if (application.status === ExternalApplicationStatus.RETAINED) {
       return { retained: true };
     }
-    const offerId = application.job_offer_id;
-    await this.prisma.$transaction(async (tx) => {
-      await tx.$executeRaw`SELECT id FROM "job_offers" WHERE id = ${offerId}::uuid FOR UPDATE`;
-      const offer = await tx.jobOffer.findUnique({
-        where: { id: offerId },
-        select: { status: true, quantity: true, deleted_at: true },
-      });
-      if (!offer || offer.deleted_at || !OPEN.includes(offer.status)) {
-        throw new BadRequestException('Cette offre ne recrute plus.');
-      }
-      const taken = (await takenSeats(tx, offerId)) + 1;
-      if (taken > offer.quantity) {
-        throw new ConflictException(
-          'Tous les postes de cette offre sont déjà pourvus.',
-        );
-      }
-      await tx.externalApplication.update({
-        where: { id },
-        data: {
-          status: ExternalApplicationStatus.RETAINED,
-          retained_at: new Date(),
-        },
-      });
-      await tx.jobOffer.update({
-        where: { id: offerId },
-        data: {
-          status:
-            taken >= offer.quantity
-              ? JobOfferStatus.FILLED
-              : JobOfferStatus.PARTIALLY_FILLED,
-        },
-      });
-    });
+    await this.prisma.$transaction((tx) =>
+      retainSeat(tx, id, application.job_offer_id),
+    );
     const name = await this.businessName(profileId);
     const language = offerLanguage(application.job_offer);
     void this.send(
@@ -1321,12 +1513,7 @@ export class CareersService {
       await tx.jobOffer.update({
         where: { id: offerId },
         data: {
-          status:
-            taken === 0
-              ? JobOfferStatus.ACTIVE
-              : taken >= offer.quantity
-                ? JobOfferStatus.FILLED
-                : JobOfferStatus.PARTIALLY_FILLED,
+          status: statusForSeats(taken, offer.quantity),
         },
       });
     });
@@ -1357,7 +1544,13 @@ export class CareersService {
     );
   }
 
-  async refuse(profileId: string, id: string, message?: string) {
+  async refuse(
+    profileId: string,
+    id: string,
+    message?: string,
+    /** The offer's « Refus automatique »: marked so, nobody decided. */
+    opts: { automatic?: boolean } = {},
+  ) {
     const application = await this.owned(profileId, id);
     if (application.status === ExternalApplicationStatus.RETAINED) {
       // Said, rather than a quiet { refused: false } the screen took for done.
@@ -1377,6 +1570,7 @@ export class CareersService {
         status: ExternalApplicationStatus.REFUSED,
         refused_at: new Date(),
         refusal_message: refusalMessage,
+        refused_automatically: !!opts.automatic,
       },
     });
     const name = await this.businessName(profileId);
@@ -1408,7 +1602,7 @@ export class CareersService {
 
   /** The candidate's « retirer ma candidature » page. */
   private withdrawUrl(token: string): string {
-    return `${businessSiteUrl()}/carrieres/retrait/${token}`;
+    return `${businessSiteUrl()}/careers/withdraw/${token}`;
   }
 
   /**
@@ -1588,7 +1782,7 @@ export class CareersService {
     city: string | null;
     country_code: string | null;
     country_name: string | null;
-    quantity: number;
+    quantity: number | null;
     created_at: Date;
   }) {
     return {

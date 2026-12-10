@@ -353,6 +353,7 @@ export class InvoiceService {
       WALLET_TOP_UP: 'Recharge de wallet',
       BUSINESS_SUBSCRIPTION: 'Abonnement Rabotka Business',
       BUSINESS_CREDIT_PACK: 'Pack Rabotka Business',
+      INTERVIEW_PRACTICE: 'Entraînement à l’entretien',
       OTHER: 'Autre',
     };
 
@@ -433,6 +434,7 @@ export class InvoiceService {
       WALLET_TOP_UP: 'Recharge de wallet',
       BUSINESS_SUBSCRIPTION: 'Abonnement Rabotka Business',
       BUSINESS_CREDIT_PACK: 'Pack Rabotka Business',
+      INTERVIEW_PRACTICE: 'Entraînement à l’entretien',
       OTHER: 'Autre',
     };
 

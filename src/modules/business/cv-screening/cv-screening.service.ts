@@ -707,6 +707,8 @@ export class CvScreeningService {
             candidate: outcome.assessment.candidate,
             cv_text: outcome.text,
             error: null,
+            // « Mes profils » search: embedded again from this analysis.
+            search_indexed_at: null,
           }
         : { status: outcome.status, error: outcome.error };
     // Only from QUEUED: a CV the stuck sweep already gave up on stays given up.
@@ -1109,6 +1111,11 @@ export class CvScreeningService {
       await this.prisma.externalApplication.update({
         where: { id: a.id },
         data: { cv_storage_key: null, cv_storage_bucket: null },
+      });
+      // « Rédaction à vérifier » quotes the CV: gone with it.
+      await this.prisma.externalApplicationSignals.updateMany({
+        where: { external_application_id: a.id },
+        data: { cv_reading: Prisma.DbNull },
       });
     }
   }
