@@ -142,6 +142,36 @@ describe('BroadcastProcessor', () => {
     ]);
   });
 
+  it('invites with the title outside the window, and keeps the message whole for inside it', async () => {
+    deps.prisma.broadcast.findUnique.mockResolvedValue(
+      broadcast({
+        title: 'Maintenance\ndimanche',
+        body: 'Rabotka sera en maintenance dimanche.\n\nLes paiements reprendront ensuite.',
+        link: '/offers',
+      }),
+    );
+    deps.prisma.broadcastRecipient.findMany.mockResolvedValue([recipient()]);
+
+    await run();
+
+    const [input] = deps.dispatcher.send.mock.calls[0] as [
+      {
+        template: { key: string; params: Record<string, string> };
+        freeForm: { body: string; buttonText: string; path: string };
+      },
+    ];
+    expect(input.template).toEqual({
+      key: 'broadcastInvite',
+      // A template variable cannot carry a line break.
+      params: { firstName: 'Alice', title: 'Maintenance dimanche' },
+    });
+    expect(input.freeForm).toEqual({
+      body: '*Maintenance\ndimanche*\n\nRabotka sera en maintenance dimanche.\n\nLes paiements reprendront ensuite.',
+      buttonText: 'Ouvrir Rabotka',
+      path: 'offers',
+    });
+  });
+
   it('passes each recipient’s window verdict to the dispatcher', async () => {
     deps.prisma.broadcastRecipient.findMany.mockResolvedValue([
       recipient({ id: 'r-1', profile_id: 'p-1' }),

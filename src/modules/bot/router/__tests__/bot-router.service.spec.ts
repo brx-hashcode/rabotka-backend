@@ -2,6 +2,7 @@ import { BotRouterService } from '../bot-router.service';
 import type { BotProfile, BotState } from '../../types/bot-state.types';
 import {
   CMD_NAVIGATION,
+  CMD_READ_BROADCAST,
   CMD_RESUME,
   CMD_STOP,
   FLOW_IDS,
@@ -137,6 +138,25 @@ describe('BotRouterService', () => {
         type: 'command',
         commandId: 'marketing_opt_in',
       });
+    });
+  });
+
+  describe('« Lire le message », a broadcast invitation’s button', () => {
+    it.each(CMD_READ_BROADCAST)('routes %p to read_broadcast', (input) => {
+      expect(service.route(input, workerProfile, null)).toEqual({
+        type: 'command',
+        commandId: 'read_broadcast',
+      });
+    });
+
+    it('is answered even with a flow open, whatever the case', () => {
+      expect(
+        service.route(
+          'Lire le message',
+          workerProfile,
+          makeState(Object.values(FLOW_IDS)[0]),
+        ),
+      ).toEqual({ type: 'command', commandId: 'read_broadcast' });
     });
   });
 
