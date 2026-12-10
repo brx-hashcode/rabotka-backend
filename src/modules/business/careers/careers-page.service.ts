@@ -23,6 +23,13 @@ export const MAX_PHOTOS = 6;
 export const MAX_BENEFITS = 8;
 export const BENEFIT_MAX = 80;
 
+/** The offers whose photo can change: those the business can still edit. */
+const COVER_EDITABLE = [
+  JobOfferStatus.PENDING_APPROVAL,
+  JobOfferStatus.ACTIVE,
+  JobOfferStatus.PARTIALLY_FILLED,
+];
+
 /**
  * What a business shows of itself on its careers page (cover, photos,
  * benefits), and the printable poster of an offer, with a QR code to apply.
@@ -83,6 +90,35 @@ export class CareersPageService {
       data: { cover_url: url },
     });
     return this.page(profileId);
+  }
+
+  /**
+   * « Photo de l'offre »: replace an offer's own photo, or remove it with
+   * null so the careers page's cover stands in. Only while the offer can
+   * still be edited: open, or waiting for approval.
+   */
+  async setOfferCover(
+    profileId: string,
+    offerId: string,
+    file: Express.Multer.File | null,
+  ) {
+    const offer = await this.prisma.jobOffer.findFirst({
+      where: {
+        id: offerId,
+        employer_id: profileId,
+        deleted_at: null,
+        status: { in: COVER_EDITABLE },
+      },
+      select: { id: true },
+    });
+    if (!offer) throw new NotFoundException('Offre introuvable.');
+    const url = file ? await this.upload(file) : null;
+    const saved = await this.prisma.jobOffer.update({
+      where: { id: offer.id },
+      data: { cover_url: url },
+      select: { id: true, cover_url: true },
+    });
+    return { id: saved.id, coverUrl: saved.cover_url };
   }
 
   async addPhoto(profileId: string, file: Express.Multer.File) {

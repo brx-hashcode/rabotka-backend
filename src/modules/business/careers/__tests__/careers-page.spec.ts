@@ -123,6 +123,61 @@ describe('CareersPageService', () => {
       height: 1920,
     });
   });
+
+  describe("an offer's photo", () => {
+    function withOffer(found: unknown) {
+      const made = make();
+      const jobOffer = made.prisma.jobOffer as Record<string, jest.Mock>;
+      jobOffer.findFirst.mockResolvedValue(found);
+      jobOffer.update = jest.fn(({ data }) =>
+        Promise.resolve({ id: 'o1', cover_url: data.cover_url }),
+      );
+      return { ...made, jobOffer };
+    }
+
+    it("stores it as the business's own photo and returns the offer", async () => {
+      const { service, files, jobOffer } = withOffer({ id: 'o1' });
+
+      await expect(service.setOfferCover('p1', 'o1', image)).resolves.toEqual({
+        id: 'o1',
+        coverUrl: 'https://cdn/new.jpg',
+      });
+      expect(files.uploadToStorage.mock.calls[0][1]).toEqual({
+        folder: 'careers',
+        access: 'public',
+        watermark: false,
+      });
+      expect(jobOffer.findFirst.mock.calls[0][0].where).toMatchObject({
+        id: 'o1',
+        employer_id: 'p1',
+        deleted_at: null,
+        status: { in: ['PENDING_APPROVAL', 'ACTIVE', 'PARTIALLY_FILLED'] },
+      });
+    });
+
+    it('removes it, so the careers page cover stands in', async () => {
+      const { service, files, jobOffer } = withOffer({ id: 'o1' });
+
+      await expect(service.setOfferCover('p1', 'o1', null)).resolves.toEqual({
+        id: 'o1',
+        coverUrl: null,
+      });
+      expect(files.uploadToStorage).not.toHaveBeenCalled();
+      expect(jobOffer.update.mock.calls[0][0].data).toEqual({
+        cover_url: null,
+      });
+    });
+
+    it("answers 404 for another business's offer or a closed one", async () => {
+      const { service, files, jobOffer } = withOffer(null);
+
+      await expect(service.setOfferCover('p1', 'o1', image)).rejects.toThrow(
+        'Offre introuvable.',
+      );
+      expect(files.uploadToStorage).not.toHaveBeenCalled();
+      expect(jobOffer.update).not.toHaveBeenCalled();
+    });
+  });
 });
 
 describe('poster cache', () => {
@@ -206,6 +261,18 @@ describe('CareersPageController', () => {
       'Format inconnu.',
     );
     expect(pages.poster).not.toHaveBeenCalled();
+  });
+
+  it("asks for a photo before replacing an offer's", () => {
+    const pages = { setOfferCover: jest.fn() };
+    const controller = new CareersPageController(pages as never);
+    const req = { user: { profileId: 'p1' } } as never;
+    expect(() => controller.offerCover(req, 'o1', undefined)).toThrow(
+      'Ajoutez une photo.',
+    );
+    expect(pages.setOfferCover).not.toHaveBeenCalled();
+    void controller.removeOfferCover(req, 'o1');
+    expect(pages.setOfferCover).toHaveBeenCalledWith('p1', 'o1', null);
   });
 });
 
