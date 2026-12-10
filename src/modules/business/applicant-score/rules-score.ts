@@ -44,6 +44,8 @@ export type RulesApplicant = {
   completedMissions: (string | null)[];
   /** Their answers' points out of 100; null when no question is scored. */
   answersScore?: number | null;
+  /** Their « Test pratique », out of 100; null until one is handed in. */
+  testScore?: number | null;
 };
 
 export type RulesPlace = 'SAME_CITY' | 'SAME_COUNTRY' | 'OTHER_COUNTRY';
@@ -80,7 +82,7 @@ export type RulesPart =
       weight: number;
     }
   | {
-      /** A careers-page candidate's « Test pratique », out of 100. */
+      /** The candidate's « Test pratique », out of 100. */
       key: 'test';
       mark: number | null;
       weight: number;
@@ -223,6 +225,14 @@ export function rulesScore(
           ? clamp(applicant.answersScore)
           : null,
       weight: w.answers,
+    },
+    {
+      key: 'test',
+      mark:
+        typeof applicant.testScore === 'number'
+          ? clamp(applicant.testScore)
+          : null,
+      weight: w.test,
     },
   ];
   return weighted(parts);

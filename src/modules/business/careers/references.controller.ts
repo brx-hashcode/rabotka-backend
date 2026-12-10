@@ -64,6 +64,46 @@ export class ReferencesController {
   }
 }
 
+/** The same for a Rabotka applicant: told in the app and on WhatsApp. */
+@ApiTags('Business')
+@ApiBearerAuth()
+@Controller('business/me/applications')
+@UseGuards(ProfileAuthGuard, BusinessProfileGuard)
+export class RabotkaReferencesController {
+  constructor(private readonly references: ReferencesService) {}
+
+  @Get(':id/references')
+  @ApiOperation({ summary: 'A Rabotka applicant’s references' })
+  get(
+    @Req() req: { user: { profileId: string } },
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.references.forBusiness(req.user.profileId, id, 'rabotka');
+  }
+
+  @Post(':id/references')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @ApiOperation({
+    summary: '« Demander des références » of a Rabotka applicant (1 to 3)',
+    description:
+      'As for a careers-page candidate; the applicant is told in the app and on WhatsApp.',
+  })
+  ask(
+    @Req() req: { user: { profileId: string } },
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: AskReferencesDto,
+  ) {
+    return this.references.ask(
+      req.user.profileId,
+      id,
+      dto.count,
+      dto.questions,
+      'rabotka',
+    );
+  }
+}
+
 /** The candidate names referees; the referee answers. No account on either side. */
 @ApiTags('Public')
 @Controller('public')
@@ -85,6 +125,29 @@ export class ReferencesPublicController {
   async add(@Param('token') token: string, @Body() dto: AddReferencesDto) {
     await this.references.add(token, dto.referees);
     return this.status.view(token);
+  }
+
+  @Public()
+  @Get('applications/:token/references')
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  @ApiOperation({
+    summary: 'A Rabotka applicant’s referees screen, from their link',
+  })
+  forWorker(@Param('token') token: string) {
+    return this.references.forWorker(token);
+  }
+
+  @Public()
+  @Post('applications/:token/references')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 5, ttl: 600_000 } })
+  @ApiOperation({
+    summary: 'A Rabotka applicant names their referees, from the app',
+    description:
+      'Each gets the form by e-mail at once. Answers the screen as it now stands.',
+  })
+  addForWorker(@Param('token') token: string, @Body() dto: AddReferencesDto) {
+    return this.references.addForWorker(token, dto.referees);
   }
 
   @Public()

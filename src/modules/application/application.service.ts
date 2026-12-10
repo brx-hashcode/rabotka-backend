@@ -1,3 +1,5 @@
+import { testBadge } from '../business/careers/practical-test';
+import { referenceSummary } from '../business/careers/references';
 import {
   BUSINESS_IDENTITY_SELECT,
   publicEmployerName,
@@ -896,6 +898,17 @@ export class ApplicationService {
         profile_cv: {
           select: { file_name: true, mime_type: true, purged_at: true },
         },
+        // « Test pratique »: where it stands, its score once handed in.
+        test_attempt: {
+          select: { status: true, score: true, expires_at: true },
+        },
+        // « Références »: how many asked, named, answered.
+        reference_request: {
+          select: {
+            count: true,
+            references: { select: { status: true, rehire: true } },
+          },
+        },
         cv_resume: {
           select: {
             id: true,
@@ -969,6 +982,15 @@ export class ApplicationService {
           : { kind: CvChoice.RABOTKA },
       // « Supprimer le CV »: by the business, the score stays.
       cvRemoved: !!a.cv_removed_at,
+      // « Test pratique »: where it stands; its points once handed in.
+      test: testBadge(a.test_attempt),
+      // « Références »: null when never asked.
+      references: a.reference_request
+        ? referenceSummary(
+            a.reference_request.references,
+            a.reference_request.count,
+          )
+        : null,
       // Its CV analysis, in the offer's screening: asked about and compared
       // with the careers-page CVs.
       analysis: a.cv_resume

@@ -40,6 +40,24 @@ export function socialIconAttachments(html?: string): MailAttachment[] {
   }));
 }
 
+/**
+ * Rabotka's e-mails use a plain « - », never the long dash « — », in the
+ * subject, the text and the calendar invitation alike. Done here, where every
+ * e-mail passes, so a business's own words (a job title) follow too.
+ */
+export function withPlainDashes(text: string): string {
+  return text.replace(/\u2014|&mdash;|&#8212;/g, '-');
+}
+
+/** An invitation (.ics) is text the recipient's calendar shows: the same dashes. */
+function plainAttachment(a: MailAttachment): MailAttachment {
+  const calendar =
+    a.contentType?.startsWith('text/calendar') || a.filename.endsWith('.ics');
+  return calendar && typeof a.content === 'string' && a.encoding !== 'base64'
+    ? { ...a, content: withPlainDashes(a.content) }
+    : a;
+}
+
 export type SendMailOptions = {
   /**
    * Nullable because `Profile.email` is: most workers in the informal sector
@@ -87,18 +105,25 @@ export class MailService {
     }
 
     // The footer's « Cet e-mail était destiné à … » (layout.ts).
-    const html = options.html?.replaceAll(
-      RECIPIENT_TOKEN,
-      escapeHtml(options.to.trim()),
-    );
+    const html =
+      options.html === undefined
+        ? undefined
+        : withPlainDashes(
+            options.html.replaceAll(
+              RECIPIENT_TOKEN,
+              escapeHtml(options.to.trim()),
+            ),
+          );
     const attachments = [
-      ...(options.attachments ?? []),
+      ...(options.attachments ?? []).map(plainAttachment),
       ...socialIconAttachments(html),
     ];
     const jobId = await this.queueService.addEmailJob({
       to: options.to,
-      subject: options.subject,
-      ...(options.text !== undefined && { text: options.text }),
+      subject: withPlainDashes(options.subject),
+      ...(options.text !== undefined && {
+        text: withPlainDashes(options.text),
+      }),
       ...(html !== undefined && { html }),
       ...(options.from !== undefined && { from: options.from }),
       ...(options.fromName !== undefined && { fromName: options.fromName }),

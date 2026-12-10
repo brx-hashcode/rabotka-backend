@@ -56,3 +56,38 @@ export function statusUrl(application: {
   if (!process.env.JWT_SECRET) return null;
   return `${businessSiteUrl()}/careers/status/${statusToken(application.id)}`;
 }
+
+/**
+ * A Rabotka applicant's link, for what a business asks of them (« Test
+ * pratique », « Références »): they have no status page, so their
+ * application has its own link, signed the same way for another purpose
+ * (`r.<id>.<signature>`): a careers token is never taken for one of these.
+ * The purpose string says « test », where it began; changing it would void
+ * the links already sent.
+ */
+function rabotkaSignature(applicationId: string, key = secret()): string {
+  return createHmac('sha256', key)
+    .update(`rabotka-test:${applicationId}`)
+    .digest('base64url')
+    .slice(0, 32);
+}
+
+export function rabotkaToken(applicationId: string, key?: string): string {
+  return `r.${applicationId}.${rabotkaSignature(applicationId, key)}`;
+}
+
+/** The Rabotka application a link is for, or null. */
+export function applicationOfRabotkaToken(
+  token: string,
+  key?: string,
+): string | null {
+  const [kind, id, sig, ...rest] = String(token).split('.');
+  if (kind !== 'r' || rest.length || !id || !sig || !UUID.test(id)) {
+    return null;
+  }
+  const expected = Buffer.from(rabotkaSignature(id, key));
+  const given = Buffer.from(sig);
+  return expected.length === given.length && timingSafeEqual(expected, given)
+    ? id
+    : null;
+}

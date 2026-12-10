@@ -24,6 +24,7 @@ import {
 } from './offer-letter.controller';
 import { OfferLetterScheduler } from './offer-letter.scheduler';
 import {
+  RabotkaReferencesController,
   ReferencesController,
   ReferencesPublicController,
 } from './references.controller';
@@ -48,6 +49,7 @@ import { CareersPageController } from './careers-page.controller';
 import { CareersPageService } from './careers-page.service';
 import { FileModule } from '../../file/file.module';
 import { LogModule } from '../../log/log.module';
+import { NotificationDispatchModule } from '../../notification-dispatch/notification-dispatch.module';
 import { AdminExternalApplicationsController } from './admin-external-applications.controller';
 
 /** A business's public careers page, and who applied from it. */
@@ -68,6 +70,8 @@ import { ReferrersService } from './referrers.service';
     BusinessSubscriptionModule,
     // « Vérifier l'identité »: Rabotka's WhatsApp consent, for an outside candidate.
     IdentityCheckModule,
+    // « Test pratique » to a Rabotka applicant, on WhatsApp.
+    NotificationDispatchModule,
     FileModule,
     LogModule,
     // « Suggérer des questions » for a practical test.
@@ -84,6 +88,7 @@ import { ReferrersService } from './referrers.service';
     CandidateIdentityController,
     OfferLetterController,
     ReferencesController,
+    RabotkaReferencesController,
     PracticalTestController,
     ReferrersController,
     CareersPageController,
