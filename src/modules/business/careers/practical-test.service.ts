@@ -11,6 +11,7 @@ import {
 } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import {
+  ApplicationStatus,
   ExternalApplicationOrigin,
   Prisma,
   TestAttemptStatus,
@@ -27,6 +28,7 @@ import {
   practicalTestEmail,
 } from '../../mail/templates/external-application';
 import { notifyProfile } from '../../profile-notification/profile-notification.events';
+import { NotificationDispatcher } from '../../notification-dispatch/notification-dispatcher.service';
 import { LlmService } from '../../rag/llm/llm.service';
 import { isDatedMission } from '../../job-offer/utils/employment-type.util';
 import { SystemConfigService } from '../../system-config/system-config.service';
@@ -51,8 +53,13 @@ import {
   SUGGEST_COUNT_MAX,
   suggestMessages,
 } from './practical-test-suggest';
-import { REFERENCES_OPEN } from './references';
-import { applicationOfStatusToken, statusUrl } from './status-link';
+import { RABOTKA_APPLICATION_OPEN, REFERENCES_OPEN } from './references';
+import {
+  applicationOfRabotkaToken,
+  applicationOfStatusToken,
+  rabotkaToken,
+  statusUrl,
+} from './status-link';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const LLM_TIMEOUT_MS = 45_000;
@@ -81,6 +88,87 @@ const APPLICATION_SELECT = {
 type Application = Prisma.ExternalApplicationGetPayload<{
   select: typeof APPLICATION_SELECT;
 }>;
+
+/** A Rabotka applicant's application: the worker, reached in the app and on WhatsApp. */
+const RABOTKA_SELECT = {
+  id: true,
+  status: true,
+  deleted_at: true,
+  job_offer_id: true,
+  worker: {
+    select: { id: true, first_name: true, last_name: true, phone: true },
+  },
+  job_offer: APPLICATION_SELECT.job_offer,
+} satisfies Prisma.ApplicationSelect;
+
+type RabotkaApplication = Prisma.ApplicationGetPayload<{
+  select: typeof RABOTKA_SELECT;
+}>;
+
+/** Whose test: a careers-page candidate's, or a Rabotka applicant's. */
+export type TestKind = 'careers' | 'rabotka';
+
+/** The two kinds of application, as a test sees them. */
+type Candidate = {
+  kind: TestKind;
+  id: string;
+  firstName: string;
+  lastName: string;
+  /** Where its application stands lets it take a test. */
+  open: boolean;
+  /** Why it can never be sent one (an imported CV, no address); null: it can. */
+  unreachable: string | null;
+  /** A careers-page candidate's address. */
+  email: string | null;
+  origin: ExternalApplicationOrigin | null;
+  /** A Rabotka applicant's profile and WhatsApp number. */
+  workerId: string | null;
+  phone: string | null;
+  job_offer_id: string;
+  job_offer: Application['job_offer'];
+};
+
+function careersCandidate(a: Application): Candidate {
+  return {
+    kind: 'careers',
+    id: a.id,
+    firstName: a.first_name,
+    lastName: a.last_name,
+    open: TEST_OPEN.includes(a.status),
+    unreachable:
+      a.origin !== ExternalApplicationOrigin.CAREERS || !a.email
+        ? 'Le test se propose aux candidats qui ont postulé depuis votre page carrières.'
+        : null,
+    email: a.email,
+    origin: a.origin,
+    workerId: null,
+    phone: null,
+    job_offer_id: a.job_offer_id,
+    job_offer: a.job_offer,
+  };
+}
+
+function rabotkaCandidate(a: RabotkaApplication): Candidate {
+  return {
+    kind: 'rabotka',
+    id: a.id,
+    firstName: a.worker.first_name,
+    lastName: a.worker.last_name,
+    open: RABOTKA_TEST_OPEN.includes(a.status) && !a.deleted_at,
+    unreachable: null,
+    email: null,
+    origin: null,
+    workerId: a.worker.id,
+    phone: a.worker.phone,
+    job_offer_id: a.job_offer_id,
+    job_offer: a.job_offer,
+  };
+}
+
+const ownerOf = (c: Pick<Candidate, 'kind' | 'id'>) =>
+  c.kind === 'careers'
+    ? { external_application_id: c.id }
+    : { application_id: c.id };
 
 const ATTEMPT_SELECT = {
   id: true,
@@ -119,11 +207,13 @@ function sameTest(
   );
 }
 
-const fullName = (a: { first_name: string; last_name: string }) =>
-  `${a.first_name} ${a.last_name}`.trim();
+const fullName = (c: { firstName: string; lastName: string }) =>
+  `${c.firstName} ${c.lastName}`.trim();
 
 /** The open applications a test can be sent to, and stays takeable for. */
 const TEST_OPEN = REFERENCES_OPEN;
+/** The same for a Rabotka applicant. */
+export const RABOTKA_TEST_OPEN = RABOTKA_APPLICATION_OPEN;
 
 /** A test over, that can be sent again; the new one starts afresh. */
 const RESENDABLE: TestAttemptStatus[] = [
@@ -135,8 +225,9 @@ const RESENDABLE: TestAttemptStatus[] = [
 /**
  * « Test pratique » (ATS plan, item 11). The team writes an offer's test
  * (or copies another offer's, or asks the AI for suggestions), then sends it
- * to the careers-page candidates it chooses, within the plan's tests per
- * period. The candidate takes it from their status page: the questions show
+ * to the candidates it chooses, within the plan's tests per period: a
+ * careers-page candidate takes it from their status page, a Rabotka applicant
+ * from the link sent in the app and on WhatsApp. The candidate: the questions show
  * once they press « Commencer », their answers are saved as they go, and the
  * time keeps running if they leave. Graded by rules into points out of 100,
  * part of their Score Rabotka; the right answers never reach them.
@@ -154,6 +245,7 @@ export class PracticalTestService {
     private readonly subscriptions: BusinessSubscriptionService,
     private readonly llm: LlmService,
     @Inject(REDIS_CONNECTION) private readonly redis: Redis,
+    private readonly dispatcher: NotificationDispatcher,
   ) {}
 
   // ---------------------------------------------------------------------------
@@ -369,9 +461,13 @@ export class PracticalTestService {
   // A candidate's test, from the business
   // ---------------------------------------------------------------------------
 
-  async forBusiness(profileId: string, applicationId: string) {
-    const a = await this.owned(profileId, applicationId);
-    const attempt = await this.attemptOf(a.id);
+  async forBusiness(
+    profileId: string,
+    applicationId: string,
+    kind: TestKind = 'careers',
+  ) {
+    const a = await this.owned(profileId, applicationId, kind);
+    const attempt = await this.attemptOf(a);
     return {
       /**
        * The offer's test as it is now, to edit before sending; null: the
@@ -395,9 +491,14 @@ export class PracticalTestService {
    * the offer's test so the next candidates get the same ones (their scores
    * stay comparable). Without it, the offer's test as it is.
    */
-  async send(profileId: string, applicationId: string, input?: TestInput) {
-    const a = await this.owned(profileId, applicationId);
-    const existing = await this.attemptOf(a.id);
+  async send(
+    profileId: string,
+    applicationId: string,
+    input?: TestInput,
+    kind: TestKind = 'careers',
+  ) {
+    const a = await this.owned(profileId, applicationId, kind);
+    const existing = await this.attemptOf(a);
     const blocked = this.whyNot(a, existing);
     if (blocked) throw new BadRequestException(blocked);
     const edited = input ? cleanTest(input) : null;
@@ -468,7 +569,7 @@ export class PracticalTestService {
             data: fresh,
           })
         : await this.prisma.testAttempt
-            .create({ data: { external_application_id: a.id, ...fresh } })
+            .create({ data: { ...ownerOf(a), ...fresh } })
             .then(() => ({ count: 1 }));
       if (count === 0) {
         throw new BadRequestException('Ce test est déjà envoyé.');
@@ -487,13 +588,17 @@ export class PracticalTestService {
       }
       throw err;
     }
-    await this.mailCandidate(
-      a,
-      questions.length,
-      test.time_limit_minutes,
-      fresh.expires_at,
-    );
-    return this.forBusiness(profileId, a.id);
+    if (a.kind === 'careers') {
+      await this.mailCandidate(
+        a,
+        questions.length,
+        test.time_limit_minutes,
+        fresh.expires_at,
+      );
+    } else {
+      await this.tellWorker(a, fresh.expires_at);
+    }
+    return this.forBusiness(profileId, a.id, a.kind);
   }
 
   // ---------------------------------------------------------------------------
@@ -502,7 +607,10 @@ export class PracticalTestService {
 
   /** The status page's card; null: no test sent, or it was cancelled. */
   async forCandidate(applicationId: string, open: boolean) {
-    const attempt = await this.attemptOf(applicationId);
+    const attempt = await this.attemptOf({
+      kind: 'careers',
+      id: applicationId,
+    });
     if (!attempt || attempt.status === TestAttemptStatus.CANCELLED) {
       return null;
     }
@@ -516,8 +624,8 @@ export class PracticalTestService {
 
   /** The test page: before « Commencer », only how long and how many. */
   async take(token: string) {
-    const a = await this.byStatusToken(token);
-    let attempt = await this.attemptOf(a.id);
+    const a = await this.byToken(token);
+    let attempt = await this.attemptOf(a);
     if (!attempt || attempt.status === TestAttemptStatus.CANCELLED) {
       throw new NotFoundException(
         'Aucun test n’est proposé pour cette candidature.',
@@ -531,14 +639,15 @@ export class PracticalTestService {
         readTestAnswers(attempt.answers),
         'TIME_UP',
       );
-      attempt = (await this.attemptOf(a.id))!;
+      attempt = (await this.attemptOf(a))!;
     }
-    const open = TEST_OPEN.includes(a.status);
-    const state = candidateState(attempt, open);
+    const state = candidateState(attempt, a.open);
     const questions = readQuestions(attempt.questions);
     const business = await this.businessOf(a);
     return {
       state,
+      /** careers: on the business site, with a status page; rabotka: in the app. */
+      kind: a.kind,
       business,
       jobTitle: a.job_offer.title,
       language: offerLanguage(a.job_offer),
@@ -559,9 +668,9 @@ export class PracticalTestService {
 
   /** « Commencer »: the clock starts. Leaving the page counts (see `left`). */
   async start(token: string) {
-    const a = await this.byStatusToken(token);
-    const attempt = await this.attemptOf(a.id);
-    if (!attempt || !TEST_OPEN.includes(a.status)) {
+    const a = await this.byToken(token);
+    const attempt = await this.attemptOf(a);
+    if (!attempt || !a.open) {
       throw new BadRequestException('Ce test n’est plus disponible.');
     }
     const now = new Date();
@@ -623,7 +732,7 @@ export class PracticalTestService {
       where: { id: attempt.id, status: TestAttemptStatus.STARTED },
       data: { answers: kept, left_count: { increment: 1 } },
     });
-    const now = await this.attemptOf(a.id);
+    const now = await this.attemptOf(a);
     if (
       now?.status === TestAttemptStatus.STARTED &&
       now.left_count >= TEST_LEAVE_LIMIT
@@ -646,7 +755,17 @@ export class PracticalTestService {
     const ended = await this.prisma.testAttempt.findMany({
       where: {
         status: { in: [TestAttemptStatus.SENT, TestAttemptStatus.STARTED] },
-        external_application: { status: { notIn: TEST_OPEN } },
+        OR: [
+          { external_application: { status: { notIn: TEST_OPEN } } },
+          {
+            application: {
+              OR: [
+                { status: { notIn: RABOTKA_TEST_OPEN } },
+                { deleted_at: { not: null } },
+              ],
+            },
+          },
+        ],
       },
       select: { id: true, status: true, subscription_id: true, sent_at: true },
       take: 500,
@@ -686,19 +805,19 @@ export class PracticalTestService {
       select: {
         ...ATTEMPT_SELECT,
         external_application: { select: APPLICATION_SELECT },
+        application: { select: RABOTKA_SELECT },
       },
       take: 200,
     });
     let graded = 0;
     for (const t of due) {
-      if (
-        await this.finish(
-          t.external_application,
-          t,
-          readTestAnswers(t.answers),
-          'TIME_UP',
-        )
-      ) {
+      const c = t.external_application
+        ? careersCandidate(t.external_application)
+        : t.application
+          ? rabotkaCandidate(t.application)
+          : null;
+      if (!c) continue;
+      if (await this.finish(c, t, readTestAnswers(t.answers), 'TIME_UP')) {
         graded++;
       }
     }
@@ -760,7 +879,7 @@ export class PracticalTestService {
   // ---------------------------------------------------------------------------
 
   private async finish(
-    a: Application,
+    a: Candidate,
     attempt: Attempt,
     answers: (string | null)[],
     result: TestEndReason,
@@ -805,13 +924,9 @@ export class PracticalTestService {
 
   /** A started test still within its time (and the grace). */
   private async running(token: string) {
-    const a = await this.byStatusToken(token);
-    const attempt = await this.attemptOf(a.id);
-    if (
-      !attempt ||
-      attempt.status !== TestAttemptStatus.STARTED ||
-      !TEST_OPEN.includes(a.status)
-    ) {
+    const a = await this.byToken(token);
+    const attempt = await this.attemptOf(a);
+    if (!attempt || attempt.status !== TestAttemptStatus.STARTED || !a.open) {
       throw new BadRequestException('Ce test n’est pas en cours.');
     }
     if (timeIsUp(attempt)) {
@@ -822,11 +937,9 @@ export class PracticalTestService {
     return { a, attempt };
   }
 
-  private whyNot(a: Application, attempt: Attempt | null): string | null {
-    if (a.origin !== ExternalApplicationOrigin.CAREERS || !a.email) {
-      return 'Le test se propose aux candidats qui ont postulé depuis votre page carrières.';
-    }
-    if (!TEST_OPEN.includes(a.status)) {
+  private whyNot(a: Candidate, attempt: Attempt | null): string | null {
+    if (a.unreachable) return a.unreachable;
+    if (!a.open) {
       return 'Cette candidature n’est plus en cours.';
     }
     if (a.job_offer.deleted_at) return 'Cette offre a été supprimée.';
@@ -845,12 +958,12 @@ export class PracticalTestService {
   }
 
   private async mailCandidate(
-    a: Application,
+    a: Candidate,
     questions: number,
     timeLimitMinutes: number | null,
     expiresAt: Date,
   ) {
-    const url = statusUrl({ id: a.id, origin: a.origin });
+    const url = a.origin ? statusUrl({ id: a.id, origin: a.origin }) : null;
     if (!url || !a.email) return;
     const business = await this.businessOf(a);
     const language = offerLanguage(a.job_offer);
@@ -864,7 +977,7 @@ export class PracticalTestService {
         subject,
         html: await this.layout.wrap(
           practicalTestEmail({
-            firstName: a.first_name,
+            firstName: a.firstName,
             businessName: business.name,
             jobTitle: a.job_offer.title,
             questions,
@@ -881,7 +994,64 @@ export class PracticalTestService {
     }
   }
 
-  private async businessOf(a: Application) {
+  /**
+   * A Rabotka applicant: a notice in the app and a WhatsApp message, both
+   * opening the test in the app (rabotka-client `/practical-test/:token`).
+   * A failed WhatsApp is not a failed send: the notice is there.
+   */
+  private async tellWorker(a: Candidate, expiresAt: Date) {
+    if (!a.workerId) return;
+    const business = await this.businessOf(a);
+    const path = rabotkaTestPath(a.id);
+    const until = expiresAt.toLocaleDateString('fr-FR', {
+      day: 'numeric',
+      month: 'long',
+      timeZone: 'Africa/Brazzaville',
+    });
+    notifyProfile(this.events, {
+      recipientId: a.workerId,
+      actorId: a.job_offer.employer_id,
+      input: {
+        type: 'TEST_RECEIVED',
+        applicationId: a.id,
+        businessName: business.name,
+        jobTitle: a.job_offer.title,
+        until,
+        path: `/${path}`,
+      },
+    });
+    if (!a.phone) return;
+    const words = practicalTestWhatsApp({
+      firstName: a.firstName,
+      businessName: business.name,
+      jobTitle: a.job_offer.title,
+      until,
+    });
+    try {
+      await this.dispatcher.send({
+        phone: a.phone,
+        profileId: a.workerId,
+        freeForm: { body: words.body, buttonText: words.button, path },
+        template: {
+          key: 'practicalTest',
+          params: {
+            firstName: a.firstName,
+            businessName: business.name,
+            jobTitle: a.job_offer.title,
+            until,
+            path,
+          },
+        },
+        body: words.body,
+      });
+    } catch (err) {
+      this.logger.warn(
+        `Practical test WhatsApp for ${a.id} not sent: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+  }
+
+  private async businessOf(a: Pick<Candidate, 'job_offer'>) {
     const b = await this.prisma.business.findUnique({
       where: { profile_id: a.job_offer.employer_id },
       select: { name: true, profile: { select: { avatar_url: true } } },
@@ -889,9 +1059,9 @@ export class PracticalTestService {
     return { name: b?.name ?? '', logoUrl: b?.profile.avatar_url ?? null };
   }
 
-  private attemptOf(applicationId: string) {
+  private attemptOf(c: Pick<Candidate, 'kind' | 'id'>) {
     return this.prisma.testAttempt.findUnique({
-      where: { external_application_id: applicationId },
+      where: ownerOf(c),
       select: ATTEMPT_SELECT,
     });
   }
@@ -920,32 +1090,87 @@ export class PracticalTestService {
     return offer;
   }
 
-  private async owned(profileId: string, applicationId: string) {
-    const a = await this.prisma.externalApplication.findFirst({
-      where: { id: applicationId, job_offer: { employer_id: profileId } },
-      select: APPLICATION_SELECT,
-    });
+  private async owned(
+    profileId: string,
+    applicationId: string,
+    kind: TestKind,
+  ): Promise<Candidate> {
+    const where = {
+      id: applicationId,
+      job_offer: { employer_id: profileId },
+    };
+    const a =
+      kind === 'careers'
+        ? await this.prisma.externalApplication
+            .findFirst({ where, select: APPLICATION_SELECT })
+            .then((x) => x && careersCandidate(x))
+        : await this.prisma.application
+            .findFirst({
+              where: { ...where, deleted_at: null },
+              select: RABOTKA_SELECT,
+            })
+            .then((x) => x && rabotkaCandidate(x));
     if (!a) throw new NotFoundException('Candidature introuvable.');
     return a;
   }
 
-  private async byStatusToken(token: string) {
-    const id = applicationOfStatusToken(token);
-    const a = id
-      ? await this.prisma.externalApplication.findUnique({
-          where: { id },
-          select: APPLICATION_SELECT,
-        })
-      : null;
-    if (
-      !a ||
-      a.origin !== ExternalApplicationOrigin.CAREERS ||
-      a.job_offer.deleted_at
-    ) {
-      throw new NotFoundException('Ce lien n’est plus valable.');
+  /** The candidate a test link is for: a careers status token, or a Rabotka test token. */
+  private async byToken(token: string): Promise<Candidate> {
+    const careersId = applicationOfStatusToken(token);
+    if (careersId) {
+      const a = await this.prisma.externalApplication.findUnique({
+        where: { id: careersId },
+        select: APPLICATION_SELECT,
+      });
+      if (
+        a &&
+        a.origin === ExternalApplicationOrigin.CAREERS &&
+        !a.job_offer.deleted_at
+      ) {
+        return careersCandidate(a);
+      }
     }
-    return a;
+    const rabotkaId = applicationOfRabotkaToken(token);
+    if (rabotkaId) {
+      const a = await this.prisma.application.findUnique({
+        where: { id: rabotkaId },
+        select: RABOTKA_SELECT,
+      });
+      if (a && !a.deleted_at && !a.job_offer.deleted_at) {
+        return rabotkaCandidate(a);
+      }
+    }
+    throw new NotFoundException('Ce lien n’est plus valable.');
   }
+}
+
+/**
+ * The app path a Rabotka applicant takes their test at (rabotka-client,
+ * through the same public test routes as a careers-page candidate). No
+ * leading slash: the WhatsApp button and its login code take it so.
+ */
+export function rabotkaTestPath(applicationId: string): string {
+  return `practical-test/${rabotkaToken(applicationId)}`;
+}
+
+/**
+ * The WhatsApp message, free-form inside the 24 h window: word for word the
+ * `practicalTest` template's body, so no one can tell which path was taken.
+ */
+export function practicalTestWhatsApp(p: {
+  firstName: string;
+  businessName: string;
+  jobTitle: string;
+  until: string;
+}) {
+  return {
+    body:
+      `Bonjour ${p.firstName},\n\n` +
+      `${p.businessName} vous envoie un test pratique pour votre candidature « ${p.jobTitle} ». ` +
+      `Passez-le avant le ${p.until}.\n\n` +
+      'Restez sur la page pendant le test : si vous la quittez deux fois, le test se termine.',
+    button: 'Passer le test',
+  };
 }
 
 /**

@@ -1638,6 +1638,10 @@ model Application {
   /// conversations became one per pair: the key is the pair, not this row.
   conversations          ProfileConversation[]
   interviews             Interview[]
+  /// « Test pratique », sent by a business to this Rabotka applicant.
+  test_attempt           TestAttempt?
+  /// « Demander des références », asked by a business of this Rabotka applicant.
+  reference_request      ReferenceRequest?
   team_notes             CandidateNote[]
   team_opinions          CandidateOpinion[]
   team_ratings           CriterionRating[]
@@ -2400,6 +2404,10 @@ enum ProfileNotificationType {
   // Worker
   PROFILE_VIEW
   JOB_RECOMMENDATION
+  /// A business sent this Rabotka applicant a « Test pratique ».
+  TEST_RECEIVED
+  /// A business asks this Rabotka applicant for referees.
+  REFERENCES_ASKED
   APPLICATION_ACCEPTED
   APPLICATION_REJECTED
   HIRE_CANCELLED
@@ -4932,8 +4940,12 @@ enum TestEndReason {
 /// One outside candidate's test: the questions as they were when sent.
 model TestAttempt {
   id                      String              @id @default(uuid()) @db.Uuid
-  external_application_id String              @unique @db.Uuid
-  external_application    ExternalApplication @relation(fields: [external_application_id], references: [id], onDelete: Cascade)
+  /// A careers-page candidate's, or (application_id) a Rabotka applicant's:
+  /// exactly one of the two is set (a CHECK in the migration).
+  external_application_id String?              @unique @db.Uuid
+  external_application    ExternalApplication? @relation(fields: [external_application_id], references: [id], onDelete: Cascade)
+  application_id          String?              @unique @db.Uuid
+  application             Application?         @relation(fields: [application_id], references: [id], onDelete: Cascade)
   questions               Json
   time_limit_minutes      Int?
   status                  TestAttemptStatus   @default(SENT)
@@ -4966,9 +4978,13 @@ model TestAttempt {
 /// candidate for 1 to 3 referees, entered from their status page. One per
 /// application; asking again changes how many.
 model ReferenceRequest {
-  id                      String              @id @default(uuid()) @db.Uuid
-  external_application_id String              @unique @db.Uuid
-  external_application    ExternalApplication @relation(fields: [external_application_id], references: [id], onDelete: Cascade)
+  id                      String               @id @default(uuid()) @db.Uuid
+  /// A careers-page candidate's, or (application_id) a Rabotka applicant's:
+  /// exactly one of the two is set (a CHECK in the migration).
+  external_application_id String?              @unique @db.Uuid
+  external_application    ExternalApplication? @relation(fields: [external_application_id], references: [id], onDelete: Cascade)
+  application_id          String?              @unique @db.Uuid
+  application             Application?         @relation(fields: [application_id], references: [id], onDelete: Cascade)
   /// How many referees the candidate is asked for (1 to 3).
   count                   Int
   /// The free questions each referee answers, as the recruiter worded them

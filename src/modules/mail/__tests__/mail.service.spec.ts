@@ -23,6 +23,32 @@ describe('MailService', () => {
   });
 
   describe('sendMail()', () => {
+    it('writes a plain « - » for every long dash: subject, text, html and invitation', async () => {
+      await service.sendMail({
+        to: 'user@example.com',
+        subject: 'Invitation à un entretien — Chef — cuisine',
+        text: 'Entretien — demain',
+        html: '<p>Le détail &mdash; ici &#8212; et là — fin</p>',
+        attachments: [
+          {
+            filename: 'entretien.ics',
+            contentType: 'text/calendar; charset=utf-8; method=REQUEST',
+            content: 'SUMMARY:Entretien — Chef (Acme)',
+          },
+          { filename: 'cv.pdf', content: Buffer.from('—') },
+        ],
+      });
+      const job = queueService.addEmailJob.mock.calls[0][0];
+      expect(job.subject).toBe('Invitation à un entretien - Chef - cuisine');
+      expect(job.text).toBe('Entretien - demain');
+      expect(job.html).toBe('<p>Le détail - ici - et là - fin</p>');
+      expect(job.attachments?.[0].content).toBe(
+        'SUMMARY:Entretien - Chef (Acme)',
+      );
+      // A file is never rewritten.
+      expect(job.attachments?.[1].content).toEqual(Buffer.from('—'));
+    });
+
     it('enqueues an email job and returns the jobId', async () => {
       const result = await service.sendMail({
         to: 'user@example.com',

@@ -21,6 +21,7 @@ import {
   referencesAskedEmail,
 } from '../../mail/templates/external-application';
 import { notifyProfile } from '../../profile-notification/profile-notification.events';
+import { NotificationDispatcher } from '../../notification-dispatch/notification-dispatcher.service';
 import { SystemConfigService } from '../../system-config/system-config.service';
 import { referenceOfToken, referenceUrl } from './reference-link';
 import {
@@ -31,13 +32,19 @@ import {
   cleanReferees,
   defaultReferenceQuestions,
   effectiveReferenceStatus,
+  RABOTKA_APPLICATION_OPEN,
   REFERENCE_SELECT,
   referenceSummary,
   REFERENCES_MAX,
   REFERENCES_OPEN,
   type RefereeInput,
 } from './references';
-import { applicationOfStatusToken, statusUrl } from './status-link';
+import {
+  applicationOfRabotkaToken,
+  applicationOfStatusToken,
+  rabotkaToken,
+  statusUrl,
+} from './status-link';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -63,13 +70,140 @@ type Application = Prisma.ExternalApplicationGetPayload<{
   select: typeof APPLICATION_SELECT;
 }>;
 
-const fullName = (a: { first_name: string; last_name: string }) =>
-  `${a.first_name} ${a.last_name}`.trim();
+/** A Rabotka applicant's application: the worker, reached in the app and on WhatsApp. */
+const RABOTKA_SELECT = {
+  id: true,
+  status: true,
+  deleted_at: true,
+  job_offer_id: true,
+  worker: {
+    select: {
+      id: true,
+      first_name: true,
+      last_name: true,
+      phone: true,
+      email: true,
+    },
+  },
+  job_offer: APPLICATION_SELECT.job_offer,
+} satisfies Prisma.ApplicationSelect;
+
+type RabotkaApplication = Prisma.ApplicationGetPayload<{
+  select: typeof RABOTKA_SELECT;
+}>;
+
+/** Whose references: a careers-page candidate's, or a Rabotka applicant's. */
+export type ReferencesKind = 'careers' | 'rabotka';
+
+/** The two kinds of application, as a reference request sees them. */
+type Candidate = {
+  kind: ReferencesKind;
+  id: string;
+  firstName: string;
+  lastName: string;
+  /** Their own address: never one of their referees. */
+  email: string | null;
+  /** Where its application stands lets references be asked and answered. */
+  open: boolean;
+  /** Why it can never be asked (an imported CV, no address); null: it can. */
+  unreachable: string | null;
+  origin: ExternalApplicationOrigin | null;
+  workerId: string | null;
+  phone: string | null;
+  job_offer_id: string;
+  job_offer: Application['job_offer'];
+};
+
+function careersCandidate(a: Application): Candidate {
+  return {
+    kind: 'careers',
+    id: a.id,
+    firstName: a.first_name,
+    lastName: a.last_name,
+    email: a.email,
+    open: REFERENCES_OPEN.includes(a.status),
+    unreachable:
+      a.origin !== ExternalApplicationOrigin.CAREERS || !a.email
+        ? 'Les références se demandent aux candidats qui ont postulé depuis votre page carrières.'
+        : null,
+    origin: a.origin,
+    workerId: null,
+    phone: null,
+    job_offer_id: a.job_offer_id,
+    job_offer: a.job_offer,
+  };
+}
+
+function rabotkaCandidate(a: RabotkaApplication): Candidate {
+  return {
+    kind: 'rabotka',
+    id: a.id,
+    firstName: a.worker.first_name,
+    lastName: a.worker.last_name,
+    email: a.worker.email,
+    open: RABOTKA_APPLICATION_OPEN.includes(a.status) && !a.deleted_at,
+    unreachable: null,
+    origin: null,
+    workerId: a.worker.id,
+    phone: a.worker.phone,
+    job_offer_id: a.job_offer_id,
+    job_offer: a.job_offer,
+  };
+}
+
+/** Either side of a request: the careers application's, or the Rabotka one's. */
+function candidateOf(r: {
+  external_application: Application | null;
+  application: RabotkaApplication | null;
+}): Candidate | null {
+  if (r.external_application) return careersCandidate(r.external_application);
+  if (r.application) return rabotkaCandidate(r.application);
+  return null;
+}
+
+const ownerOf = (c: Pick<Candidate, 'kind' | 'id'>) =>
+  c.kind === 'careers'
+    ? { external_application_id: c.id }
+    : { application_id: c.id };
+
+const fullName = (c: { firstName: string; lastName: string }) =>
+  `${c.firstName} ${c.lastName}`.trim();
 
 /**
- * « Demander des références » (ATS plan, item 3), for careers-page
- * candidates: the business asks for 1 to 3 referees; the candidate names
- * them on their status page; each referee answers « Retravailleriez-vous
+ * The app path where a Rabotka applicant names their referees
+ * (rabotka-client). No leading slash: the WhatsApp button takes it so.
+ */
+export function rabotkaReferencesPath(applicationId: string): string {
+  return `references/${rabotkaToken(applicationId)}`;
+}
+
+/**
+ * The WhatsApp message, free-form inside the 24 h window: word for word the
+ * `referencesAsked` template's body.
+ */
+export function referencesAskedWhatsApp(p: {
+  firstName: string;
+  businessName: string;
+  jobTitle: string;
+  count: number;
+}) {
+  return {
+    body:
+      `Bonjour ${p.firstName},\n\n` +
+      `${p.businessName} vous demande ${referencesCount(p.count)} pour votre candidature « ${p.jobTitle} ».\n\n` +
+      'Indiquez les personnes qui peuvent parler de votre travail : chacune recevra un court questionnaire par e-mail.',
+    button: 'Indiquer mes références',
+  };
+}
+
+export const referencesCount = (n: number) =>
+  n === 1 ? '1 référence' : `${n} références`;
+
+/**
+ * « Demander des références » (ATS plan, item 3): the business asks a
+ * candidate for 1 to 3 referees; a careers-page candidate names them on their
+ * status page, a Rabotka applicant in the app (told there and on WhatsApp);
+ * each referee answers « Retravailleriez-vous
  * avec… ? » and the recruiter's own questions (worded when asking) by
  * link, with one reminder, until the request lapses. The answers are the
  * business's only — the candidate sees who answered, never what — and they
@@ -85,15 +219,20 @@ export class ReferencesService {
     private readonly layout: LayoutService,
     private readonly events: EventEmitter2,
     private readonly config: SystemConfigService,
+    private readonly dispatcher?: NotificationDispatcher,
   ) {}
 
   // ---------------------------------------------------------------------------
   // Business side
   // ---------------------------------------------------------------------------
 
-  async forBusiness(profileId: string, applicationId: string) {
-    const a = await this.owned(profileId, applicationId);
-    const request = await this.request(a.id);
+  async forBusiness(
+    profileId: string,
+    applicationId: string,
+    kind: ReferencesKind = 'careers',
+  ) {
+    const a = await this.owned(profileId, applicationId, kind);
+    const request = await this.request(a);
     const rows = request?.references ?? [];
     return {
       request: request
@@ -124,8 +263,9 @@ export class ReferencesService {
     applicationId: string,
     count: number,
     questions?: string[],
+    kind: ReferencesKind = 'careers',
   ) {
-    const a = await this.owned(profileId, applicationId);
+    const a = await this.owned(profileId, applicationId, kind);
     const blocked = this.whyNot(a);
     if (blocked) throw new BadRequestException(blocked);
     if (!Number.isInteger(count) || count < 1 || count > REFERENCES_MAX) {
@@ -133,7 +273,7 @@ export class ReferencesService {
         `Demandez entre 1 et ${REFERENCES_MAX} références.`,
       );
     }
-    const existing = await this.request(a.id);
+    const existing = await this.request(a);
     const named = (existing?.references ?? []).filter(
       (r) => r.status !== ReferenceStatus.CANCELLED,
     ).length;
@@ -155,9 +295,9 @@ export class ReferencesService {
       );
     }
     await this.prisma.referenceRequest.upsert({
-      where: { external_application_id: a.id },
+      where: ownerOf(a),
       create: {
-        external_application_id: a.id,
+        ...ownerOf(a),
         count,
         questions:
           asked ?? defaultReferenceQuestions(offerLanguage(a.job_offer)),
@@ -165,7 +305,11 @@ export class ReferencesService {
       update: { count, ...(asked !== undefined ? { questions: asked } : {}) },
     });
 
-    const url = statusUrl({ id: a.id, origin: a.origin });
+    if (a.kind === 'rabotka') {
+      if (count > named) await this.tellWorker(a, count - named);
+      return this.forBusiness(profileId, a.id, a.kind);
+    }
+    const url = a.origin ? statusUrl({ id: a.id, origin: a.origin }) : null;
     if (url && a.email && count > named) {
       const business = await this.businessOf(a);
       const language = offerLanguage(a.job_offer);
@@ -179,7 +323,7 @@ export class ReferencesService {
           subject,
           html: await this.layout.wrap(
             referencesAskedEmail({
-              firstName: a.first_name,
+              firstName: a.firstName,
               businessName: business.name,
               jobTitle: a.job_offer.title,
               count: count - named,
@@ -202,7 +346,7 @@ export class ReferencesService {
 
   /** The status page's card; null: nothing asked. Never the answers. */
   async forCandidate(applicationId: string, open: boolean) {
-    const request = await this.request(applicationId);
+    const request = await this.request({ kind: 'careers', id: applicationId });
     if (!request) return null;
     const named = request.references.filter(
       (r) => r.status !== ReferenceStatus.CANCELLED,
@@ -216,11 +360,50 @@ export class ReferencesService {
     };
   }
 
+  /**
+   * A Rabotka applicant's screen in the app: who asks, how many, whom they
+   * named and where each stands. Never the answers.
+   */
+  async forWorker(token: string) {
+    const a = await this.byToken(token);
+    if (a.kind !== 'rabotka') {
+      throw new NotFoundException('Ce lien n’est plus valable.');
+    }
+    const request = await this.request(a);
+    if (!request) {
+      throw new NotFoundException(
+        'Aucune référence n’est demandée pour cette candidature.',
+      );
+    }
+    const named = request.references.filter(
+      (r) => r.status !== ReferenceStatus.CANCELLED,
+    );
+    return {
+      business: await this.businessOf(a),
+      jobTitle: a.job_offer.title,
+      asked: request.count,
+      references: named.map((r) => candidateReferenceView(r)),
+      /** How many more they may name now; 0 once the application ended. */
+      room: a.open ? Math.max(0, request.count - named.length) : 0,
+      open: a.open,
+    };
+  }
+
+  /** A Rabotka applicant names referees, from the app; the screen as it now is. */
+  async addForWorker(token: string, referees: RefereeInput[]) {
+    const a = await this.byToken(token);
+    if (a.kind !== 'rabotka') {
+      throw new NotFoundException('Ce lien n’est plus valable.');
+    }
+    await this.add(token, referees);
+    return this.forWorker(token);
+  }
+
   /** The candidate names referees; each gets the form by e-mail at once. */
   async add(token: string, referees: RefereeInput[]) {
-    const a = await this.byStatusToken(token);
-    const open = REFERENCES_OPEN.includes(a.status);
-    const request = await this.request(a.id);
+    const a = await this.byToken(token);
+    const open = a.open;
+    const request = await this.request(a);
     if (!request || !open) {
       throw new BadRequestException(
         'Aucune référence n’est demandée pour cette candidature.',
@@ -254,7 +437,7 @@ export class ReferencesService {
     const business = await this.businessOf(a);
     for (const r of created) await this.mailReferee(a, business.name, r, false);
     this.logger.log(
-      `${created.length} referee(s) named for outside application ${a.id}`,
+      `${created.length} referee(s) named for ${a.kind === 'careers' ? 'outside' : 'Rabotka'} application ${a.id}`,
     );
     return this.forCandidate(a.id, open);
   }
@@ -278,8 +461,7 @@ export class ReferencesService {
       language: offerLanguage(a.job_offer),
       /** OPEN: the form; DONE: answered or declined; CLOSED: too late. */
       state:
-        status === ReferenceStatus.REQUESTED &&
-        REFERENCES_OPEN.includes(a.status)
+        status === ReferenceStatus.REQUESTED && a.open
           ? ('OPEN' as const)
           : status === ReferenceStatus.ANSWERED ||
               status === ReferenceStatus.DECLINED
@@ -320,7 +502,17 @@ export class ReferencesService {
       where: {
         status: ReferenceStatus.REQUESTED,
         request: {
-          external_application: { status: { notIn: REFERENCES_OPEN } },
+          OR: [
+            { external_application: { status: { notIn: REFERENCES_OPEN } } },
+            {
+              application: {
+                OR: [
+                  { status: { notIn: RABOTKA_APPLICATION_OPEN } },
+                  { deleted_at: { not: null } },
+                ],
+              },
+            },
+          ],
         },
       },
       data: { status: ReferenceStatus.CANCELLED },
@@ -343,7 +535,10 @@ export class ReferencesService {
         email: true,
         expires_at: true,
         request: {
-          select: { external_application: { select: APPLICATION_SELECT } },
+          select: {
+            external_application: { select: APPLICATION_SELECT },
+            application: { select: RABOTKA_SELECT },
+          },
         },
       },
       take: 200,
@@ -356,7 +551,8 @@ export class ReferencesService {
         data: { reminded_at: now },
       });
       if (count === 0) continue;
-      const a = r.request.external_application;
+      const a = candidateOf(r.request);
+      if (!a) continue;
       const business = await this.businessOf(a);
       await this.mailReferee(a, business.name, r, true);
       reminded++;
@@ -366,11 +562,9 @@ export class ReferencesService {
 
   // ---------------------------------------------------------------------------
 
-  private whyNot(a: Application): string | null {
-    if (a.origin !== ExternalApplicationOrigin.CAREERS || !a.email) {
-      return 'Les références se demandent aux candidats qui ont postulé depuis votre page carrières.';
-    }
-    if (!REFERENCES_OPEN.includes(a.status)) {
+  private whyNot(a: Candidate): string | null {
+    if (a.unreachable) return a.unreachable;
+    if (!a.open) {
       return 'Cette candidature n’est plus en cours.';
     }
     if (a.job_offer.deleted_at) return 'Cette offre a été supprimée.';
@@ -383,7 +577,7 @@ export class ReferencesService {
     dataFor: (questions: string[]) => Prisma.ReferenceUpdateManyMutationInput,
   ) {
     const { reference, application: a } = await this.byReferenceToken(token);
-    if (!REFERENCES_OPEN.includes(a.status)) {
+    if (!a.open) {
       throw new BadRequestException(
         'Cette candidature est close : votre réponse n’est plus nécessaire. Merci !',
       );
@@ -418,7 +612,7 @@ export class ReferencesService {
   }
 
   private async mailReferee(
-    a: Application,
+    a: Candidate,
     businessName: string,
     r: { id: string; name: string; email: string; expires_at: Date },
     reminder: boolean,
@@ -452,7 +646,59 @@ export class ReferencesService {
     }
   }
 
-  private async businessOf(a: Application) {
+  /**
+   * A Rabotka applicant: a notice in the app and a WhatsApp message, both
+   * opening their referees screen. A failed WhatsApp is not a failed request:
+   * the notice is there.
+   */
+  private async tellWorker(a: Candidate, count: number) {
+    if (!a.workerId) return;
+    const business = await this.businessOf(a);
+    const path = rabotkaReferencesPath(a.id);
+    notifyProfile(this.events, {
+      recipientId: a.workerId,
+      actorId: a.job_offer.employer_id,
+      input: {
+        type: 'REFERENCES_ASKED',
+        applicationId: a.id,
+        businessName: business.name,
+        jobTitle: a.job_offer.title,
+        count,
+        path: `/${path}`,
+      },
+    });
+    if (!a.phone || !this.dispatcher) return;
+    const words = referencesAskedWhatsApp({
+      firstName: a.firstName,
+      businessName: business.name,
+      jobTitle: a.job_offer.title,
+      count,
+    });
+    try {
+      await this.dispatcher.send({
+        phone: a.phone,
+        profileId: a.workerId,
+        freeForm: { body: words.body, buttonText: words.button, path },
+        template: {
+          key: 'referencesAsked',
+          params: {
+            firstName: a.firstName,
+            businessName: business.name,
+            jobTitle: a.job_offer.title,
+            count: referencesCount(count),
+            path,
+          },
+        },
+        body: words.body,
+      });
+    } catch (err) {
+      this.logger.warn(
+        `References WhatsApp for ${a.id} not sent: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+  }
+
+  private async businessOf(a: Pick<Candidate, 'job_offer'>) {
     const b = await this.prisma.business.findUnique({
       where: { profile_id: a.job_offer.employer_id },
       select: { name: true, profile: { select: { avatar_url: true } } },
@@ -460,9 +706,9 @@ export class ReferencesService {
     return { name: b?.name ?? '', logoUrl: b?.profile.avatar_url ?? null };
   }
 
-  private request(applicationId: string) {
+  private request(c: Pick<Candidate, 'kind' | 'id'>) {
     return this.prisma.referenceRequest.findUnique({
-      where: { external_application_id: applicationId },
+      where: ownerOf(c),
       select: {
         id: true,
         count: true,
@@ -476,31 +722,57 @@ export class ReferencesService {
     });
   }
 
-  private async owned(profileId: string, applicationId: string) {
-    const a = await this.prisma.externalApplication.findFirst({
-      where: { id: applicationId, job_offer: { employer_id: profileId } },
-      select: APPLICATION_SELECT,
-    });
+  private async owned(
+    profileId: string,
+    applicationId: string,
+    kind: ReferencesKind,
+  ): Promise<Candidate> {
+    const where = {
+      id: applicationId,
+      job_offer: { employer_id: profileId },
+    };
+    const a =
+      kind === 'careers'
+        ? await this.prisma.externalApplication
+            .findFirst({ where, select: APPLICATION_SELECT })
+            .then((x) => x && careersCandidate(x))
+        : await this.prisma.application
+            .findFirst({
+              where: { ...where, deleted_at: null },
+              select: RABOTKA_SELECT,
+            })
+            .then((x) => x && rabotkaCandidate(x));
     if (!a) throw new NotFoundException('Candidature introuvable.');
     return a;
   }
 
-  private async byStatusToken(token: string) {
-    const id = applicationOfStatusToken(token);
-    const a = id
-      ? await this.prisma.externalApplication.findUnique({
-          where: { id },
-          select: APPLICATION_SELECT,
-        })
-      : null;
-    if (
-      !a ||
-      a.origin !== ExternalApplicationOrigin.CAREERS ||
-      a.job_offer.deleted_at
-    ) {
-      throw new NotFoundException('Ce lien n’est plus valable.');
+  /** A careers status token, or a Rabotka applicant's link. */
+  private async byToken(token: string): Promise<Candidate> {
+    const careersId = applicationOfStatusToken(token);
+    if (careersId) {
+      const a = await this.prisma.externalApplication.findUnique({
+        where: { id: careersId },
+        select: APPLICATION_SELECT,
+      });
+      if (
+        a &&
+        a.origin === ExternalApplicationOrigin.CAREERS &&
+        !a.job_offer.deleted_at
+      ) {
+        return careersCandidate(a);
+      }
     }
-    return a;
+    const rabotkaId = applicationOfRabotkaToken(token);
+    if (rabotkaId) {
+      const a = await this.prisma.application.findUnique({
+        where: { id: rabotkaId },
+        select: RABOTKA_SELECT,
+      });
+      if (a && !a.deleted_at && !a.job_offer.deleted_at) {
+        return rabotkaCandidate(a);
+      }
+    }
+    throw new NotFoundException('Ce lien n’est plus valable.');
   }
 
   private async byReferenceToken(token: string) {
@@ -514,17 +786,16 @@ export class ReferencesService {
               select: {
                 questions: true,
                 external_application: { select: APPLICATION_SELECT },
+                application: { select: RABOTKA_SELECT },
               },
             },
           },
         })
       : null;
-    if (
-      !reference ||
-      reference.request.external_application.job_offer.deleted_at
-    ) {
+    const a = reference ? candidateOf(reference.request) : null;
+    if (!reference || !a || a.job_offer.deleted_at) {
       throw new NotFoundException('Ce lien n’est plus valable.');
     }
-    return { reference, application: reference.request.external_application };
+    return { reference, application: a };
   }
 }

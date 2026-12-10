@@ -1,3 +1,4 @@
+import { cardScore, testBadge } from '../careers/practical-test';
 import {
   BadRequestException,
   ForbiddenException,
@@ -769,9 +770,22 @@ export class ApplicantScoreService {
             grid: { select: { id: true, version: true, items: true } },
           },
         },
+        test_attempt: {
+          select: { status: true, score: true, expires_at: true },
+        },
+        cv_resume: { select: { status: true, score: true } },
       },
     });
-    const rules = await this.rulesFor(offer, apps);
+    const now = new Date();
+    const withTests = apps.map((a) => ({
+      ...a,
+      testScore: testBadge(a.test_attempt, now)?.score ?? null,
+    }));
+    const [rules, { cvWeight }] = await Promise.all([
+      this.rulesFor(offer, withTests),
+      this.systemConfig?.getTestSettings() ?? { cvWeight: 30 },
+    ]);
+    const rulesById = new Map(rules.map((r) => [r.applicationId, r.score]));
     return {
       /** The Score Rabotka of every application: no model, never waited for. */
       rules,
@@ -787,6 +801,25 @@ export class ApplicantScoreService {
           /** Marked on the offer's grid; null on the previous formula. */
           scoring: scoreView(a.assessment!),
         })),
+      /**
+       * The score each card shows and the offer ranks by, as a careers-page
+       * candidate's: the CV analysis (mixed with the test once graded), else
+       * the Score Rabotka. `kind` says which; null when nothing is scored.
+       */
+      cards: withTests.map((a) => ({
+        applicationId: a.id,
+        ...cardScore(
+          {
+            cvScore:
+              a.cv_resume?.status === 'SCORED'
+                ? (a.cv_resume.score ?? null)
+                : null,
+            testScore: a.testScore,
+            rulesScore: rulesById.get(a.id) ?? null,
+          },
+          cvWeight,
+        ),
+      })),
       /** Applications still waiting for their score (a sweep runs every 2 minutes). */
       pending: apps.filter((a) => !a.assessment).length,
     };
@@ -809,6 +842,8 @@ export class ApplicantScoreService {
       id: string;
       worker_id: string;
       answers_score: number | null;
+      /** Its « Test pratique » out of 100, once handed in. */
+      testScore?: number | null;
       worker: {
         category_id: string | null;
         categories: { category_id: string }[];
@@ -875,6 +910,7 @@ export class ApplicantScoreService {
             ratingCount: w.rating_count,
             completedMissions: done.get(a.worker_id) ?? [],
             answersScore: a.answers_score,
+            testScore: a.testScore ?? null,
           },
           settings,
         ),

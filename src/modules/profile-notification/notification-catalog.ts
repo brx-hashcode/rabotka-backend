@@ -354,6 +354,28 @@ export type NotificationInput =
       reason: string | null;
     }
   | {
+      /** To a Rabotka applicant: a business sent them a « Test pratique ». */
+      type: 'TEST_RECEIVED';
+      applicationId: string;
+      businessName: string;
+      jobTitle: string;
+      /** The last day to take it, already written out (« 17 décembre »). */
+      until: string;
+      /** The app path that opens the test (`/practical-test/<token>`). */
+      path: string;
+    }
+  | {
+      /** To a Rabotka applicant: a business asks them for referees. */
+      type: 'REFERENCES_ASKED';
+      applicationId: string;
+      businessName: string;
+      jobTitle: string;
+      /** How many more referees to name. */
+      count: number;
+      /** The app path where they name them (`/references/<token>`). */
+      path: string;
+    }
+  | {
       type: 'JOB_INVITATION';
       jobOfferId: string;
       jobTitle: string;
@@ -962,6 +984,20 @@ export function renderNotification(
           ? 'Votre essai gratuit est terminé. Choisissez une formule pour continuer à publier.'
           : `Votre abonnement ${input.planName} est terminé. Renouvelez-le pour retrouver vos avantages.`,
         link: subscriptionLink('plans'),
+      };
+
+    case 'TEST_RECEIVED':
+      return {
+        title: 'Test pratique',
+        body: `${input.businessName} vous envoie un test pratique pour${quoted(input.jobTitle)}. Passez-le avant le ${input.until}, sans quitter la page pendant le test.`,
+        link: input.path,
+      };
+
+    case 'REFERENCES_ASKED':
+      return {
+        title: 'Références demandées',
+        body: `${input.businessName} vous demande ${input.count === 1 ? 'une référence' : `${input.count} références`} pour${quoted(input.jobTitle)}. Indiquez les personnes qui peuvent parler de votre travail.`,
+        link: input.path,
       };
 
     case 'JOB_INVITATION':

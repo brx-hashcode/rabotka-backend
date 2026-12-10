@@ -1,5 +1,6 @@
 import { BadRequestException } from '@nestjs/common';
 import {
+  ApplicationStatus,
   ExternalApplicationStatus,
   Prisma,
   ReferenceRehire,
@@ -69,6 +70,18 @@ export function cleanQuestions(input: string[]): string[] {
 export const REFERENCES_OPEN: ExternalApplicationStatus[] = [
   ExternalApplicationStatus.PENDING,
   ExternalApplicationStatus.RETAINED,
+];
+
+/**
+ * The same for a Rabotka applicant (references and « Test pratique »):
+ * waiting, or retained (paying for the contact included), as a careers-page
+ * one is « Retenu ». Not once the mission started, nor after a refusal.
+ */
+export const RABOTKA_APPLICATION_OPEN: ApplicationStatus[] = [
+  ApplicationStatus.PENDING,
+  ApplicationStatus.VIEWED,
+  ApplicationStatus.WAITING_PAYMENT,
+  ApplicationStatus.ACCEPTED,
 ];
 
 export const REFERENCE_SELECT = {

@@ -79,6 +79,38 @@ export class PracticalTestController {
     });
   }
 
+  @Get('applications/:id/test')
+  @ApiOperation({ summary: 'A Rabotka applicant’s test' })
+  forRabotkaApplication(
+    @Req() req: Req_,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.tests.forBusiness(req.user.profileId, id, 'rabotka');
+  }
+
+  @Post('applications/:id/test')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @ApiOperation({
+    summary: '« Envoyer le test » to a Rabotka applicant',
+    description:
+      'As for a careers-page candidate; the applicant is told in the app and on WhatsApp.',
+  })
+  sendToRabotka(
+    @Req() req: Req_,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: SendTestDto,
+  ) {
+    return this.tests.send(
+      req.user.profileId,
+      id,
+      dto.questions
+        ? { questions: dto.questions, timeLimitMinutes: dto.timeLimitMinutes }
+        : undefined,
+      'rabotka',
+    );
+  }
+
   @Get('external-applications/:id/test')
   @ApiOperation({
     summary: 'A candidate’s test: sent, taken, their answers once handed in',
