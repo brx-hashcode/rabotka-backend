@@ -73,6 +73,7 @@ import {
 } from '../cv-screening/cv-screening.service';
 import { fillImportedContact } from './imported-contact';
 import { offerLetterBadge } from './offer-letter';
+import { closesInDays, isNewOffer, offerSummary } from './offer-summary';
 import { cardScore, testBadge } from './practical-test';
 import { outsideRulesScore } from '../applicant-score/rules-score';
 import { referenceSummary } from './references';
@@ -159,6 +160,22 @@ const OFFER_SELECT = {
   country_name: true,
   quantity: true,
   created_at: true,
+} as const;
+
+/**
+ * An offer as a card shows it, on the careers page and on the business's own
+ * site: what {@link OFFER_SELECT} has, its photo, a few lines of its text,
+ * its pay and its trade. Not in OFFER_SELECT: the feed reads thousands.
+ */
+const CARD_SELECT = {
+  ...OFFER_SELECT,
+  description: true,
+  cover_url: true,
+  amount: true,
+  currency: true,
+  payment_flow: true,
+  approved_at: true,
+  category: { select: { name: true, icon: true } },
 } as const;
 
 /**
@@ -349,11 +366,12 @@ export class CareersService {
     const offers = await this.prisma.jobOffer.findMany({
       where: this.openOffers(business.profile_id),
       orderBy: { created_at: 'desc' },
-      select: OFFER_SELECT,
+      select: CARD_SELECT,
     });
+    const now = new Date();
     return {
       company: this.companyView(business),
-      offers: offers.map((o) => this.offerView(o)),
+      offers: offers.map((o) => this.offerView(o, now)),
     };
   }
 
@@ -362,12 +380,7 @@ export class CareersService {
     const offer = await this.prisma.jobOffer.findFirst({
       where: { ...this.openOffers(business.profile_id), reference },
       select: {
-        ...OFFER_SELECT,
-        description: true,
-        amount: true,
-        currency: true,
-        payment_flow: true,
-        category: { select: { name: true } },
+        ...CARD_SELECT,
         questions: { orderBy: { position: 'asc' } },
       },
     });
@@ -375,11 +388,8 @@ export class CareersService {
     return {
       company: this.companyView(business),
       offer: {
-        ...this.offerView(offer),
+        ...this.offerView(offer, new Date()),
         description: offer.description,
-        amount: offer.amount === null ? null : Number(offer.amount),
-        currency: offer.currency,
-        paymentFlow: offer.payment_flow,
         categoryName: offer.category?.name ?? null,
         questions: offer.questions.map(candidateQuestion),
         /** The form tells the candidate, and notes which answers are pasted. */
@@ -1773,22 +1783,39 @@ export class CareersService {
     };
   }
 
-  private offerView(o: {
-    reference: string;
-    title: string;
-    employment_type: string;
-    scheduled_at: Date | null;
-    is_remote: boolean;
-    city: string | null;
-    country_code: string | null;
-    country_name: string | null;
-    quantity: number | null;
-    created_at: Date;
-  }) {
+  private offerView(
+    o: {
+      reference: string;
+      title: string;
+      description: string;
+      cover_url: string | null;
+      employment_type: string;
+      scheduled_at: Date | null;
+      is_remote: boolean;
+      city: string | null;
+      country_code: string | null;
+      country_name: string | null;
+      quantity: number | null;
+      created_at: Date;
+      approved_at: Date | null;
+      amount: Prisma.Decimal | null;
+      currency: string;
+      payment_flow: string | null;
+      category: { name: string; icon: string | null } | null;
+    },
+    now: Date,
+  ) {
+    // An offer that waited for approval went public when it was approved,
+    // as the job alerts count it.
+    const published = o.approved_at ?? o.created_at;
     return {
       reference: o.reference,
-      publishedAt: o.created_at.toISOString(),
+      publishedAt: published.toISOString(),
       title: o.title,
+      /** A few lines of its text, for a card; the page has the rest. */
+      summary: offerSummary(o.description),
+      /** Its own photo; null: the company's cover stands in. */
+      coverUrl: o.cover_url,
       employmentType: o.employment_type,
       closesAt: o.scheduled_at?.toISOString() ?? null,
       isRemote: o.is_remote,
@@ -1797,6 +1824,16 @@ export class CareersService {
       countryCode: o.country_code,
       countryName: o.country_name,
       quantity: o.quantity,
+      amount: o.amount === null ? null : Number(o.amount),
+      currency: o.currency,
+      paymentFlow: o.payment_flow,
+      category: o.category
+        ? { name: o.category.name, icon: o.category.icon }
+        : null,
+      /** « Nouveau » on its card. */
+      isNew: isNewOffer(published, now),
+      /** « Clôture dans 3 jours »; null when it has no closing date. */
+      closesInDays: closesInDays(o.scheduled_at, now),
     };
   }
 }

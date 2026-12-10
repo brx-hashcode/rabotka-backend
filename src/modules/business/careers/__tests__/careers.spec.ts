@@ -310,6 +310,78 @@ describe('CareersService', () => {
     });
   });
 
+  describe('an offer as its card shows it', () => {
+    const DAY = 24 * 60 * 60 * 1000;
+    const now = new Date('2026-12-10T12:00:00Z');
+    beforeAll(() => jest.useFakeTimers({ now, doNotFake: ['nextTick'] }));
+    afterAll(() => jest.useRealTimers());
+
+    async function card(extra: Record<string, unknown>) {
+      const { service } = serviceWith(business, [{ ...offer, ...extra }]);
+      return (await service.company('kamoa')).offers[0];
+    }
+
+    it('carries its photo, a few lines, its pay as figures and its trade', async () => {
+      const shown = await card({
+        cover_url: 'https://cdn/careers/offre.jpg',
+        description:
+          'Qui sommes-nous\nKAMOA est une fintech.\n\nLe poste\n**Vous construirez** notre application de paiement.',
+        amount: { toString: () => '350000' },
+        currency: 'XAF',
+        payment_flow: 'MONTHLY',
+        category: { name: 'Informatique', icon: '💻' },
+      });
+
+      expect(shown).toMatchObject({
+        coverUrl: 'https://cdn/careers/offre.jpg',
+        summary: 'Vous construirez notre application de paiement.',
+        amount: 350000,
+        currency: 'XAF',
+        paymentFlow: 'MONTHLY',
+        category: { name: 'Informatique', icon: '💻' },
+      });
+    });
+
+    it('reads what the card needs: photo, text and trade', async () => {
+      const { prisma, service } = serviceWith(business, [offer]);
+      await service.company('kamoa');
+      const select = prisma.jobOffer.findMany.mock.calls[0][0].select;
+      expect(select).toMatchObject({ cover_url: true, description: true });
+      expect(select.category).toEqual({ select: { name: true, icon: true } });
+    });
+
+    it('dates it from its approval when it waited for one', async () => {
+      const approved = new Date(now.getTime() - 2 * DAY);
+      const shown = await card({
+        created_at: new Date(now.getTime() - 20 * DAY),
+        approved_at: approved,
+      });
+      expect(shown.publishedAt).toBe(approved.toISOString());
+      expect(shown.isNew).toBe(true);
+    });
+
+    it('is new for 7 days', async () => {
+      expect(
+        (await card({ created_at: new Date(now.getTime() - 6 * DAY) })).isNew,
+      ).toBe(true);
+      expect(
+        (await card({ created_at: new Date(now.getTime() - 8 * DAY) })).isNew,
+      ).toBe(false);
+    });
+
+    it('counts the days left before it closes, rounded up', async () => {
+      expect((await card({ scheduled_at: null })).closesInDays).toBeNull();
+      expect(
+        (await card({ scheduled_at: new Date(now.getTime() + 2.5 * DAY) }))
+          .closesInDays,
+      ).toBe(3);
+      expect(
+        (await card({ scheduled_at: new Date(now.getTime() + 3 * 3600_000) }))
+          .closesInDays,
+      ).toBe(1);
+    });
+  });
+
   it('answers 404 for a closed offer', async () => {
     const { service } = serviceWith(business);
 

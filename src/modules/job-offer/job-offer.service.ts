@@ -482,6 +482,8 @@ export type JobOfferDetail = JobOfferListItem & {
   /** For the employer's edit form, which needs the ids behind the labels. */
   category_id: string | null;
   country_code: string | null;
+  /** « Photo de l'offre »; set through its own upload route. */
+  cover_url: string | null;
   /**
    * « Questions aux candidats », with what the owner set as accepted. Only
    * the owner may see `knockout` / `accepted`: other readers get
@@ -1292,6 +1294,7 @@ export class JobOfferService {
       ...this.toListItem(offer, offer._count.applications),
       category_id: offer.category_id,
       country_code: offer.country_code,
+      cover_url: offer.cover_url,
       questions: (offer.questions ?? []).map(ownerQuestion),
       employer: offer.employer
         ? {
@@ -1339,6 +1342,7 @@ export class JobOfferService {
       ...this.toListItem(offer, offer._count.applications),
       category_id: offer.category_id,
       country_code: offer.country_code,
+      cover_url: offer.cover_url,
       employer: offer.employer
         ? {
             id: offer.employer.id,

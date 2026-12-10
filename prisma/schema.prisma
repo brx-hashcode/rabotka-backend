@@ -1459,6 +1459,10 @@ model JobOffer {
   reference               String         @unique
   title                   String
   description             String         @db.Text
+  /// The offer's photo, on its careers page and on the business's own site.
+  /// Null: the careers page's cover stands in, else a tile of its category.
+  /// Set only through its own upload route, never with the offer's fields.
+  cover_url               String?
   employment_type         EmploymentType @default(MISSION)
   /// When the offer CLOSES — the point after which it stops accepting
   /// applications. Shown as «Date de clôture».

@@ -6,6 +6,7 @@ import {
   Get,
   Param,
   ParseIntPipe,
+  ParseUUIDPipe,
   Patch,
   Post,
   Query,
@@ -102,6 +103,30 @@ export class CareersPageController {
     @Param('index', ParseIntPipe) index: number,
   ) {
     return this.pages.removePhoto(req.user.profileId, index);
+  }
+
+  @Post('job-offers/:id/cover')
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @UseInterceptors(IMAGE)
+  @ApiOperation({ summary: "Replace an offer's own photo" })
+  offerCover(
+    @Req() req: ProfileAuthenticatedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @UploadedFile() image: Express.Multer.File | undefined,
+  ) {
+    if (!image) throw new BadRequestException('Ajoutez une photo.');
+    return this.pages.setOfferCover(req.user.profileId, id, image);
+  }
+
+  @Delete('job-offers/:id/cover')
+  @ApiOperation({
+    summary: "Remove an offer's own photo (the careers page cover stands in)",
+  })
+  removeOfferCover(
+    @Req() req: ProfileAuthenticatedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.pages.setOfferCover(req.user.profileId, id, null);
   }
 
   @Get('job-offers/:id/poster.pdf')
