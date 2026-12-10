@@ -14,6 +14,8 @@ import { PrismaService } from '../../../common/services/prisma/prisma.service';
 import {
   AccountStatus,
   BillingStatus,
+  BroadcastRecipientStatus,
+  DeliveryChannel,
   ProfileType,
   VerificationStatus,
 } from '@prisma/client';
@@ -27,6 +29,7 @@ import { isAcknowledgement } from '../../rag/agent/offer';
 import { BotInboxService } from './bot-inbox.service';
 import { BotDraftService } from './bot-draft.service';
 import {
+  appUrlFor,
   screenCardMessage,
   welcomePlatformMessage,
   welcomeUnregisteredMessage,
@@ -34,7 +37,14 @@ import {
 import { SystemConfigService } from '../../system-config/system-config.service';
 import { canWork } from '../../auth/work-access/work-access';
 import { WHATSAPP_TEMPLATES } from '../../../common/constants/whatsapp-templates';
-import { templateReply } from '../../../common/constants/whatsapp-carousel';
+import {
+  ctaReply,
+  templateReply,
+} from '../../../common/constants/whatsapp-carousel';
+import {
+  BROADCAST_READ_DAYS,
+  broadcastWhatsAppMessage,
+} from '../../broadcast/broadcast-message';
 import {
   supportCardBotMessage,
   hasPenaltiesBotMessage,
@@ -892,6 +902,10 @@ export class BotOrchestratorService {
       return this.setMarketingOptOut(profileId, false);
     }
 
+    if (route.commandId === 'read_broadcast') {
+      return this.latestBroadcast(profile, profileId);
+    }
+
     return [await this.menuCard(profile)];
   }
 
@@ -947,6 +961,39 @@ export class BotOrchestratorService {
     return [
       switchedAccountMessage(other.profile_type),
       welcomePlatformMessage(undefined, accountSwitchLine(other.profile_type)),
+    ];
+  }
+
+  /**
+   * « Lire le message »: the latest broadcast WhatsApp took to this person,
+   * whole, as the admin wrote it. They just wrote, so the window is open and
+   * it goes free-form. None in the last days: the welcome card, as for any
+   * message the bot does not expect.
+   */
+  private async latestBroadcast(
+    profile: NonNullable<Awaited<ReturnType<typeof this.loadProfile>>>,
+    profileId: string,
+  ): Promise<string[]> {
+    const since = new Date(Date.now() - BROADCAST_READ_DAYS * 86_400_000);
+    const latest = await this.prisma.broadcastRecipient.findFirst({
+      where: {
+        profile_id: profileId,
+        channel: DeliveryChannel.WHATSAPP,
+        status: BroadcastRecipientStatus.SENT,
+        sent_at: { gte: since },
+      },
+      orderBy: { sent_at: 'desc' },
+      select: {
+        broadcast: { select: { title: true, body: true, link: true } },
+      },
+    });
+    if (!latest) return [await this.menuCard(profile)];
+    const message = broadcastWhatsAppMessage(latest.broadcast);
+    return [
+      ctaReply({
+        ...message,
+        fallbackText: `${message.body}\n\n${appUrlFor(message.path)}`,
+      }),
     ];
   }
 

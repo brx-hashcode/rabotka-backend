@@ -253,6 +253,21 @@ describe('authored templates', () => {
   // leave gets blocked instead — which costs the quality rating that throttles
   // every other notification.
   const URL_PLUS_OPT_OUT_KEYS = ['broadcastAnnouncement'] as const;
+  // Two quick replies: read the message (the bot sends it whole), or stop.
+  const READ_PLUS_OPT_OUT_KEYS = ['broadcastInvite'] as const;
+
+  it.each(READ_PLUS_OPT_OUT_KEYS)(
+    '%s carries « Lire le message » and an opt-out quick reply',
+    (key) => {
+      const buttons = authored()[key]?.components.find(
+        (c) => c.type === 'BUTTONS',
+      );
+      expect(buttons?.buttons?.map((b) => [b.type, b.text])).toEqual([
+        ['QUICK_REPLY', 'Lire le message'],
+        ['QUICK_REPLY', 'Stop'],
+      ]);
+    },
+  );
 
   it.each(URL_PLUS_OPT_OUT_KEYS)(
     '%s carries a URL button and an opt-out quick reply',
@@ -295,6 +310,7 @@ describe('authored templates', () => {
         ...URL_BUTTON_KEYS,
         ...NO_BUTTON_KEYS,
         ...URL_PLUS_OPT_OUT_KEYS,
+        ...READ_PLUS_OPT_OUT_KEYS,
       ]),
     ).toEqual(new Set(AUTHORED_KEYS));
   });

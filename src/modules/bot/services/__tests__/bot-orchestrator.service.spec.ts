@@ -1676,6 +1676,57 @@ describe('BotOrchestratorService', () => {
       },
     );
 
+    describe('« Lire le message »', () => {
+      beforeEach(() => {
+        deps.router.route.mockReturnValue({
+          type: 'command',
+          commandId: 'read_broadcast',
+        });
+      });
+
+      it('sends the latest broadcast WhatsApp took, whole, with its button', async () => {
+        const findFirst = jest.fn().mockResolvedValue({
+          broadcast: {
+            title: 'Maintenance dimanche',
+            body: 'Rabotka sera en maintenance.\n\nLes paiements reprendront ensuite.',
+            link: 'offers',
+          },
+        });
+        (deps.prisma as any).broadcastRecipient = { findFirst };
+
+        const [reply] = await service.handle(
+          PROFILE_ID,
+          PHONE,
+          'Lire le message',
+        );
+
+        expect(findFirst.mock.calls[0][0].where).toMatchObject({
+          profile_id: PROFILE_ID,
+          channel: 'WHATSAPP',
+          status: 'SENT',
+        });
+        expect(reply.startsWith('[CTA:]')).toBe(true);
+        const cta = JSON.parse(reply.slice('[CTA:]'.length));
+        expect(cta).toMatchObject({
+          body: '*Maintenance dimanche*\n\nRabotka sera en maintenance.\n\nLes paiements reprendront ensuite.',
+          buttonText: 'Ouvrir Rabotka',
+          path: 'offers',
+        });
+      });
+
+      it('answers the welcome card when nothing was sent lately', async () => {
+        (deps.prisma as any).broadcastRecipient = {
+          findFirst: jest.fn().mockResolvedValue(null),
+        };
+        const result = await service.handle(
+          PROFILE_ID,
+          PHONE,
+          'Lire le message',
+        );
+        expect(result).toEqual([welcomePlatformMessage()]);
+      });
+    });
+
     it('returns the welcome card when state exists but no route matches', async () => {
       const flowState = {
         flowId: 'some_old_flow',

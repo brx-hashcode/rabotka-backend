@@ -19,6 +19,7 @@ import { audienceOf, productOf } from '../mail/audience';
 import { CHUNK_SIZE } from './broadcast.service';
 import { isReachable } from './audience';
 import type { BroadcastJobData } from './broadcast.types';
+import { broadcastWhatsAppMessage } from './broadcast-message';
 
 /**
  * How long a WhatsApp leg waits between messages, in milliseconds.
@@ -269,9 +270,11 @@ export class BroadcastProcessor {
   /**
    * The WhatsApp leg, through the dispatcher.
    *
-   * Free-form when the window is open, the approved MARKETING template
-   * otherwise — the split the admin was shown as a cost before confirming. The
-   * window verdict is passed in so the dispatcher does not read it again.
+   * The message whole when the window is open. Otherwise the approved
+   * invitation (`broadcastInvite`): its « Lire le message » opens the window,
+   * and the bot sends the message whole then — the split the admin was shown
+   * as a cost before confirming. The window verdict is passed in so the
+   * dispatcher does not read it again.
    */
   private async deliverWhatsApp(
     broadcast: Broadcast,
@@ -286,20 +289,14 @@ export class BroadcastProcessor {
       phone: profile.phone,
       profileId: profile.id,
       template: {
-        key: 'broadcastAnnouncement',
+        key: 'broadcastInvite',
         params: {
           firstName: profile.first_name,
-          // Meta rejects a newline inside a variable (132018), and an admin's
-          // message is written in a textarea.
-          message: flattenForTemplateVariable(broadcast.body),
-          path: broadcast.link ?? 'home',
+          // Meta rejects a newline inside a variable (132018).
+          title: flattenForTemplateVariable(broadcast.title),
         },
       },
-      freeForm: {
-        body: `*${broadcast.title}*\n\n${broadcast.body}`,
-        buttonText: 'Ouvrir Rabotka',
-        path: broadcast.link ?? 'home',
-      },
+      freeForm: broadcastWhatsAppMessage(broadcast),
       windowOpen,
     });
 

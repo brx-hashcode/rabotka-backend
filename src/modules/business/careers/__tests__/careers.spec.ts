@@ -329,7 +329,7 @@ describe('CareersService', () => {
         amount: { toString: () => '350000' },
         currency: 'XAF',
         payment_flow: 'MONTHLY',
-        category: { name: 'Informatique', icon: '💻' },
+        category: { name: 'Informatique', icon: '💻', slug: 'informatique' },
       });
 
       expect(shown).toMatchObject({
@@ -338,7 +338,7 @@ describe('CareersService', () => {
         amount: 350000,
         currency: 'XAF',
         paymentFlow: 'MONTHLY',
-        category: { name: 'Informatique', icon: '💻' },
+        category: { name: 'Informatique', icon: '💻', slug: 'informatique' },
       });
     });
 
@@ -347,7 +347,9 @@ describe('CareersService', () => {
       await service.company('kamoa');
       const select = prisma.jobOffer.findMany.mock.calls[0][0].select;
       expect(select).toMatchObject({ cover_url: true, description: true });
-      expect(select.category).toEqual({ select: { name: true, icon: true } });
+      expect(select.category).toEqual({
+        select: { name: true, icon: true, slug: true },
+      });
     });
 
     it('dates it from its approval when it waited for one', async () => {

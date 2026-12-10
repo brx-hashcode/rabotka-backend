@@ -14,7 +14,7 @@ const ONBOARDING_PATH = 'onboarding';
  * link. The path goes in as a `?redirect=` target rather than onto the path:
  * the app's entry point is the login screen, which then forwards.
  */
-const appUrlFor = (path: string): string =>
+export const appUrlFor = (path: string): string =>
   `https://rabotka.work/login?redirect=/${path.replace(/^\/+/u, '')}`;
 
 /**
