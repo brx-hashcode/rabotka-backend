@@ -59,6 +59,8 @@ export const AUTHORED_KEYS: ReadonlySet<WhatsAppTemplateName> = new Set([
   'practicalTest',
   // References asked of a Rabotka applicant. New, Cloud-only.
   'referencesAsked',
+  // A broadcast's invitation to read it in full. New, Cloud-only.
+  'broadcastInvite',
 ]);
 
 /**
@@ -457,6 +459,41 @@ export function authoredTemplates(): Partial<
               url: 'https://rabotka.work/s/{{1}}',
               example: ['https://rabotka.work/s/practical-test'],
             },
+          ],
+        },
+      ],
+    },
+
+    /**
+     * A broadcast outside the 24h window: who writes, the message's title, and
+     * « Lire le message », which opens the window for the bot to send it whole.
+     * MARKETING; « Stop » for the same reason as the announcement's.
+     */
+    broadcastInvite: {
+      name: 'rabotka_broadcast_invite_v1',
+      language: 'fr',
+      category: 'MARKETING',
+      components: [
+        {
+          type: 'BODY',
+          text: [
+            'Bonjour {{1}},',
+            '',
+            'L’équipe Rabotka vous a envoyé un message : *{{2}}*',
+            '',
+            'Touchez « Lire le message » pour le recevoir ici en entier.',
+            '',
+            'Répondez Stop pour ne plus recevoir nos annonces.',
+          ].join('\n'),
+          example: {
+            body_text: [['Jean', 'Maintenance dimanche matin']],
+          },
+        },
+        {
+          type: 'BUTTONS',
+          buttons: [
+            { type: 'QUICK_REPLY', text: 'Lire le message' },
+            { type: 'QUICK_REPLY', text: 'Stop' },
           ],
         },
       ],

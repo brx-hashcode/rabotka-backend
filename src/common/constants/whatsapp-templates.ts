@@ -1651,6 +1651,30 @@ export const WHATSAPP_TEMPLATES = {
     ]
   >,
   /**
+   * A broadcast, outside the 24h window: a short invitation naming the
+   * message, with « Lire le message » and « Stop ». Tapping the first opens
+   * the window, and the bot sends the message whole, as the admin wrote it
+   * (`broadcastWhatsAppMessage`): a template variable cannot carry a line
+   * break, and Meta wants fixed words around one, which turned the message
+   * itself into a card. MARKETING, like any announcement. Quick replies only,
+   * so no login code: the full message's button carries it.
+   */
+  broadcastInvite: {
+    cloudOnly: true,
+    category: 'MARKETING',
+    cloud: {
+      name: cloudName(
+        'TPL_CLOUD_BROADCAST_INVITE',
+        'rabotka_broadcast_invite_v1',
+      ),
+    },
+    variables: (p: { firstName: string; title: string }) => ({
+      '1': freeTextVar(p.firstName, 'à vous', 60),
+      '2': freeTextVar(p.title, 'Information Rabotka', 100),
+    }),
+  } satisfies WhatsAppTemplate<[params: { firstName: string; title: string }]>,
+
+  /**
    * « Test pratique »: a business sends a Rabotka applicant a test. Authored
    * in scripts/whatsapp-templates/definitions.ts, submitted with its
    * create.ts; until Meta approves it, only the free-form path delivers.

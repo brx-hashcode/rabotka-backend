@@ -1,6 +1,11 @@
 import { Injectable } from '@nestjs/common';
 import type { BotState, BotProfile } from '../types/bot-state.types';
-import { CMD_PAY, CMD_RESUME, CMD_STOP } from '../bot.constants';
+import {
+  CMD_PAY,
+  CMD_READ_BROADCAST,
+  CMD_RESUME,
+  CMD_STOP,
+} from '../bot.constants';
 import { stripChatFormattingChars } from '../utils/chat-input';
 
 export type RouteResult =
@@ -45,6 +50,11 @@ export class BotRouterService {
     }
     if (CMD_RESUME.includes(normalized)) {
       return { type: 'command', commandId: 'marketing_opt_in' };
+    }
+    // The broadcast invitation's button: whatever flow is open, they asked
+    // to read the message.
+    if (CMD_READ_BROADCAST.includes(normalized)) {
+      return { type: 'command', commandId: 'read_broadcast' };
     }
 
     if (state?.flowId) {

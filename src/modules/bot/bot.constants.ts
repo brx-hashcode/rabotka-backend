@@ -71,6 +71,13 @@ export const CMD_MENU = [
 export const CMD_STOP = ['stop', 'stopper', 'arreter', 'arrêter', 'unsubscribe'];
 
 /**
+ * « Lire le message »: the quick reply on a broadcast's invitation (template
+ * `broadcastInvite`). The bot answers with the latest broadcast sent to the
+ * person, whole. A template quick reply arrives as its own text.
+ */
+export const CMD_READ_BROADCAST = ['lire le message'];
+
+/**
  * The other direction, so an opt-out is not a one-way door.
  *
  * Deliberately does NOT contain « start ». The router checks this list before
