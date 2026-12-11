@@ -22,7 +22,7 @@ import { JwtService } from '@nestjs/jwt';
 import { Server, Socket } from 'socket.io';
 import type { JwtPayload } from '../auth/guards/jwt-auth.guard';
 import type { MessageView } from './profile-chat.service';
-import { PresenceService } from './presence.service';
+import { PresenceService } from '../../common/services/presence/presence.service';
 import { PrismaService } from '../../common/services/prisma/prisma.service';
 import { TypingDto } from './dto/profile-chat.dto';
 import { socketCorsOrigin } from '../../common/utils/allowed-origins';

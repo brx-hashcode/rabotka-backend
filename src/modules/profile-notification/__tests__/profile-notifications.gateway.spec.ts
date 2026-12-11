@@ -4,6 +4,7 @@ describe('ProfileNotificationsGateway', () => {
   let jwt: { verify: jest.Mock };
   let config: { get: jest.Mock };
   let redis: { get: jest.Mock };
+  let presence: { screen: jest.Mock; refreshScreen: jest.Mock };
   let gateway: ProfileNotificationsGateway;
 
   const socket = (over: Record<string, unknown> = {}) => ({
@@ -22,12 +23,20 @@ describe('ProfileNotificationsGateway', () => {
       ),
     };
     redis = { get: jest.fn().mockResolvedValue(null) };
+    presence = {
+      screen: jest.fn().mockResolvedValue(undefined),
+      refreshScreen: jest.fn().mockResolvedValue(undefined),
+    };
     gateway = new ProfileNotificationsGateway(
       jwt as never,
       config as never,
       redis as never,
+      undefined as never,
+      presence as never,
     );
   });
+
+  afterEach(() => gateway.onModuleDestroy());
 
   it('rejects a connection with no token', async () => {
     const client = socket();
@@ -86,5 +95,63 @@ describe('ProfileNotificationsGateway', () => {
 
     expect(client.disconnect).toHaveBeenCalledWith(true);
     expect(client.join).not.toHaveBeenCalled();
+  });
+
+  describe('on screen', () => {
+    const connect = async (auth: Record<string, unknown>, id = 's-1') => {
+      jwt.verify.mockReturnValue({ sub: 'p-1', type: 'profile' });
+      const client = socket({
+        id,
+        handshake: { auth: { token: 't', ...auth }, headers: {} },
+      });
+      await gateway.handleConnection(client as never);
+      return client;
+    };
+
+    it('records a tab that connects on screen', async () => {
+      await connect({ visible: true });
+      expect(presence.screen).toHaveBeenCalledWith('p-1', 's-1', true);
+    });
+
+    it('records nothing for a hidden tab, or an app that never says', async () => {
+      await connect({ visible: false });
+      await connect({}, 's-2');
+      await connect({ visible: 'yes' }, 's-3');
+      expect(presence.screen).not.toHaveBeenCalled();
+    });
+
+    it('follows the tab being hidden and shown again', async () => {
+      const client = await connect({ visible: true });
+
+      gateway.onVisibility(client as never, { visible: false });
+      expect(presence.screen).toHaveBeenLastCalledWith('p-1', 's-1', false);
+
+      gateway.onVisibility(client as never, { visible: true });
+      expect(presence.screen).toHaveBeenLastCalledWith('p-1', 's-1', true);
+      expect(presence.screen).toHaveBeenCalledTimes(3);
+    });
+
+    it('ignores a repeat, a non-boolean, and a socket it never accepted', async () => {
+      const client = await connect({ visible: true });
+      gateway.onVisibility(client as never, { visible: true });
+      gateway.onVisibility(client as never, { visible: 'no' });
+      gateway.onVisibility(client as never, null);
+      gateway.onVisibility(socket({ id: 'stranger' }) as never, {
+        visible: true,
+      });
+      expect(presence.screen).toHaveBeenCalledTimes(1);
+    });
+
+    it('takes a tab off screen when it disconnects', async () => {
+      const client = await connect({ visible: true });
+      gateway.handleDisconnect(client as never);
+      expect(presence.screen).toHaveBeenLastCalledWith('p-1', 's-1', false);
+    });
+
+    it('writes nothing on disconnect for a tab that was hidden', async () => {
+      const client = await connect({ visible: false });
+      gateway.handleDisconnect(client as never);
+      expect(presence.screen).not.toHaveBeenCalled();
+    });
   });
 });

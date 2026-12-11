@@ -1,11 +1,10 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import Redis from 'ioredis';
-import {
-  REDIS_CONNECTION,
-  REDIS_KEY_PREFIX,
-} from '../../common/services/redis/redis.constants';
+import { REDIS_CONNECTION, REDIS_KEY_PREFIX } from '../redis/redis.constants';
 
 const KEY = (profileId: string) => `${REDIS_KEY_PREFIX}presence:${profileId}`;
+const SCREEN_KEY = (profileId: string) =>
+  `${REDIS_KEY_PREFIX}presence:screen:${profileId}`;
 
 /**
  * How long a presence entry survives without being refreshed.
@@ -105,5 +104,60 @@ export class PresenceService {
 
   async isOnline(profileId: string): Promise<boolean> {
     return (await this.onlineAmong([profileId])).has(profileId);
+  }
+
+  /**
+   * "Rabotka is open AND on screen" — a second set, fed by the app-wide
+   * `/notifications` socket, which tells us when its tab is shown or hidden.
+   *
+   * Separate from the set above on purpose: that one is the « en ligne » dot,
+   * fed by the Discussions screens. This one only decides whether a WhatsApp
+   * reminder is worth sending: somebody looking at the app sees the bell, so
+   * WhatsApp would be a second ping for the same thing. A tab left open in the
+   * background or a locked phone is NOT on screen — that person still gets it.
+   */
+  async screen(
+    profileId: string,
+    socketId: string,
+    visible: boolean,
+  ): Promise<void> {
+    try {
+      if (visible) {
+        await this.redis
+          .multi()
+          .sadd(SCREEN_KEY(profileId), socketId)
+          .expire(SCREEN_KEY(profileId), TTL_SECONDS)
+          .exec();
+      } else {
+        await this.redis.srem(SCREEN_KEY(profileId), socketId);
+      }
+    } catch (error) {
+      this.logger.warn(`screen presence failed: ${(error as Error).message}`);
+    }
+  }
+
+  /** Pushes the TTL out for on-screen sockets still held by this instance. */
+  async refreshScreen(profileIds: readonly string[]): Promise<void> {
+    if (profileIds.length === 0) return;
+    try {
+      const pipeline = this.redis.pipeline();
+      for (const id of profileIds) pipeline.expire(SCREEN_KEY(id), TTL_SECONDS);
+      await pipeline.exec();
+    } catch {
+      // Next tick will try again; a missed refresh costs at most one TTL.
+    }
+  }
+
+  /**
+   * FAILS CLOSED, like `onlineAmong`: on any error the answer is "not on
+   * screen", so the reminder goes out exactly as it did before this existed.
+   */
+  async isOnScreen(profileId: string): Promise<boolean> {
+    try {
+      return (await this.redis.scard(SCREEN_KEY(profileId))) > 0;
+    } catch (error) {
+      this.logger.warn(`screen read failed: ${(error as Error).message}`);
+      return false;
+    }
   }
 }

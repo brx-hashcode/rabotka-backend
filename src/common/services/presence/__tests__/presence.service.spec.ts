@@ -32,6 +32,7 @@ function fakeRedis() {
       sets.get(key)?.delete(id);
       return Promise.resolve(1);
     },
+    scard: (key: string) => Promise.resolve(sets.get(key)?.size ?? 0),
   };
 }
 
@@ -92,6 +93,39 @@ describe('PresenceService', () => {
     expect(spy).not.toHaveBeenCalled();
   });
 
+  describe('on screen', () => {
+    it('is on screen while a visible tab is open, and not once it is hidden', async () => {
+      await presence.screen('p-1', 's-1', true);
+      expect(await presence.isOnScreen('p-1')).toBe(true);
+
+      await presence.screen('p-1', 's-1', false);
+      expect(await presence.isOnScreen('p-1')).toBe(false);
+    });
+
+    it('stays on screen while another visible tab remains', async () => {
+      await presence.screen('p-1', 's-1', true);
+      await presence.screen('p-1', 's-2', true);
+      await presence.screen('p-1', 's-1', false);
+      expect(await presence.isOnScreen('p-1')).toBe(true);
+    });
+
+    it('is separate from the « en ligne » set', async () => {
+      // The Discussions socket makes somebody « en ligne »; only the app-wide
+      // socket says whether Rabotka is on screen.
+      await presence.connected('p-1', 's-1');
+      expect(await presence.isOnScreen('p-1')).toBe(false);
+
+      await presence.screen('p-2', 's-2', true);
+      expect(await presence.isOnline('p-2')).toBe(false);
+    });
+
+    it('refreshes nothing for an empty list, without touching Redis', async () => {
+      const spy = jest.spyOn(redis, 'pipeline');
+      await presence.refreshScreen([]);
+      expect(spy).not.toHaveBeenCalled();
+    });
+  });
+
   describe('when Redis is down', () => {
     beforeEach(() => {
       redis.pipeline = () => {
@@ -101,6 +135,21 @@ describe('PresenceService', () => {
         throw new Error('connection refused');
       };
       redis.srem = () => Promise.reject(new Error('connection refused'));
+      redis.scard = () => Promise.reject(new Error('connection refused'));
+    });
+
+    it('reads somebody as NOT on screen, so the reminder still goes out', async () => {
+      await expect(presence.isOnScreen('p-1')).resolves.toBe(false);
+    });
+
+    it('never lets a screen write failure reach the caller', async () => {
+      await expect(
+        presence.screen('p-1', 's-1', true),
+      ).resolves.toBeUndefined();
+      await expect(
+        presence.screen('p-1', 's-1', false),
+      ).resolves.toBeUndefined();
+      await expect(presence.refreshScreen(['p-1'])).resolves.toBeUndefined();
     });
 
     it('reads everybody as OFFLINE rather than throwing', async () => {

@@ -39,6 +39,7 @@ import { EventEmitter2 } from '@nestjs/event-emitter';
 import { ProfileChatProcessor } from './modules/profile-chat/profile-chat.processor';
 import { BroadcastProcessor } from './modules/broadcast/broadcast.processor';
 import { BotPauseService } from './modules/bot/services/bot-pause.service';
+import { PresenceService } from './common/services/presence/presence.service';
 import { NotificationDispatcher } from './modules/notification-dispatch/notification-dispatcher.service';
 import { ProfileNotificationService } from './modules/profile-notification/profile-notification.service';
 import { workerInAppEvents } from './modules/bot/reminder/worker-in-app-events';
@@ -330,8 +331,9 @@ export class WorkerModule {
      *
      * Hand-wired for the same reason as the broadcast one above: importing
      * ProfileChatModule would drag AuthModule in behind it and crash this
-     * process at boot. Five collaborators, no controller, no gateway — the
-     * nudge never touches the socket.
+     * process at boot. No controller, no gateway — the nudge never touches
+     * the socket; it only reads the « on screen » set the API's sockets keep
+     * in Redis.
      */
     const messagingNudgeProvider = {
       provide: ProfileChatProcessor,
@@ -341,6 +343,8 @@ export class WorkerModule {
         systemConfig: SystemConfigService,
         whatsApp: WhatsAppService,
         loginLink: WhatsAppLoginLinkService,
+        redis: Redis,
+        idempotency: IdempotencyService,
       ) =>
         new ProfileChatProcessor(
           queue,
@@ -353,6 +357,8 @@ export class WorkerModule {
             new BotPauseService(prisma),
           ),
           whatsApp,
+          new PresenceService(redis),
+          idempotency,
         ),
       inject: [
         QueueService,
@@ -360,6 +366,8 @@ export class WorkerModule {
         SystemConfigService,
         WhatsAppService,
         WhatsAppLoginLinkService,
+        REDIS_CONNECTION,
+        IdempotencyService,
       ],
     };
 

@@ -6,9 +6,47 @@
  * exactly is the job id.
  */
 
+import { REDIS_KEY_PREFIX } from '../../common/services/redis/redis.constants';
+
 export interface MessagingNudgeJob {
   conversationId: string;
   recipientId: string;
+  /**
+   * Set on a recheck: when the reminder was first due. The person had Rabotka
+   * on screen then, so it waits for them to leave — until
+   * `NUDGE_RECHECK_MAX_MS` after this.
+   */
+  firstDueAt?: number;
+}
+
+/** Fallback when `messaging.nudge_delay_seconds` is unset or nonsense. */
+export const DEFAULT_NUDGE_DELAY_SECONDS = 300;
+export const NUDGE_DELAY_KEY = 'messaging.nudge_delay_seconds';
+
+/** The configured delay, read the same way by the scheduler and the rechecks. */
+export function nudgeDelayFrom(raw: string | null | undefined): number {
+  const value = Number.parseInt(raw ?? '', 10);
+  return Number.isFinite(value) && value > 0
+    ? value
+    : DEFAULT_NUDGE_DELAY_SECONDS;
+}
+
+/**
+ * How long a reminder keeps waiting for somebody who has Rabotka on screen.
+ * Past that they have had the bell in front of them for hours: no WhatsApp.
+ */
+export const NUDGE_RECHECK_MAX_MS = 3 * 60 * 60 * 1000;
+
+/**
+ * Held while a reminder for this conversation goes out, for one delay: a
+ * recheck and a newer message's own job can come due together, and only one
+ * of them may send.
+ */
+export function nudgeSentKey(
+  conversationId: string,
+  recipientId: string,
+): string {
+  return `${REDIS_KEY_PREFIX}notif:msg-wa:${conversationId}:${recipientId}`;
 }
 
 /**
