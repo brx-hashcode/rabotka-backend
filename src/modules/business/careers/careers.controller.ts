@@ -33,8 +33,8 @@ import { BusinessProfileGuard } from '../../auth/guards/business-profile.guard';
 import { KycVerifiedGuard } from '../../auth/guards/kyc-verified.guard';
 import { ProfileAuthGuard } from '../../auth/guards/profile-auth.guard';
 import { CareersService } from './careers.service';
-import { CandidateStatusService } from './candidate-status.service';
 import { jobsExportCsv, jobsExportYaml } from './jobs-export';
+import { CandidateStatusService } from './candidate-status.service';
 import { callerOf, MailboxService } from '../mailbox/mailbox.service';
 import {
   AnalyseExternalDto,
@@ -140,7 +140,6 @@ export class CareersController {
     return this.careers.company(slug);
   }
 
-  @Public()
   // A business's open offers for an integrator, in the format they ask for.
   // The same offers as its careers page; refreshed at most every 15 minutes.
   @Public()
@@ -184,6 +183,7 @@ export class CareersController {
     return jobsExportCsv(data);
   }
 
+  @Public()
   @Get(':slug/offers/:reference')
   @Throttle({ default: { limit: 60, ttl: 60_000 } })
   @ApiOperation({ summary: 'One open offer, with the questions it asks' })
