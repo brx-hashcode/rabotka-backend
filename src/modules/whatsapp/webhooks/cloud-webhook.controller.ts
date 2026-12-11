@@ -12,6 +12,7 @@ import {
   Req,
 } from '@nestjs/common';
 import { ApiExcludeController } from '@nestjs/swagger';
+import { ConfigService } from '@nestjs/config';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { SkipThrottle } from '@nestjs/throttler';
 import type { RawBodyRequest } from '@nestjs/common';
@@ -27,14 +28,19 @@ import {
   splitCloudWebhook,
   type ForeignCloudChange,
 } from './cloud-webhook-routing';
+import { MetaWebhookAuth, type MetaWebhookVerifier } from './meta-webhook-auth';
 
 /**
  * Meta Cloud webhook.
  *
- * Mounted whichever provider is active. When Cloud is NOT active this returns
- * 200 and drops the payload with a warning: Meta retries aggressively and
- * disables a subscription that keeps failing, so a stale registration must not
- * be answered with an error.
+ * Mounted whichever provider is active. Two kinds of numbers post here: Rabotka's
+ * own, whose messages go to the bot only while Cloud is the provider, and the
+ * WhatsApp Business numbers businesses link for the CV import, which are
+ * handed over whichever provider is active (Meta signs both with the app
+ * secret). When Cloud is NOT active, Rabotka's own messages are answered 200
+ * and dropped with a warning: Meta retries aggressively and disables a
+ * subscription that keeps failing, so a stale registration must not be
+ * answered with an error.
  *
  * Three things about this route are easy to get wrong in this codebase:
  *
@@ -54,16 +60,29 @@ import {
 @SkipThrottle()
 export class CloudWebhookController {
   private readonly logger = new Logger(CloudWebhookController.name);
+  /** The app's own checks, used while another provider than Cloud is active. */
+  private readonly standalone: MetaWebhookAuth | null;
+  private readonly ownNumberFallback: string;
 
   constructor(
     @Inject(WHATSAPP_PROVIDER) private readonly provider: WhatsappProvider,
     private readonly ingest: InboundIngestService,
     // Optional: the webhook works without anyone listening for other numbers.
     @Optional() private readonly events?: EventEmitter2,
-  ) {}
+    @Optional() config?: ConfigService,
+  ) {
+    this.standalone = MetaWebhookAuth.fromConfig(config);
+    this.ownNumberFallback =
+      config?.get<string>('WHATSAPP_CLOUD_PHONE_NUMBER_ID')?.trim() ?? '';
+  }
 
   private get cloud(): CloudProvider | null {
     return this.provider instanceof CloudProvider ? this.provider : null;
+  }
+
+  /** Who checks Meta's signature: the Cloud provider, else the app's settings. */
+  private get verifier(): MetaWebhookVerifier | null {
+    return this.cloud ?? this.standalone;
   }
 
   /**
@@ -78,14 +97,20 @@ export class CloudWebhookController {
     @Query('hub.verify_token') token?: string,
     @Query('hub.challenge') challenge?: string,
   ): string {
-    const cloud = this.cloud;
-    if (!cloud) {
+    // Also while Twilio is the provider: Meta checks the callback of a
+    // business's account linked for the CV import with this handshake.
+    const verifier = this.verifier;
+    if (!verifier) {
       this.logger.warn(
-        'Cloud webhook handshake received while WHATSAPP_PROVIDER is not "cloud"',
+        'Cloud webhook handshake received without Cloud nor a Meta app secret',
       );
       throw new ForbiddenException('Cloud provider is not active');
     }
-    if (mode !== 'subscribe' || !token || !cloud.verifyChallengeToken(token)) {
+    if (
+      mode !== 'subscribe' ||
+      !token ||
+      !verifier.verifyChallengeToken(token)
+    ) {
       this.logger.warn('Cloud webhook handshake rejected: bad verify token');
       throw new ForbiddenException('Invalid verify token');
     }
@@ -97,7 +122,8 @@ export class CloudWebhookController {
   @HttpCode(200)
   async receive(@Req() req: RawBodyRequest<Request>): Promise<void> {
     const cloud = this.cloud;
-    if (!cloud) {
+    const verifier = this.verifier;
+    if (!verifier) {
       // 200, not 403: an inactive provider is our configuration state, not
       // Meta's fault, and a non-2xx here would have them retry for days.
       this.logger.warn(
@@ -116,7 +142,9 @@ export class CloudWebhookController {
       throw new ForbiddenException('Signature could not be verified');
     }
 
-    if (!cloud.verifyWebhookSignature(rawBody, normalizeHeaders(req.headers))) {
+    if (
+      !verifier.verifyWebhookSignature(rawBody, normalizeHeaders(req.headers))
+    ) {
       // "validation failed" on its own is useless: it cannot distinguish a
       // wrong app secret from a body altered in transit, and those need
       // opposite fixes. The three facts below separate them.
@@ -136,8 +164,8 @@ export class CloudWebhookController {
           `rawBody=${rawBody.length}B, content-length=${String(declared)}, ` +
           `sigHeaders=${rawHeader ? count : 0}, ` +
           `received=${received ? received.slice(0, 20) : 'none'}…, ` +
-          `computed=${cloud.expectedSignaturePreview(rawBody)}…, ` +
-          `secret=${cloud.appSecretFingerprint()}`,
+          `computed=${verifier.expectedSignaturePreview(rawBody)}…, ` +
+          `secret=${verifier.appSecretFingerprint()}`,
       );
       throw new ForbiddenException('Invalid signature');
     }
@@ -160,12 +188,20 @@ export class CloudWebhookController {
       // answered or marked read from here: it goes to its own handler.
       const { own, foreign } = splitCloudWebhook(
         readBody(req),
-        cloud.phoneNumberId,
+        cloud?.phoneNumberId ?? this.ownNumberFallback,
       );
       if (foreign.length > 0) await this.handOver(foreign);
 
       const events = normalizeCloudWebhook(own);
       if (events.length === 0) return;
+      if (!cloud) {
+        // Rabotka's own number while another provider answers it: dropped,
+        // as before.
+        this.logger.warn(
+          `Cloud webhook received while provider is "${this.provider.name}" — dropped`,
+        );
+        return;
+      }
 
       await this.ingest.ingest(events, req.requestId);
     } catch (err) {

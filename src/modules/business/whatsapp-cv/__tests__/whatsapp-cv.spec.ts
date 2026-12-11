@@ -273,7 +273,7 @@ describe('WhatsappNumbersService', () => {
   });
 
   describe('availability', () => {
-    it('needs the sealing key, Cloud, the app and the Embedded Signup config', async () => {
+    it('needs the sealing key, the app and the Embedded Signup config', async () => {
       expect(make().service.available).toBe(true);
       for (const missing of [
         'MAILBOX_TOKEN_KEY',
@@ -283,9 +283,10 @@ describe('WhatsappNumbersService', () => {
       ]) {
         expect(make({ ...ENV, [missing]: '' }).service.available).toBe(false);
       }
+      // Twilio sending Rabotka's own messages changes nothing here.
       expect(
         make({ ...ENV, WHATSAPP_PROVIDER: 'twilio' }).service.available,
-      ).toBe(false);
+      ).toBe(true);
 
       const { service } = make({ ...ENV, WHATSAPP_CLOUD_APP_ID: '' });
       const listed = await service.list({ profileId: 'p' });
