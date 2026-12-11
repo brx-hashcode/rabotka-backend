@@ -149,9 +149,9 @@ export class WhatsappNumbersService {
       value('WHATSAPP_CLOUD_VERIFY_TOKEN'),
     );
     const secret = value('WHATSAPP_CLOUD_APP_SECRET');
-    // The webhook reaches this module only while Cloud is the provider.
-    const cloud = value('WHATSAPP_PROVIDER') === 'cloud';
-    if (cloud && this.appId && secret) {
+    // Whichever provider sends Rabotka's own messages: the Cloud webhook
+    // verifies and hands over a business's number with the app secret alone.
+    if (this.appId && secret) {
       this.graph = new MetaGraphClient(
         value('WHATSAPP_CLOUD_API_VERSION') ?? 'v25.0',
         this.appId,
