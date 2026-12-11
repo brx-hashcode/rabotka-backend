@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Query,
   Header,
   Body,
@@ -37,6 +38,8 @@ import { CareersService } from './careers.service';
 import { jobsExportCsv, jobsExportYaml } from './jobs-export';
 import { CandidateStatusService } from './candidate-status.service';
 import { callerOf, MailboxService } from '../mailbox/mailbox.service';
+import { WhatsappNumbersService } from '../whatsapp-cv/whatsapp-numbers.service';
+import { MAX_PICKED_CVS } from '../whatsapp-cv/whatsapp-cv-files';
 import {
   AnalyseExternalDto,
   ApplyDto,
@@ -233,6 +236,7 @@ export class ExternalApplicationsController {
   constructor(
     private readonly careers: CareersService,
     private readonly mailboxes: MailboxService,
+    private readonly whatsapp: WhatsappNumbersService,
   ) {}
 
   @Get()
@@ -308,23 +312,33 @@ export class ExternalApplicationsController {
     summary:
       'Import CVs into an offer: they are read and ranked with its candidates',
     description:
-      'Multipart: `offerId`, `files` (PDF, DOCX, JPG, PNG, WEBP) and/or `mailAttachments` (CVs ticked in a connected mailbox). Each uses one of the plan’s « CV inclus »; nobody is e-mailed on import.',
+      'Multipart: `offerId`, `files` (PDF, DOCX, JPG, PNG, WEBP), `mailAttachments` (CVs ticked in a connected mailbox) and/or `whatsappFiles` (CVs received on a connected WhatsApp number). Each uses one of the plan’s « CV inclus »; nobody is e-mailed on import.',
   })
   async import(
     @Req() req: { user: { profileId: string; memberId?: string } },
     @UploadedFiles() files: Express.Multer.File[] | undefined,
     @Body() dto: ImportCvsDto,
   ) {
-    const fromMail = await this.mailboxes.download(
-      callerOf(req.user),
-      dto.mailAttachments ?? [],
-    );
+    const mail = dto.mailAttachments ?? [];
+    const whatsapp = dto.whatsappFiles ?? [];
+    if (mail.length + whatsapp.length > MAX_PICKED_CVS) {
+      throw new BadRequestException(
+        `${MAX_PICKED_CVS} CV au plus depuis votre messagerie et WhatsApp.`,
+      );
+    }
+    const caller = callerOf(req.user);
+    const fromMail = await this.mailboxes.download(caller, mail);
+    const fromWhatsapp = await this.whatsapp.download(caller, whatsapp);
     return this.careers.importCvs(req.user.profileId, dto.offerId, [
       ...(files ?? []).map((f) => ({
         ...f,
         source: 'import-device' as const,
       })),
       ...fromMail.map((f) => ({ ...f, source: 'import-gmail' as const })),
+      ...fromWhatsapp.map((f) => ({
+        ...f,
+        source: 'import-whatsapp' as const,
+      })),
     ]);
   }
 

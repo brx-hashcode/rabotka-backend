@@ -107,7 +107,7 @@ const OPEN: JobOfferStatus[] = [
 ];
 
 /** Where an imported CV came from: the business's computer, or its mailbox. */
-export type ImportSource = 'import-device' | 'import-gmail';
+export type ImportSource = 'import-device' | 'import-gmail' | 'import-whatsapp';
 
 /** « CV_Julien-Mbongolo_2026.pdf » → « CV Julien Mbongolo 2026 »: a name until the CV is read. */
 export function placeholderName(fileName: string): string {

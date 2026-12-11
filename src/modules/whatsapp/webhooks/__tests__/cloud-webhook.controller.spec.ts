@@ -174,6 +174,79 @@ describe('CloudWebhookController', () => {
       expect(ingest.ingest).not.toHaveBeenCalled();
     });
 
+    it('never gives a business’s number to the bot: it is handed over instead', async () => {
+      // A business linked its WhatsApp Business number to import CVs: its
+      // candidates' messages must not be answered by Rabotka's bot.
+      const events = { emitAsync: jest.fn().mockResolvedValue([]) };
+      ingest = { ingest: jest.fn().mockResolvedValue(undefined) };
+      const controller = new CloudWebhookController(
+        new CloudProvider(CONFIG),
+        ingest as never,
+        events as never,
+      );
+      const foreign = Buffer.from(
+        JSON.stringify({
+          entry: [
+            {
+              id: 'waba-biz',
+              changes: [
+                {
+                  field: 'messages',
+                  value: {
+                    metadata: { phone_number_id: 'biz-number' },
+                    messages: [PAYLOAD.entry[0].changes[0].value.messages[0]],
+                  },
+                },
+              ],
+            },
+          ],
+        }),
+        'utf8',
+      );
+      await controller.receive(
+        makeReq(foreign, { 'x-hub-signature-256': sign(foreign) }),
+      );
+      expect(ingest.ingest).not.toHaveBeenCalled();
+      expect(events.emitAsync).toHaveBeenCalledWith(
+        'whatsapp.cloud.foreign-changes',
+        [expect.objectContaining({ wabaId: 'waba-biz', field: 'messages' })],
+      );
+    });
+
+    it('still gives Rabotka’s own number to the bot, and hands nothing over', async () => {
+      const events = { emitAsync: jest.fn().mockResolvedValue([]) };
+      ingest = { ingest: jest.fn().mockResolvedValue(undefined) };
+      const controller = new CloudWebhookController(
+        new CloudProvider(CONFIG),
+        ingest as never,
+        events as never,
+      );
+      const own = Buffer.from(
+        JSON.stringify({
+          entry: [
+            {
+              id: 'waba-own',
+              changes: [
+                {
+                  field: 'messages',
+                  value: {
+                    metadata: { phone_number_id: CONFIG.phoneNumberId },
+                    messages: [PAYLOAD.entry[0].changes[0].value.messages[0]],
+                  },
+                },
+              ],
+            },
+          ],
+        }),
+        'utf8',
+      );
+      await controller.receive(
+        makeReq(own, { 'x-hub-signature-256': sign(own) }),
+      );
+      expect(ingest.ingest).toHaveBeenCalledTimes(1);
+      expect(events.emitAsync).not.toHaveBeenCalled();
+    });
+
     it('accepts an unfamiliar but signed envelope without ingesting', async () => {
       const controller = cloud();
       const other = Buffer.from(JSON.stringify({ object: 'other' }), 'utf8');

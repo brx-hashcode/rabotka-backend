@@ -3725,6 +3725,7 @@ model Business {
   interviews    Interview[]
   interview_reports InterviewReport[]
   mailboxes     BusinessMailbox[]
+  whatsapp_numbers BusinessWhatsappNumber[]
   linkedin_accounts BusinessLinkedinAccount[]
   members       BusinessMember[]
   message_templates BusinessMessageTemplate[]
@@ -3834,6 +3835,9 @@ model BusinessPlan {
   /// Mailboxes the team may connect, all together, to import CVs from.
   /// Null: unlimited; 0: not included.
   mailboxes_limit            Int?      @default(3)
+  /// WhatsApp Business numbers the team may connect, all together, to import
+  /// the CVs they receive. Null: unlimited; 0: not included.
+  whatsapp_numbers_limit     Int?      @default(1)
   /// « Vérifier l'identité » of outside candidates per period. Null: unlimited.
   identity_checks_per_period Int?
   /// Practical tests sent to outside candidates per period. Null: unlimited;
@@ -4547,6 +4551,73 @@ model BusinessMailbox {
 
   @@unique([business_id, provider, email])
   @@map("business_mailboxes")
+}
+
+/// A WhatsApp Business app number a business linked to Rabotka (Meta
+/// coexistence, through Embedded Signup) to import the CVs it receives. The
+/// business keeps using the app; Rabotka never sends, replies or marks
+/// anything read on it: it only lists the files that arrive.
+model BusinessWhatsappNumber {
+  id                      String    @id @default(uuid()) @db.Uuid
+  created_at              DateTime  @default(now())
+  updated_at              DateTime  @updatedAt
+  business_id             String    @db.Uuid
+  connected_by_profile_id String    @db.Uuid
+  /// Who connected it, as mailboxes: the team member's id, or « holder ».
+  person                  String    @default("holder")
+  /// Shared with the team: the holder, Administrateurs and Recruteurs see its
+  /// CVs too. Only its person sets it.
+  shared                  Boolean   @default(false)
+  /// The business's WhatsApp Business Account, as Meta names it.
+  waba_id                 String
+  /// Meta's id for the number: webhooks are routed on it.
+  phone_number_id         String    @unique
+  display_phone           String
+  verified_name           String?
+  /// The business integration token from Embedded Signup, sealed with
+  /// MAILBOX_TOKEN_KEY.
+  token_enc               String    @db.Text
+  /// Meta refused the token: the business must connect the number again.
+  expired_at              DateTime?
+  /// The business removed Rabotka in the WhatsApp app (account_update).
+  disconnected_at         DateTime?
+  last_used_at            DateTime?
+
+  business Business         @relation(fields: [business_id], references: [id], onDelete: Cascade)
+  files    WhatsappCvFile[]
+
+  @@index([business_id])
+  @@index([waba_id])
+  @@map("business_whatsapp_numbers")
+}
+
+/// A file (PDF, Word or photo) a connected WhatsApp number received: only a
+/// reference to Meta's copy, fetched when it is previewed or imported. Meta
+/// keeps inbound media 30 days, so the row expires with it.
+model WhatsappCvFile {
+  id           String    @id @default(uuid()) @db.Uuid
+  created_at   DateTime  @default(now())
+  number_id    String    @db.Uuid
+  /// The message id (wamid): a webhook Meta sends again is recorded once.
+  wamid        String    @unique
+  media_id     String
+  /// « document » or « image ».
+  kind         String
+  mime         String?
+  filename     String?
+  caption      String?   @db.Text
+  /// The sender's WhatsApp display name; never their number.
+  sender_name  String?
+  received_at  DateTime
+  expires_at   DateTime
+  /// Put into an analysis or an offer at least once.
+  imported_at  DateTime?
+
+  number BusinessWhatsappNumber @relation(fields: [number_id], references: [id], onDelete: Cascade)
+
+  @@index([number_id, received_at])
+  @@index([expires_at])
+  @@map("whatsapp_cv_files")
 }
 
 /// Rabotka's own follow-up notes on a business (rabotka-admin only, never

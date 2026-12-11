@@ -348,6 +348,11 @@ jobs:
           WHATSAPP_CLOUD_VERIFY_TOKEN=$(echo "$VAULT_SECRET" | jq -r '.WHATSAPP_CLOUD_VERIFY_TOKEN // ""')
           WHATSAPP_CLOUD_WABA_ID=$(echo "$VAULT_SECRET" | jq -r '.WHATSAPP_CLOUD_WABA_ID // ""')
           WHATSAPP_FEEDBACK_FLOW_ID=$(echo "$VAULT_SECRET" | jq -r '.WHATSAPP_FEEDBACK_FLOW_ID // ""')
+          # WhatsApp CV import (businesses' own numbers, Meta coexistence): the
+          # Meta app id and the Embedded Signup configuration. Optional: blank
+          # means connecting a number is not offered.
+          WHATSAPP_CLOUD_APP_ID=$(echo "$VAULT_SECRET" | jq -r '.WHATSAPP_CLOUD_APP_ID // ""')
+          WHATSAPP_EMBEDDED_SIGNUP_CONFIG_ID=$(echo "$VAULT_SECRET" | jq -r '.WHATSAPP_EMBEDDED_SIGNUP_CONFIG_ID // ""')
           # --- Vova assistant: LLM provider credentials ---
           # From Vault like every other credential; the keys themselves never
           # appear in this file. Same "// empty-string" fallback and for the
