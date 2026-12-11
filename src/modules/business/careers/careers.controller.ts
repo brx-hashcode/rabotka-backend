@@ -34,6 +34,7 @@ import { KycVerifiedGuard } from '../../auth/guards/kyc-verified.guard';
 import { ProfileAuthGuard } from '../../auth/guards/profile-auth.guard';
 import { CareersService } from './careers.service';
 import { CandidateStatusService } from './candidate-status.service';
+import { jobsExportCsv, jobsExportYaml } from './jobs-export';
 import { callerOf, MailboxService } from '../mailbox/mailbox.service';
 import {
   AnalyseExternalDto,
@@ -140,6 +141,49 @@ export class CareersController {
   }
 
   @Public()
+  // A business's open offers for an integrator, in the format they ask for.
+  // The same offers as its careers page; refreshed at most every 15 minutes.
+  @Public()
+  @Get(':slug/jobs.json')
+  @Header('Cache-Control', 'public, max-age=900')
+  @Throttle({ default: { limit: 60, ttl: 60_000 } })
+  @ApiOperation({
+    summary: "A business's open offers for an integrator (JSON)",
+  })
+  jobsJson(@Param('slug') slug: string) {
+    return this.careers.jobsExport(slug);
+  }
+
+  @Public()
+  @Get(':slug/jobs.yaml')
+  @Header('Content-Type', 'application/yaml; charset=utf-8')
+  @Header('Cache-Control', 'public, max-age=900')
+  @Throttle({ default: { limit: 60, ttl: 60_000 } })
+  @ApiOperation({
+    summary: "A business's open offers for an integrator (YAML)",
+  })
+  async jobsYaml(@Param('slug') slug: string) {
+    return jobsExportYaml(await this.careers.jobsExport(slug));
+  }
+
+  @Public()
+  @Get(':slug/jobs.csv')
+  @Header('Content-Type', 'text/csv; charset=utf-8')
+  @Header('Cache-Control', 'public, max-age=900')
+  @Throttle({ default: { limit: 60, ttl: 60_000 } })
+  @ApiOperation({ summary: "A business's open offers for an integrator (CSV)" })
+  async jobsCsv(
+    @Param('slug') slug: string,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const data = await this.careers.jobsExport(slug);
+    res.setHeader(
+      'Content-Disposition',
+      `inline; filename="${data.company.slug}-offres.csv"`,
+    );
+    return jobsExportCsv(data);
+  }
+
   @Get(':slug/offers/:reference')
   @Throttle({ default: { limit: 60, ttl: 60_000 } })
   @ApiOperation({ summary: 'One open offer, with the questions it asks' })
