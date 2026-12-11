@@ -38,6 +38,9 @@ const SOURCE_LABEL: Record<string, string> = {
   fuzu: 'Fuzu',
   talent: 'Talent.com',
   jora: 'Jora',
+  'import-device': 'CV importés',
+  'import-gmail': 'CV importés (messagerie)',
+  'import-sheet': 'Fichier Excel importé',
 };
 
 export const sourceLabel = (s: string) =>

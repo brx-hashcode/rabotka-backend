@@ -5094,9 +5094,10 @@ model ExternalApplication {
   refusal_message String?                   @db.Text
   /// The candidate withdrew it from their status page (status WITHDRAWN).
   withdrawn_at      DateTime?                 @db.Timestamptz
-  cv_file_name    String
-  cv_mime_type    String
-  cv_size_bytes   Int
+  /// Null for a candidate imported from a spreadsheet, until a CV is added.
+  cv_file_name    String?
+  cv_mime_type    String?
+  cv_size_bytes   Int?
   /// Null once purged, at cv_expires_at (cv-retention.service.ts).
   cv_storage_key  String?
   cv_storage_bucket String?
