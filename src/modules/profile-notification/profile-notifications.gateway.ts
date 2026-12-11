@@ -1,12 +1,16 @@
 import {
+  ConnectedSocket,
+  MessageBody,
+  OnGatewayConnection,
+  OnGatewayDisconnect,
+  SubscribeMessage,
   WebSocketGateway,
   WebSocketServer,
-  OnGatewayConnection,
 } from '@nestjs/websockets';
 import Redis from 'ioredis';
 import { REDIS_CONNECTION } from '../../common/services/redis/redis.constants';
 import { memberRoom, socketProfile } from '../auth/socket-session';
-import { Logger, Inject } from '@nestjs/common';
+import { Logger, Inject, OnModuleDestroy } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
 import { Server, Socket } from 'socket.io';
@@ -27,6 +31,10 @@ import {
   type InterviewTranscriptLines,
 } from '../business/interview/interview-transcript.events';
 import { PrismaService } from '../../common/services/prisma/prisma.service';
+import { PresenceService } from '../../common/services/presence/presence.service';
+
+/** How often this instance pushes out the TTL of its on-screen sockets. */
+const SCREEN_REFRESH_MS = 45_000;
 
 /**
  * Pushes a new notification to the recipient's open tabs, so the bell updates
@@ -43,8 +51,16 @@ import { PrismaService } from '../../common/services/prisma/prisma.service';
     credentials: true,
   },
 })
-export class ProfileNotificationsGateway implements OnGatewayConnection {
+export class ProfileNotificationsGateway
+  implements OnGatewayConnection, OnGatewayDisconnect, OnModuleDestroy
+{
   private readonly logger = new Logger(ProfileNotificationsGateway.name);
+
+  /** Socket id → profile id, for the sockets this instance holds. */
+  private readonly local = new Map<string, string>();
+  /** The ones whose tab is on screen right now. */
+  private readonly onScreen = new Set<string>();
+  private refreshTimer?: ReturnType<typeof setInterval>;
 
   @WebSocketServer()
   server?: Server;
@@ -54,6 +70,7 @@ export class ProfileNotificationsGateway implements OnGatewayConnection {
     private readonly configService: ConfigService,
     @Inject(REDIS_CONNECTION) private readonly redis: Redis,
     private readonly prisma: PrismaService,
+    private readonly presence: PresenceService,
   ) {}
 
   async handleConnection(client: Socket): Promise<void> {
@@ -66,6 +83,75 @@ export class ProfileNotificationsGateway implements OnGatewayConnection {
     }
 
     void client.join(`profile:${profileId}`);
+    this.local.set(client.id, profileId);
+    // The app says in the handshake whether its tab is showing, then sends
+    // `visibility` each time that changes. Anything but `true` is "hidden": an
+    // app that never says (the business space) is never on screen.
+    const auth = client.handshake.auth as { visible?: unknown } | undefined;
+    if (auth?.visible === true) this.setScreen(client.id, profileId, true);
+  }
+
+  handleDisconnect(client: Socket): void {
+    const profileId = this.local.get(client.id);
+    if (!profileId) return;
+    this.local.delete(client.id);
+    if (this.onScreen.has(client.id)) {
+      this.setScreen(client.id, profileId, false);
+    }
+  }
+
+  onModuleDestroy(): void {
+    if (this.refreshTimer) clearInterval(this.refreshTimer);
+  }
+
+  /**
+   * The tab was shown or hidden. Only for a socket this instance accepted, and
+   * only a real boolean: the room and the profile come from the handshake,
+   * never from what the client sends here.
+   */
+  @SubscribeMessage('visibility')
+  onVisibility(
+    @ConnectedSocket() client: Socket,
+    @MessageBody() body: unknown,
+  ): void {
+    const visible = (body as { visible?: unknown } | null)?.visible;
+    if (typeof visible !== 'boolean') return;
+    const profileId = this.local.get(client.id);
+    if (!profileId) return;
+    if (visible === this.onScreen.has(client.id)) return;
+    this.setScreen(client.id, profileId, visible);
+  }
+
+  private setScreen(
+    socketId: string,
+    profileId: string,
+    visible: boolean,
+  ): void {
+    if (visible) {
+      this.onScreen.add(socketId);
+      this.startRefresh();
+    } else {
+      this.onScreen.delete(socketId);
+    }
+    void this.presence.screen(profileId, socketId, visible);
+  }
+
+  /**
+   * Started on the first on-screen socket and never stopped, as in
+   * `ProfileChatGateway`: a timer created at boot would run in the queue
+   * worker and in every spec that builds this class.
+   */
+  private startRefresh(): void {
+    if (this.refreshTimer) return;
+    this.refreshTimer = setInterval(() => {
+      const ids = new Set<string>();
+      for (const socketId of this.onScreen) {
+        const profileId = this.local.get(socketId);
+        if (profileId) ids.add(profileId);
+      }
+      void this.presence.refreshScreen([...ids]);
+    }, SCREEN_REFRESH_MS);
+    this.refreshTimer.unref?.();
   }
 
   emitNew(profileId: string, notification: ProfileNotificationDto): void {

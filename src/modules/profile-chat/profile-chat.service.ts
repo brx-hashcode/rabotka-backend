@@ -27,10 +27,16 @@ import {
 import { SystemConfigService } from '../system-config/system-config.service';
 import { MESSAGING_NUDGE_QUEUE } from '../../common/services/queue/queue.module';
 import { QueueService } from '../../common/services/queue/queue.service';
-import { nudgeJobId, type MessagingNudgeJob } from './profile-chat.nudge';
+import {
+  DEFAULT_NUDGE_DELAY_SECONDS,
+  NUDGE_DELAY_KEY,
+  nudgeDelayFrom,
+  nudgeJobId,
+  type MessagingNudgeJob,
+} from './profile-chat.nudge';
 import { ModerationService } from './moderation/moderation.service';
 import { ProfileChatGateway } from './profile-chat.gateway';
-import { PresenceService } from './presence.service';
+import { PresenceService } from '../../common/services/presence/presence.service';
 import { BusinessSubscriptionService } from '../business/subscription/business-subscription.service';
 import type { RedactionCategory } from './moderation/patterns';
 
@@ -49,10 +55,6 @@ const NOTIFICATION_DEDUPE_SECONDS = 30 * 60;
  * of them, and one alert already says "look at this conversation".
  */
 const CONTACT_ALERT_WINDOW_MS = 60 * 60 * 1000;
-
-/** Fallback when `messaging.nudge_delay_seconds` is unset or nonsense. */
-const DEFAULT_NUDGE_DELAY_SECONDS = 300;
-const NUDGE_DELAY_KEY = 'messaging.nudge_delay_seconds';
 
 /** Unsolicited threads one profile may start per rolling day. */
 const DEFAULT_MAX_NEW_CONVERSATIONS = 20;
@@ -844,14 +846,12 @@ export class ProfileChatService {
   }
 
   private async nudgeDelaySeconds(): Promise<number> {
-    const raw = await this.config.get(
-      NUDGE_DELAY_KEY,
-      String(DEFAULT_NUDGE_DELAY_SECONDS),
+    return nudgeDelayFrom(
+      await this.config.get(
+        NUDGE_DELAY_KEY,
+        String(DEFAULT_NUDGE_DELAY_SECONDS),
+      ),
     );
-    const value = Number.parseInt(raw, 10);
-    return Number.isFinite(value) && value > 0
-      ? value
-      : DEFAULT_NUDGE_DELAY_SECONDS;
   }
 
   /**
