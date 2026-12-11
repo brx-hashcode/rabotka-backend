@@ -5,6 +5,7 @@ import { PrismaModule } from '../../common/services/prisma/prisma.module';
 import { SystemConfigModule } from '../system-config/system-config.module';
 import { ProfileNotificationService } from './profile-notification.service';
 import { ProfileNotificationsGateway } from './profile-notifications.gateway';
+import { PresenceService } from '../../common/services/presence/presence.service';
 import { ProfileNotificationController } from './profile-notification.controller';
 import { AdminProfileNotificationController } from './admin-profile-notification.controller';
 import { ProfileNotificationListener } from './profile-notification.listener';
@@ -32,6 +33,7 @@ import { WebPushModule } from '../../common/services/web-push/web-push.module';
   providers: [
     ProfileNotificationService,
     ProfileNotificationsGateway,
+    PresenceService,
     ProfileNotificationListener,
     SimilarHireNudgeService,
     ProfileWebPushService,

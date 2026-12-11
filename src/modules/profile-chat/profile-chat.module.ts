@@ -6,7 +6,7 @@ import { ProfileChatController } from './profile-chat.controller';
 import { ProfileChatService } from './profile-chat.service';
 import { ModerationService } from './moderation/moderation.service';
 import { ProfileChatGateway } from './profile-chat.gateway';
-import { PresenceService } from './presence.service';
+import { PresenceService } from '../../common/services/presence/presence.service';
 import { AdminConversationController } from './admin-profile-chat.controller';
 import { AdminConversationThreadController } from './admin-profile-chat-thread.controller';
 import { AdminProfileChatService } from './admin-profile-chat.service';

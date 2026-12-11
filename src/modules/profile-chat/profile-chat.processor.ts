@@ -7,7 +7,17 @@ import { SystemConfigService } from '../system-config/system-config.service';
 import { NotificationDispatcher } from '../notification-dispatch/notification-dispatcher.service';
 import { WhatsAppService } from '../whatsapp/whatsapp.service';
 import { DISCUSSIONS_CTA_PATH } from '../../common/constants/whatsapp-templates';
-import type { MessagingNudgeJob } from './profile-chat.nudge';
+import { PresenceService } from '../../common/services/presence/presence.service';
+import { IdempotencyService } from '../../common/services/idempotency/idempotency.service';
+import {
+  DEFAULT_NUDGE_DELAY_SECONDS,
+  NUDGE_DELAY_KEY,
+  NUDGE_RECHECK_MAX_MS,
+  nudgeDelayFrom,
+  nudgeJobId,
+  nudgeSentKey,
+  type MessagingNudgeJob,
+} from './profile-chat.nudge';
 
 const TEMPLATE_ENABLED_KEY = 'messaging.nudge_template_enabled';
 
@@ -39,6 +49,8 @@ export class ProfileChatProcessor implements OnModuleInit {
     private readonly config: SystemConfigService,
     private readonly dispatcher: NotificationDispatcher,
     private readonly whatsApp: WhatsAppService,
+    private readonly presence: PresenceService,
+    private readonly idempotency: IdempotencyService,
   ) {}
 
   onModuleInit(): void {
@@ -50,7 +62,11 @@ export class ProfileChatProcessor implements OnModuleInit {
     );
   }
 
-  private async handle(job: MessagingNudgeJob): Promise<void> {
+  /** Public for the spec; BullMQ calls it through the worker above. */
+  async handle(
+    job: MessagingNudgeJob,
+    now: number = Date.now(),
+  ): Promise<void> {
     const { conversationId, recipientId } = job;
 
     // Re-checked at FIRE TIME rather than cancelled on read. QueueService has
@@ -76,6 +92,29 @@ export class ProfileChatProcessor implements OnModuleInit {
     });
     if (!recipient?.phone) return;
 
+    // Rabotka on screen: the bell is already in front of them, so WhatsApp
+    // would be a second ping for the same thing. Look again after one more
+    // delay — the reminder goes out once they have left without reading, and
+    // the unread count above stops it as soon as they read.
+    if (await this.presence.isOnScreen(recipientId)) {
+      await this.deferWhileOnScreen(job, now, unread);
+      return;
+    }
+
+    const delaySeconds = await this.delaySeconds();
+    // One reminder per conversation per delay, whichever job gets here first.
+    const sentKey = nudgeSentKey(conversationId, recipientId);
+    // Redis down: send, as before this guard existed.
+    const claimed = await this.idempotency
+      .claim(sentKey, delaySeconds)
+      .catch(() => true);
+    if (!claimed) {
+      this.logger.debug(
+        `Nudge skipped for ${recipientId}: one just went out for ${conversationId}`,
+      );
+      return;
+    }
+
     const { open } = await this.whatsApp.isServiceWindowOpen(recipientId);
 
     if (!open && !(await this.templateEnabled())) {
@@ -85,6 +124,7 @@ export class ProfileChatProcessor implements OnModuleInit {
       this.logger.log(
         `Nudge suppressed (window closed, template disabled) profile=${recipientId} conversation=${conversationId} unread=${unread}`,
       );
+      await this.idempotency.release(sentKey).catch(() => undefined);
       return;
     }
 
@@ -97,7 +137,7 @@ export class ProfileChatProcessor implements OnModuleInit {
         : `Vous avez reçu ${unread} nouveaux messages non lus.`;
 
     try {
-      await this.dispatcher.send({
+      const { sent } = await this.dispatcher.send({
         profileId: recipient.id,
         phone: recipient.phone,
         windowOpen: open,
@@ -112,6 +152,7 @@ export class ProfileChatProcessor implements OnModuleInit {
         },
         body,
       });
+      if (!sent) await this.idempotency.release(sentKey).catch(() => undefined);
     } catch (error) {
       // A nudge that fails is a nudge not sent. It must not fail the job into
       // BullMQ's retry, which would re-send to everybody it already reached
@@ -120,6 +161,66 @@ export class ProfileChatProcessor implements OnModuleInit {
         `Nudge failed for ${recipientId}: ${(error as Error).message}`,
       );
     }
+  }
+
+  /**
+   * Queues the same check one delay later, for as long as the person keeps
+   * Rabotka on screen and the messages stay unread — up to
+   * `NUDGE_RECHECK_MAX_MS` after the reminder was first due.
+   *
+   * The job id is the ordinary nudge id of the window it will fire in, so a
+   * newer message's own job and this recheck collapse into one.
+   */
+  private async deferWhileOnScreen(
+    job: MessagingNudgeJob,
+    now: number,
+    unread: number,
+  ): Promise<void> {
+    const { conversationId, recipientId } = job;
+    const firstDueAt = job.firstDueAt ?? now;
+
+    // THE MEASUREMENT, as for the suppressed template below: one line per
+    // reminder that being on screen held back.
+    this.logger.log(
+      `Nudge deferred (on screen) profile=${recipientId} conversation=${conversationId} unread=${unread}`,
+    );
+
+    if (now - firstDueAt >= NUDGE_RECHECK_MAX_MS) {
+      this.logger.log(
+        `Nudge dropped (on screen for hours) profile=${recipientId} conversation=${conversationId}`,
+      );
+      return;
+    }
+
+    try {
+      const delaySeconds = await this.delaySeconds();
+      await this.queueService.addJob<MessagingNudgeJob>(
+        MESSAGING_NUDGE_QUEUE,
+        { conversationId, recipientId, firstDueAt },
+        {
+          delay: delaySeconds * 1000,
+          jobId: nudgeJobId(
+            conversationId,
+            recipientId,
+            delaySeconds,
+            now + delaySeconds * 1000,
+          ),
+        },
+      );
+    } catch (error) {
+      this.logger.warn(
+        `Could not recheck the nudge for ${recipientId}: ${(error as Error).message}`,
+      );
+    }
+  }
+
+  private async delaySeconds(): Promise<number> {
+    return nudgeDelayFrom(
+      await this.config.get(
+        NUDGE_DELAY_KEY,
+        String(DEFAULT_NUDGE_DELAY_SECONDS),
+      ),
+    );
   }
 
   private async templateEnabled(): Promise<boolean> {
