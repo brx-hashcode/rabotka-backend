@@ -26,6 +26,7 @@ import { BusinessContractModule } from './contract/business-contract.module';
 import { BusinessReportController } from './report/business-report.controller';
 import { BusinessReportService } from './report/business-report.service';
 import { CareersModule } from './careers/careers.module';
+import { ImportsModule } from './imports/imports.module';
 import { TeamModule } from './team/team.module';
 import { HrExportsModule } from './hr-exports/hr-exports.module';
 import { LinkedinModule } from './linkedin/linkedin.module';
@@ -64,6 +65,7 @@ import { DemoRequestModule } from './demo-request/demo-request.module';
     ApplicantScoreModule,
     BusinessContractModule,
     CareersModule,
+    ImportsModule,
     TeamModule,
     CandidateNotesModule,
     MailboxModule,

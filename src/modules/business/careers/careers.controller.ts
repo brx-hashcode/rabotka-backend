@@ -17,6 +17,7 @@ import {
 } from '@nestjs/common';
 import {
   FileFieldsInterceptor,
+  FileInterceptor,
   FilesInterceptor,
 } from '@nestjs/platform-express';
 import {
@@ -251,6 +252,25 @@ export class ExternalApplicationsController {
     @Res() res: Response,
   ): Promise<void> {
     sendPrivateFile(res, await this.careers.cvFile(req.user.profileId, id));
+  }
+
+  @Post(':id/cv')
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  @UseInterceptors(
+    FileInterceptor('file', { limits: { fileSize: MAX_CV_BYTES, files: 1 } }),
+  )
+  @ApiConsumes('multipart/form-data')
+  @ApiOperation({
+    summary:
+      'Add the CV of a candidate imported from a spreadsheet; read when the plan has CVs left',
+    description: 'Multipart: `file` (PDF, DOCX, JPG, PNG, WEBP).',
+  })
+  attachCv(
+    @Req() req: { user: { profileId: string } },
+    @Param('id', ParseUUIDPipe) id: string,
+    @UploadedFile() file: Express.Multer.File | undefined,
+  ) {
+    return this.careers.attachCv(req.user.profileId, id, file);
   }
 
   @Post('analyse')

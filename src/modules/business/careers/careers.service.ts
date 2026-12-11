@@ -855,6 +855,81 @@ export class CareersService {
     return { deleted: rows.length, kept: ids.length - rows.length };
   }
 
+  /**
+   * « Ajouter un CV » on a candidate imported from a spreadsheet, who came
+   * without one. Stored like an imported CV, then read like one when the
+   * plan still has « CV inclus » (else « Analyser » reads it later). The
+   * name from the file stays: the business typed it (fillImportedContact).
+   */
+  async attachCv(profileId: string, id: string, file: CvUpload | undefined) {
+    if (!file) throw new BadRequestException('Ajoutez un CV.');
+    const application = await this.owned(profileId, id);
+    if (
+      application.origin !== ExternalApplicationOrigin.IMPORT ||
+      application.cv_file_name !== null
+    ) {
+      throw new BadRequestException('Ce candidat a déjà un CV.');
+    }
+    const businessId = await this.subscriptions.businessOf(profileId);
+    if (!businessId) throw new NotFoundException('Organisation introuvable.');
+    const e = await this.subscriptions.entitlements(businessId);
+    const name = file.originalname || 'cv';
+    if (file.size > e.cvFileMaxMb * 1024 * 1024) {
+      throw new BadRequestException(`« ${name} » dépasse ${e.cvFileMaxMb} Mo.`);
+    }
+    const type = cvFileType(file.buffer, file.mimetype);
+    if (!type || type === TEXT_MIME) {
+      throw new BadRequestException(
+        `« ${name} » n'est pas reconnu : envoyez un PDF, un fichier Word (.docx) ou une photo (JPG, PNG, WEBP).`,
+      );
+    }
+    const bucket = await kycBucket(this.systemConfig, this.config);
+    const { key } = await this.storage.upload(
+      file.buffer,
+      `${randomUUID()}.${CV_EXTENSION[type]}`,
+      {
+        folder: `external-applications/${businessId}/${id}`,
+        mimeType: type,
+        access: 'private',
+        bucket,
+      },
+    );
+    // Guarded: two uploads at once keep the first, and drop the other file.
+    const { count } = await this.prisma.externalApplication.updateMany({
+      where: { id, cv_file_name: null },
+      data: {
+        cv_file_name: name.slice(0, 200),
+        cv_mime_type: type,
+        cv_size_bytes: file.size,
+        cv_storage_key: key,
+        cv_storage_bucket: bucket,
+      },
+    });
+    if (count === 0) {
+      await this.storage.delete(key, { bucket }).catch(() => undefined);
+      throw new BadRequestException('Ce candidat a déjà un CV.');
+    }
+    const analysed =
+      cvBatchRoom(e) > 0 && !e.trialLocked.includes('cvAnalysis');
+    if (analysed) {
+      await enqueueCvAnalysis(this.queue, {
+        kind: 'careers',
+        applicationId: id,
+        offerId: application.job_offer_id,
+        employerId: profileId,
+      }).catch((err) =>
+        this.logger.warn(`CV analysis of ${id} not queued: ${String(err)}`),
+      );
+    }
+    return {
+      id,
+      hasCv: true,
+      cvFileName: name.slice(0, 200),
+      cvMimeType: type,
+      analysisQueued: analysed,
+    };
+  }
+
   /** The business's own: newest first, a failed « éliminatoire » after the others. */
   /**
    * The careers-page applications of the business, or of one offer: the
@@ -1269,8 +1344,9 @@ export class CareersService {
     const files = await Promise.all(
       due.map(async (a) => ({
         originalname: `${a.first_name} ${a.last_name} ${a.id}.${CV_EXTENSION[a.cv_mime_type as CvFileType] ?? 'pdf'}`,
-        mimetype: a.cv_mime_type,
-        size: a.cv_size_bytes,
+        // A stored CV always has both: only a spreadsheet import has neither.
+        mimetype: a.cv_mime_type as string,
+        size: a.cv_size_bytes ?? 0,
         buffer: await this.readCv(a),
         tag: a.id,
         // Read with the CV: what the candidate answered when applying,
@@ -1462,7 +1538,8 @@ export class CareersService {
     });
     return {
       ...downloaded,
-      contentType: application.cv_mime_type,
+      // Set whenever the file is: only a spreadsheet import has neither.
+      contentType: application.cv_mime_type ?? 'application/octet-stream',
       filename: `cv-${application.id.slice(0, 8)}.${CV_EXTENSION[application.cv_mime_type as CvFileType] ?? 'bin'}`,
     };
   }
@@ -1487,7 +1564,8 @@ export class CareersService {
     }
     return {
       ...downloaded,
-      contentType: application.cv_mime_type,
+      // Set whenever the file is: only a spreadsheet import has neither.
+      contentType: application.cv_mime_type ?? 'application/octet-stream',
       // Not the candidate's own name: it goes in a header, and they typed it.
       filename: `cv-${application.id.slice(0, 8)}.${CV_EXTENSION[application.cv_mime_type as CvFileType] ?? 'bin'}`,
     };
