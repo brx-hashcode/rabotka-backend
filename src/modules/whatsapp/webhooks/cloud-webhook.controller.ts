@@ -6,11 +6,13 @@ import {
   HttpCode,
   Inject,
   Logger,
+  Optional,
   Post,
   Query,
   Req,
 } from '@nestjs/common';
 import { ApiExcludeController } from '@nestjs/swagger';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { SkipThrottle } from '@nestjs/throttler';
 import type { RawBodyRequest } from '@nestjs/common';
 import type { Request } from 'express';
@@ -20,6 +22,11 @@ import { CloudProvider } from '../providers/cloud/cloud.provider';
 import type { CloudWebhookBody } from '../providers/cloud/cloud.types';
 import { InboundIngestService } from './inbound-ingest.service';
 import { normalizeCloudWebhook } from './inbound-normalizer';
+import {
+  FOREIGN_CLOUD_CHANGES,
+  splitCloudWebhook,
+  type ForeignCloudChange,
+} from './cloud-webhook-routing';
 
 /**
  * Meta Cloud webhook.
@@ -51,6 +58,8 @@ export class CloudWebhookController {
   constructor(
     @Inject(WHATSAPP_PROVIDER) private readonly provider: WhatsappProvider,
     private readonly ingest: InboundIngestService,
+    // Optional: the webhook works without anyone listening for other numbers.
+    @Optional() private readonly events?: EventEmitter2,
   ) {}
 
   private get cloud(): CloudProvider | null {
@@ -146,7 +155,16 @@ export class CloudWebhookController {
     // and `normalizeCloudWebhook`, which can throw on a payload shape Meta has
     // not sent us before.
     try {
-      const events = normalizeCloudWebhook(readBody(req));
+      // Only Rabotka's own number reaches the bot. A business's WhatsApp
+      // number linked for CV import arrives here too, and must never be
+      // answered or marked read from here: it goes to its own handler.
+      const { own, foreign } = splitCloudWebhook(
+        readBody(req),
+        cloud.phoneNumberId,
+      );
+      if (foreign.length > 0) await this.handOver(foreign);
+
+      const events = normalizeCloudWebhook(own);
       if (events.length === 0) return;
 
       await this.ingest.ingest(events, req.requestId);
@@ -156,6 +174,24 @@ export class CloudWebhookController {
           `acknowledged anyway to prevent a replay: ${
             err instanceof Error ? err.message : String(err)
           }`,
+      );
+    }
+  }
+
+  /**
+   * Changes for another number or account than Rabotka's: handed to their
+   * listeners (the WhatsApp CV import), or dropped when nobody listens. A
+   * listener's failure is logged, never turned into a retry from Meta.
+   */
+  private async handOver(changes: ForeignCloudChange[]): Promise<void> {
+    if (!this.events) return;
+    try {
+      await this.events.emitAsync(FOREIGN_CLOUD_CHANGES, changes);
+    } catch (err) {
+      this.logger.error(
+        `Cloud webhook: handling ${changes.length} change(s) for other numbers failed: ${
+          err instanceof Error ? err.message : String(err)
+        }`,
       );
     }
   }

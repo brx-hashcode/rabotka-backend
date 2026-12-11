@@ -31,6 +31,7 @@ import { TeamModule } from './team/team.module';
 import { HrExportsModule } from './hr-exports/hr-exports.module';
 import { LinkedinModule } from './linkedin/linkedin.module';
 import { MailboxModule } from './mailbox/mailbox.module';
+import { WhatsappCvModule } from './whatsapp-cv/whatsapp-cv.module';
 import { AdminBusinessController } from './admin/admin-business.controller';
 import { AdminBusinessService } from './admin/admin-business.service';
 import { CandidateNotesModule } from './candidate-notes/candidate-notes.module';
@@ -69,6 +70,7 @@ import { DemoRequestModule } from './demo-request/demo-request.module';
     TeamModule,
     CandidateNotesModule,
     MailboxModule,
+    WhatsappCvModule,
     LinkedinModule,
     HrExportsModule,
     DemoRequestModule,

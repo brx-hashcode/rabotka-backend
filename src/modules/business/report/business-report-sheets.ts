@@ -40,6 +40,7 @@ const SOURCE_LABEL: Record<string, string> = {
   jora: 'Jora',
   'import-device': 'CV importés',
   'import-gmail': 'CV importés (messagerie)',
+  'import-whatsapp': 'CV importés (WhatsApp)',
   'import-sheet': 'Fichier Excel importé',
 };
 

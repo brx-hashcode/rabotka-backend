@@ -40,6 +40,7 @@ export function planView(
     recruitersLimit: p.recruiters_limit,
     reviewersLimit: p.reviewers_limit,
     mailboxesLimit: p.mailboxes_limit,
+    whatsappNumbersLimit: p.whatsapp_numbers_limit,
     includesPreselection: p.includes_preselection,
     priorityVisibility: p.priority_visibility,
     linkedinPosting: p.linkedin_posting,
@@ -71,6 +72,7 @@ export function planData(dto: {
   recruitersLimit?: number | null;
   reviewersLimit?: number | null;
   mailboxesLimit?: number | null;
+  whatsappNumbersLimit?: number | null;
   includesPreselection?: boolean;
   priorityVisibility?: boolean;
   linkedinPosting?: boolean;
@@ -100,6 +102,7 @@ export function planData(dto: {
     recruiters_limit: dto.recruitersLimit,
     reviewers_limit: dto.reviewersLimit,
     mailboxes_limit: dto.mailboxesLimit,
+    whatsapp_numbers_limit: dto.whatsappNumbersLimit,
     includes_preselection: dto.includesPreselection,
     priority_visibility: dto.priorityVisibility,
     linkedin_posting: dto.linkedinPosting,

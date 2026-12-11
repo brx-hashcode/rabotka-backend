@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   InternalServerErrorException,
@@ -37,6 +38,8 @@ import {
 } from './cv-chat-report';
 import { CvScreeningService } from './cv-screening.service';
 import { callerOf, MailboxService } from '../mailbox/mailbox.service';
+import { WhatsappNumbersService } from '../whatsapp-cv/whatsapp-numbers.service';
+import { MAX_PICKED_CVS } from '../whatsapp-cv/whatsapp-cv-files';
 import { CvChatService, OffTopicError } from './cv-chat.service';
 import {
   CvCompareService,
@@ -71,7 +74,29 @@ export class CvScreeningController {
     private readonly chat: CvChatService,
     private readonly compare: CvCompareService,
     private readonly mailboxes: MailboxService,
+    private readonly whatsapp: WhatsappNumbersService,
   ) {}
+
+  /**
+   * The CVs ticked in a mailbox and in a WhatsApp number, read into files:
+   * five at most, from both together.
+   */
+  private async picked(
+    req: ProfileAuthenticatedRequest,
+    dto: Pick<CreateCvScreeningDto, 'mailAttachments' | 'whatsappFiles'>,
+  ) {
+    const mail = dto.mailAttachments ?? [];
+    const whatsapp = dto.whatsappFiles ?? [];
+    if (mail.length + whatsapp.length > MAX_PICKED_CVS) {
+      throw new BadRequestException(
+        `${MAX_PICKED_CVS} CV au plus depuis votre messagerie et WhatsApp.`,
+      );
+    }
+    const caller = callerOf(req.user);
+    const fromMail = await this.mailboxes.download(caller, mail);
+    const fromWhatsapp = await this.whatsapp.download(caller, whatsapp);
+    return [...fromMail, ...fromWhatsapp];
+  }
 
   @Post()
   // Reaches candidates or uses the plan: only once the organisation is approved.
@@ -86,22 +111,19 @@ export class CvScreeningController {
   @ApiOperation({
     summary: 'Upload CVs for one job; the AI reads and ranks them',
     description:
-      'Multipart: `files` (PDF, DOCX, JPG, PNG, WEBP) and/or `mailAttachments` (CVs ticked in a connected mailbox, read from it here), plus `offerId` or `jobTitle` and `jobText`. Takes the CVs from the plan’s « CV inclus » at once; the ones that cannot be read are given back.',
+      'Multipart: `files` (PDF, DOCX, JPG, PNG, WEBP), `mailAttachments` (CVs ticked in a connected mailbox) and/or `whatsappFiles` (CVs received on a connected WhatsApp number), read here, plus `offerId` or `jobTitle` and `jobText`. Takes the CVs from the plan’s « CV inclus » at once; the ones that cannot be read are given back.',
   })
   async create(
     @Req() req: ProfileAuthenticatedRequest,
     @UploadedFiles() files: Express.Multer.File[] | undefined,
     @Body() dto: CreateCvScreeningDto,
   ) {
-    const { mailAttachments, ...job } = dto;
+    const { mailAttachments, whatsappFiles, ...job } = dto;
     // Same checks as an upload: the plan's limits, the file types, the quota.
-    const fromMail = await this.mailboxes.download(
-      callerOf(req.user),
-      mailAttachments ?? [],
-    );
+    const picked = await this.picked(req, { mailAttachments, whatsappFiles });
     return this.screenings.create(
       req.user.profileId,
-      [...(files ?? []), ...fromMail],
+      [...(files ?? []), ...picked],
       job,
     );
   }
@@ -121,7 +143,7 @@ export class CvScreeningController {
     summary:
       'Add CVs to a screening opened by hand (a batch sent in several requests)',
     description:
-      'Multipart: `files` and/or `mailAttachments`. Charged on the plan’s « CV inclus » per request; the plan’s CVs per analysis count for the whole screening.',
+      'Multipart: `files`, `mailAttachments` and/or `whatsappFiles`. Charged on the plan’s « CV inclus » per request; the plan’s CVs per analysis count for the whole screening.',
   })
   async addFiles(
     @Req() req: ProfileAuthenticatedRequest,
@@ -129,13 +151,10 @@ export class CvScreeningController {
     @UploadedFiles() files: Express.Multer.File[] | undefined,
     @Body() dto: AddCvScreeningFilesDto,
   ) {
-    const fromMail = await this.mailboxes.download(
-      callerOf(req.user),
-      dto.mailAttachments ?? [],
-    );
+    const picked = await this.picked(req, dto);
     return this.screenings.addFiles(req.user.profileId, id, [
       ...(files ?? []),
-      ...fromMail,
+      ...picked,
     ]);
   }
 

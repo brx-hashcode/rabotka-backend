@@ -4,6 +4,7 @@ import { AuthModule } from '../../auth/auth.module';
 import { MailModule } from '../../mail/mail.module';
 import { CvScreeningModule } from '../cv-screening/cv-screening.module';
 import { MailboxModule } from '../mailbox/mailbox.module';
+import { WhatsappCvModule } from '../whatsapp-cv/whatsapp-cv.module';
 import { AnswerFilesModule } from '../../answer-files/answer-files.module';
 import { BusinessSubscriptionModule } from '../subscription/business-subscription.module';
 import {
@@ -63,8 +64,9 @@ import { ReferrersService } from './referrers.service';
     AuthModule,
     MailModule,
     CvScreeningModule,
-    // The CVs a business imports from its mailbox.
+    // The CVs a business imports from its mailbox, and from WhatsApp.
     MailboxModule,
+    WhatsappCvModule,
     // « Fichier » answers sent with an application.
     AnswerFilesModule,
     BusinessSubscriptionModule,

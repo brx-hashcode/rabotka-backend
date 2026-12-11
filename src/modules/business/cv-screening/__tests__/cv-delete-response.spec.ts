@@ -5,6 +5,7 @@ import { BusinessProfileGuard } from '../../../auth/guards/business-profile.guar
 import { KycVerifiedGuard } from '../../../auth/guards/kyc-verified.guard';
 import { ProfileAuthGuard } from '../../../auth/guards/profile-auth.guard';
 import { MailboxService } from '../../mailbox/mailbox.service';
+import { WhatsappNumbersService } from '../../whatsapp-cv/whatsapp-numbers.service';
 import { CvChatService } from '../cv-chat.service';
 import { CvCompareService } from '../cv-compare.service';
 import { CvRemovalController } from '../cv-removal.controller';
@@ -45,6 +46,7 @@ describe('CV deletions over HTTP', () => {
         { provide: CvChatService, useValue: {} },
         { provide: CvCompareService, useValue: {} },
         { provide: MailboxService, useValue: {} },
+        { provide: WhatsappNumbersService, useValue: {} },
       ],
     })
       .overrideGuard(ProfileAuthGuard)

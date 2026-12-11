@@ -13,6 +13,7 @@ const OPEN_TO_BLOCKED_BUSINESS = [
   'modules/business/cv-screening/cv-removal.controller.ts:CvRemovalController',
   'modules/business/linkedin/linkedin.controller.ts:LinkedinController.disconnect',
   'modules/business/mailbox/mailbox.controller.ts:MailboxController.disconnect',
+  'modules/business/whatsapp-cv/whatsapp-numbers.controller.ts:WhatsappNumbersController.disconnect',
   'modules/business/team/team.controller.ts:TeamController.remove',
 ];
 

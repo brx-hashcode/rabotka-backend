@@ -7,6 +7,7 @@ import {
 import { QueueService } from '../../../common/services/queue/queue.service';
 import { CvRescoreService } from './cv-rescore.service';
 import { CvRetentionService } from './cv-retention.service';
+import { WhatsappNumbersService } from '../whatsapp-cv/whatsapp-numbers.service';
 import {
   CV_READING_RETRY,
   CvScreeningService,
@@ -33,6 +34,8 @@ export class CvScreeningScheduler implements OnModuleInit {
     private readonly rescoring: CvRescoreService,
     // « Fichier » answers follow the CVs' retention, on the same hourly sweep.
     @Optional() private readonly answerFiles?: AnswerFilesService,
+    // References to files received on WhatsApp go when Meta drops the media.
+    @Optional() private readonly whatsapp?: WhatsappNumbersService,
   ) {}
 
   async onModuleInit(): Promise<void> {
@@ -62,6 +65,10 @@ export class CvScreeningScheduler implements OnModuleInit {
         const files = (await this.answerFiles?.sweep()) ?? 0;
         if (files > 0) {
           this.logger.log(`Answer files: ${files} purged`);
+        }
+        const received = (await this.whatsapp?.sweep()) ?? 0;
+        if (received > 0) {
+          this.logger.log(`WhatsApp CV references: ${received} expired`);
         }
         const told = await this.retention.announce();
         if (told > 0) {
