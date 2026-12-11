@@ -64,6 +64,7 @@ import {
 } from './refuse-closed-offer';
 import { statusForSeats, takenSeats } from '../../job-offer/utils/offer-seats';
 import { feedSite, jobsFeedXml } from './job-feed';
+import { jobsExport } from './jobs-export';
 import { SystemConfigService } from '../../system-config/system-config.service';
 import { BUSINESS_CATEGORY_LABELS } from '../business-catalog';
 import { writtenIn } from '../output-language';
@@ -373,6 +374,42 @@ export class CareersService {
       company: this.companyView(business),
       offers: offers.map((o) => this.offerView(o, now)),
     };
+  }
+
+  /**
+   * The same open offers as the careers page, for an integrator: the stable
+   * shape of `jobs-export.ts`, written as JSON, YAML or CSV by the controller.
+   */
+  async jobsExport(slug: string) {
+    const business = await this.business(slug);
+    const offers = await this.prisma.jobOffer.findMany({
+      where: this.openOffers(business.profile_id),
+      orderBy: { created_at: 'desc' },
+      select: CARD_SELECT,
+    });
+    return jobsExport(
+      { name: business.name, slug: business.public_slug as string },
+      offers.map((o) => ({
+        reference: o.reference,
+        title: o.title,
+        summary: offerSummary(o.description),
+        description: o.description,
+        employmentType: o.employment_type,
+        category: o.category?.name ?? null,
+        city: o.city,
+        countryCode: o.country_code,
+        country: o.country_name,
+        remote: o.is_remote,
+        positions: o.quantity,
+        amount: o.amount === null ? null : Number(o.amount),
+        currency: o.currency,
+        paymentFlow: o.payment_flow,
+        publishedAt: (o.approved_at ?? o.created_at).toISOString(),
+        closesAt: o.scheduled_at?.toISOString() ?? null,
+      })),
+      businessSiteUrl(),
+      new Date(),
+    );
   }
 
   async offer(slug: string, reference: string) {
