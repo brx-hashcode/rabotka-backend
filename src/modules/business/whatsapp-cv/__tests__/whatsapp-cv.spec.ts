@@ -11,6 +11,7 @@ import { MailboxCrypto } from '../../mailbox/mailbox-crypto';
 import { GraphError, isMetaMediaUrl } from '../meta-graph.client';
 import { fileNameOf, receivedCvFiles } from '../whatsapp-cv-files';
 import {
+  WHATSAPP_CV_IMPORT_OPEN,
   WhatsappNumbersService,
   webhookCallback,
 } from '../whatsapp-numbers.service';
@@ -236,6 +237,8 @@ describe('WhatsappNumbersService', () => {
       download: jest.fn().mockResolvedValue(PDF),
     };
     if (service.graph) service.graph = graph as never;
+    // The import's behaviour once open; `closed` below covers the switch.
+    service.open = true;
     return { service, prisma, subscriptions, graph };
   }
 
@@ -270,6 +273,66 @@ describe('WhatsappNumbersService', () => {
     imported_at: null,
     number: number(),
     ...over,
+  });
+
+  describe('closed', () => {
+    it('is closed for now: hidden, refused, nothing recorded', async () => {
+      expect(WHATSAPP_CV_IMPORT_OPEN).toBe(false);
+      const { service, prisma } = make();
+      service.open = false;
+      prisma.businessWhatsappNumber.findMany.mockResolvedValue([number()]);
+      prisma.businessWhatsappNumber.findFirst.mockResolvedValue(number());
+      prisma.businessWhatsappNumber.findUnique.mockResolvedValue(number());
+
+      expect(service.available).toBe(false);
+      expect(await service.list({ profileId: 'p' })).toMatchObject({
+        available: false,
+        appId: null,
+        configId: null,
+      });
+      await expect(
+        service.connect(
+          { profileId: 'p' },
+          { code: 'c', wabaId: 'waba-1', phoneNumberId: 'pn-1' },
+        ),
+      ).rejects.toBeInstanceOf(ServiceUnavailableException);
+      await expect(
+        service.files({ profileId: 'p' }, 'n-1'),
+      ).rejects.toBeInstanceOf(ServiceUnavailableException);
+      await expect(
+        service.preview({ profileId: 'p' }, 'n-1', 'f-1'),
+      ).rejects.toBeInstanceOf(ServiceUnavailableException);
+      await expect(
+        service.download({ profileId: 'p' }, [{ fileId: 'f-1' }]),
+      ).rejects.toBeInstanceOf(ServiceUnavailableException);
+      // An analysis without WhatsApp files is not affected.
+      await expect(service.download({ profileId: 'p' }, [])).resolves.toEqual(
+        [],
+      );
+
+      await service.onForeignChanges([
+        {
+          field: 'messages',
+          value: {
+            metadata: { phone_number_id: 'pn-1' },
+            messages: [
+              {
+                id: 'w1',
+                from: '242060000002',
+                timestamp: '1765000000',
+                type: 'document',
+                document: {
+                  id: 'm1',
+                  mime_type: 'application/pdf',
+                  filename: 'CV.pdf',
+                },
+              },
+            ],
+          },
+        } as never,
+      ]);
+      expect(prisma.whatsappCvFile.createMany).not.toHaveBeenCalled();
+    });
   });
 
   describe('availability', () => {

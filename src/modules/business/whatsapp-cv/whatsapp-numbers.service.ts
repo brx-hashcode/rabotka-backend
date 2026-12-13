@@ -64,6 +64,17 @@ const OFFBOARDING_EVENTS = new Set([
   'ACCOUNT_OFFBOARDED',
 ]);
 
+/**
+ * Closed on 2026-12-13 at the user's request: the import is hidden from every
+ * business (no card, no « depuis WhatsApp » in the CV pickers, nothing
+ * recorded from the webhooks) but its code and tables stay. Set to true to
+ * open it again.
+ */
+export const WHATSAPP_CV_IMPORT_OPEN = false;
+
+const CLOSED_MESSAGE =
+  'L’import de CV depuis WhatsApp n’est pas disponible pour le moment.';
+
 export const NOT_YOURS =
   'Ce numéro WhatsApp n’est pas partagé avec l’équipe : seule la personne qui l’a connecté peut voir ses CV.';
 
@@ -127,6 +138,8 @@ export class WhatsappNumbersService {
   private readonly callback: { url: string; verifyToken: string } | null;
   /** Replaced in the tests. */
   graph: MetaGraphClient | null = null;
+  /** WHATSAPP_CV_IMPORT_OPEN; replaced in the tests. */
+  open = WHATSAPP_CV_IMPORT_OPEN;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -160,9 +173,15 @@ export class WhatsappNumbersService {
     }
   }
 
-  /** Whether a number can be connected: Meta's app and the sealing key are set. */
+  /** Whether a number can be connected: the import is open, Meta's app and the sealing key are set. */
   get available(): boolean {
-    return Boolean(this.crypto && this.graph && this.appId && this.configId);
+    return Boolean(
+      this.open && this.crypto && this.graph && this.appId && this.configId,
+    );
+  }
+
+  private mustBeOpen(): void {
+    if (!this.open) throw new ServiceUnavailableException(CLOSED_MESSAGE);
   }
 
   // ── Connections ──────────────────────────────────────────────────────
@@ -365,6 +384,7 @@ export class WhatsappNumbersService {
 
   /** The CVs a number received in the last 30 days, newest first. */
   async files(caller: MailboxCaller, id: string, page?: string) {
+    this.mustBeOpen();
     const row = await this.owned(caller, id);
     const skip = Math.max(0, Math.min(Number(page) || 0, 10_000));
     const files = await this.prisma.whatsappCvFile.findMany({
@@ -391,6 +411,7 @@ export class WhatsappNumbersService {
 
   /** One file, to look at before ticking it: fetched from Meta, never stored. */
   async preview(caller: MailboxCaller, id: string, fileId: string) {
+    this.mustBeOpen();
     const row = await this.owned(caller, id);
     const file = await this.prisma.whatsappCvFile.findFirst({
       where: { id: fileId, number_id: row.id },
@@ -421,6 +442,7 @@ export class WhatsappNumbersService {
     refs: WhatsappFileRef[],
   ): Promise<CvUpload[]> {
     if (refs.length === 0) return [];
+    this.mustBeOpen();
     if (refs.length > MAX_WHATSAPP_FILES) {
       throw new BadRequestException(
         `${MAX_WHATSAPP_FILES} CV au plus depuis WhatsApp.`,
@@ -584,6 +606,8 @@ export class WhatsappNumbersService {
   }
 
   private async record(change: ForeignCloudChange): Promise<number> {
+    // Closed: nothing a business's number receives is kept.
+    if (!this.open) return 0;
     const phoneNumberId = change.value.metadata?.phone_number_id;
     if (!phoneNumberId || !change.value.messages?.length) return 0;
     const row = await this.prisma.businessWhatsappNumber.findUnique({
