@@ -5,6 +5,7 @@ import { AuthModule } from '../../auth/auth.module';
 import { LlmModule } from '../../rag/llm/llm.module';
 import { BusinessSubscriptionModule } from '../subscription/business-subscription.module';
 import { MailboxModule } from '../mailbox/mailbox.module';
+import { WhatsappCvModule } from '../whatsapp-cv/whatsapp-cv.module';
 import { CvScreeningController } from './cv-screening.controller';
 import { MailModule } from '../../mail/mail.module';
 import { CvGridController } from './cv-grid.controller';
@@ -28,6 +29,7 @@ import { CvCompareService } from './cv-compare.service';
     LlmModule,
     BusinessSubscriptionModule,
     MailboxModule,
+    WhatsappCvModule,
     AnswerFilesModule,
     MailModule,
   ],

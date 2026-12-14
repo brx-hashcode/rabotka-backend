@@ -26,10 +26,12 @@ import { BusinessContractModule } from './contract/business-contract.module';
 import { BusinessReportController } from './report/business-report.controller';
 import { BusinessReportService } from './report/business-report.service';
 import { CareersModule } from './careers/careers.module';
+import { ImportsModule } from './imports/imports.module';
 import { TeamModule } from './team/team.module';
 import { HrExportsModule } from './hr-exports/hr-exports.module';
 import { LinkedinModule } from './linkedin/linkedin.module';
 import { MailboxModule } from './mailbox/mailbox.module';
+import { WhatsappCvModule } from './whatsapp-cv/whatsapp-cv.module';
 import { AdminBusinessController } from './admin/admin-business.controller';
 import { AdminBusinessService } from './admin/admin-business.service';
 import { CandidateNotesModule } from './candidate-notes/candidate-notes.module';
@@ -64,9 +66,11 @@ import { DemoRequestModule } from './demo-request/demo-request.module';
     ApplicantScoreModule,
     BusinessContractModule,
     CareersModule,
+    ImportsModule,
     TeamModule,
     CandidateNotesModule,
     MailboxModule,
+    WhatsappCvModule,
     LinkedinModule,
     HrExportsModule,
     DemoRequestModule,

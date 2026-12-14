@@ -30,6 +30,8 @@ const LOGGED: RegExp[] = [
 const NOT_LOGGED: RegExp[] = [
   /^\/business\/me\/member$/,
   /^\/business\/me\/offer-drafts$/,
+  // Reading a spreadsheet before importing it: nothing changes.
+  /^\/business\/me\/imports\/.+\/preview$/,
   /\/chat$/,
 ];
 

@@ -1,5 +1,6 @@
 import { ExternalApplicationOrigin, Prisma } from '@prisma/client';
 import type { PrismaService } from '../../../common/services/prisma/prisma.service';
+import { SHEET_IMPORT_SOURCE } from '../imports/sheet-import-source';
 
 /** What a CV analysis read of the candidate (`CvCandidate`): only what is used here. */
 type ReadContact = {
@@ -35,13 +36,20 @@ export async function fillImportedContact(
   if (!read) return;
   const application = await prisma.externalApplication.findFirst({
     where: { cv_resume_id: resumeId, origin: ExternalApplicationOrigin.IMPORT },
-    select: { id: true, job_offer_id: true, email: true, phone: true },
+    select: {
+      id: true,
+      job_offer_id: true,
+      email: true,
+      phone: true,
+      source: true,
+    },
   });
   if (!application) return;
 
   const data: Prisma.ExternalApplicationUpdateInput = {};
   const name = read.name?.trim();
-  if (name) {
+  // A spreadsheet's row came with its name, as the business wrote it.
+  if (name && application.source !== SHEET_IMPORT_SOURCE) {
     const { first, last } = splitName(name);
     data.first_name = first;
     data.last_name = last;

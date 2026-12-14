@@ -18,6 +18,13 @@ import { PrismaService } from '../../../common/services/prisma/prisma.service';
 import { REDIS_CONNECTION } from '../../../common/services/redis/redis.constants';
 import { BusinessSubscriptionService } from '../subscription/business-subscription.service';
 import { personOf } from '../linkedin/linkedin.service';
+import {
+  mayManageOthers,
+  mayRead,
+  teamNames,
+  teamRoleOf,
+  type TeamRole,
+} from '../team-access';
 import type { CvUpload } from '../cv-screening/cv-screening.service';
 import { cvFileType } from '../cv-screening/cv-files';
 import { MAX_MAIL_ATTACHMENTS } from './cv-attachments';
@@ -88,22 +95,6 @@ const FAILED_LOGINS_TTL_S = 3600;
 /** A mailbox someone else in the team connected and did not share. */
 export const NOT_YOURS =
   'Cette messagerie n’est pas partagée avec l’équipe : seule la personne qui l’a connectée peut la lire.';
-
-/** Who the caller is in the team: the account holder, or a member's role. */
-type TeamRole = 'HOLDER' | 'ADMIN' | 'RECRUITER' | 'REVIEWER';
-
-/**
- * Whether the caller reads a mailbox: its own, or one shared with the team
- * — but not as an Évaluateur, who runs no CV analysis.
- */
-function mayRead(
-  box: { person: string; shared: boolean },
-  person: string,
-  role: TeamRole | null,
-): boolean {
-  if (box.person === person) return true;
-  return box.shared && role !== null && role !== 'REVIEWER';
-}
 
 export const RECONNECT_MESSAGE =
   'Votre messagerie refuse le mot de passe enregistré : connectez-la de nouveau.';
@@ -226,41 +217,23 @@ export class MailboxService {
           // Its own, or shared with the team: « Analyse de CV » opens it.
           canRead: mayRead(r, person, role),
           connectedBy: mine ? null : (names.get(r.person) ?? null),
-          canDisconnect: mine || role === 'HOLDER' || role === 'ADMIN',
+          canDisconnect: mine || mayManageOthers(role),
         };
       }),
     };
   }
 
   /** The names of the people who connected mailboxes (the holder's too). */
-  private async names(businessId: string, persons: string[]) {
-    const ids = persons.filter((p) => p !== personOf(undefined));
-    const members = await this.prisma.businessMember.findMany({
-      where: {
-        business_id: businessId,
-        OR: [{ id: { in: ids } }, { is_owner: true }],
-      },
-      select: { id: true, name: true, is_owner: true },
-    });
-    const names = new Map<string, string>();
-    for (const m of members) {
-      names.set(m.id, m.name);
-      if (m.is_owner) names.set(personOf(undefined), m.name);
-    }
-    return names;
+  private names(businessId: string, persons: string[]) {
+    return teamNames(this.prisma, businessId, persons);
   }
 
   /** The caller in the team: the holder (no member), or its role; null when removed. */
-  private async roleOf(
+  private roleOf(
     businessId: string,
     memberId?: string,
   ): Promise<TeamRole | null> {
-    if (!memberId) return 'HOLDER';
-    const member = await this.prisma.businessMember.findFirst({
-      where: { id: memberId, business_id: businessId, removed_at: null },
-      select: { role: true },
-    });
-    return member?.role ?? null;
+    return teamRoleOf(this.prisma, businessId, memberId);
   }
 
   /**
@@ -458,7 +431,7 @@ export class MailboxService {
     if (!box) throw new NotFoundException('Messagerie introuvable.');
     if (box.person !== personOf(caller.memberId)) {
       const role = await this.roleOf(businessId, caller.memberId);
-      if (role !== 'HOLDER' && role !== 'ADMIN') {
+      if (!mayManageOthers(role)) {
         throw new ForbiddenException(
           'Seuls la personne qui l’a connectée, le titulaire du compte et les administrateurs peuvent déconnecter cette messagerie.',
         );

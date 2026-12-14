@@ -185,6 +185,17 @@ export class CreateBusinessPlanDto {
   @Max(50)
   mailboxesLimit?: number | null;
 
+  @ApiPropertyOptional({
+    nullable: true,
+    description:
+      'WhatsApp Business numbers the team may connect to import the CVs they receive. Null: unlimited; 0: none',
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(50)
+  whatsappNumbersLimit?: number | null;
+
   @ApiPropertyOptional()
   @IsOptional()
   @IsBoolean()

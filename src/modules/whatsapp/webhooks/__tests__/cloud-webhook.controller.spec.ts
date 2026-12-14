@@ -174,6 +174,159 @@ describe('CloudWebhookController', () => {
       expect(ingest.ingest).not.toHaveBeenCalled();
     });
 
+    describe('while Twilio is the provider', () => {
+      const config = {
+        get: (k: string) =>
+          ({
+            WHATSAPP_CLOUD_APP_SECRET: CONFIG.appSecret,
+            WHATSAPP_CLOUD_VERIFY_TOKEN: CONFIG.verifyToken,
+            WHATSAPP_CLOUD_PHONE_NUMBER_ID: CONFIG.phoneNumberId,
+          })[k],
+      };
+      const events = { emitAsync: jest.fn().mockResolvedValue([]) };
+      const make = () => {
+        ingest = { ingest: jest.fn().mockResolvedValue(undefined) };
+        events.emitAsync.mockClear();
+        return new CloudWebhookController(
+          new TwilioProvider({
+            isConfigured: () => true,
+          } as unknown as TwilioService),
+          ingest as never,
+          events as never,
+          config as never,
+        );
+      };
+      const body = (phoneNumberId: string) =>
+        Buffer.from(
+          JSON.stringify({
+            entry: [
+              {
+                id: 'waba-x',
+                changes: [
+                  {
+                    field: 'messages',
+                    value: {
+                      metadata: { phone_number_id: phoneNumberId },
+                      messages: [PAYLOAD.entry[0].changes[0].value.messages[0]],
+                    },
+                  },
+                ],
+              },
+            ],
+          }),
+          'utf8',
+        );
+
+      it('accepts the handshake of a business account’s callback', () => {
+        expect(
+          make().verify('subscribe', CONFIG.verifyToken, 'challenge-1'),
+        ).toBe('challenge-1');
+        expect(() => make().verify('subscribe', 'wrong', 'c')).toThrow(
+          ForbiddenException,
+        );
+      });
+
+      it('hands a business’s number over', async () => {
+        const raw = body('biz-number');
+        await make().receive(
+          makeReq(raw, { 'x-hub-signature-256': sign(raw) }),
+        );
+        expect(events.emitAsync).toHaveBeenCalledWith(
+          'whatsapp.cloud.foreign-changes',
+          [expect.objectContaining({ wabaId: 'waba-x', field: 'messages' })],
+        );
+        expect(ingest.ingest).not.toHaveBeenCalled();
+      });
+
+      it('still drops Rabotka’s own number, and checks the signature', async () => {
+        const controller = make();
+        const raw = body(CONFIG.phoneNumberId);
+        await controller.receive(
+          makeReq(raw, { 'x-hub-signature-256': sign(raw) }),
+        );
+        expect(ingest.ingest).not.toHaveBeenCalled();
+        expect(events.emitAsync).not.toHaveBeenCalled();
+        await expect(
+          controller.receive(
+            makeReq(body('biz-number'), { 'x-hub-signature-256': sign(raw) }),
+          ),
+        ).rejects.toBeInstanceOf(ForbiddenException);
+      });
+    });
+
+    it('never gives a business’s number to the bot: it is handed over instead', async () => {
+      // A business linked its WhatsApp Business number to import CVs: its
+      // candidates' messages must not be answered by Rabotka's bot.
+      const events = { emitAsync: jest.fn().mockResolvedValue([]) };
+      ingest = { ingest: jest.fn().mockResolvedValue(undefined) };
+      const controller = new CloudWebhookController(
+        new CloudProvider(CONFIG),
+        ingest as never,
+        events as never,
+      );
+      const foreign = Buffer.from(
+        JSON.stringify({
+          entry: [
+            {
+              id: 'waba-biz',
+              changes: [
+                {
+                  field: 'messages',
+                  value: {
+                    metadata: { phone_number_id: 'biz-number' },
+                    messages: [PAYLOAD.entry[0].changes[0].value.messages[0]],
+                  },
+                },
+              ],
+            },
+          ],
+        }),
+        'utf8',
+      );
+      await controller.receive(
+        makeReq(foreign, { 'x-hub-signature-256': sign(foreign) }),
+      );
+      expect(ingest.ingest).not.toHaveBeenCalled();
+      expect(events.emitAsync).toHaveBeenCalledWith(
+        'whatsapp.cloud.foreign-changes',
+        [expect.objectContaining({ wabaId: 'waba-biz', field: 'messages' })],
+      );
+    });
+
+    it('still gives Rabotka’s own number to the bot, and hands nothing over', async () => {
+      const events = { emitAsync: jest.fn().mockResolvedValue([]) };
+      ingest = { ingest: jest.fn().mockResolvedValue(undefined) };
+      const controller = new CloudWebhookController(
+        new CloudProvider(CONFIG),
+        ingest as never,
+        events as never,
+      );
+      const own = Buffer.from(
+        JSON.stringify({
+          entry: [
+            {
+              id: 'waba-own',
+              changes: [
+                {
+                  field: 'messages',
+                  value: {
+                    metadata: { phone_number_id: CONFIG.phoneNumberId },
+                    messages: [PAYLOAD.entry[0].changes[0].value.messages[0]],
+                  },
+                },
+              ],
+            },
+          ],
+        }),
+        'utf8',
+      );
+      await controller.receive(
+        makeReq(own, { 'x-hub-signature-256': sign(own) }),
+      );
+      expect(ingest.ingest).toHaveBeenCalledTimes(1);
+      expect(events.emitAsync).not.toHaveBeenCalled();
+    });
+
     it('accepts an unfamiliar but signed envelope without ingesting', async () => {
       const controller = cloud();
       const other = Buffer.from(JSON.stringify({ object: 'other' }), 'utf8');

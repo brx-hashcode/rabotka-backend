@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Query,
   Header,
   Body,
@@ -17,6 +18,7 @@ import {
 } from '@nestjs/common';
 import {
   FileFieldsInterceptor,
+  FileInterceptor,
   FilesInterceptor,
 } from '@nestjs/platform-express';
 import {
@@ -33,8 +35,11 @@ import { BusinessProfileGuard } from '../../auth/guards/business-profile.guard';
 import { KycVerifiedGuard } from '../../auth/guards/kyc-verified.guard';
 import { ProfileAuthGuard } from '../../auth/guards/profile-auth.guard';
 import { CareersService } from './careers.service';
+import { jobsExportCsv, jobsExportYaml } from './jobs-export';
 import { CandidateStatusService } from './candidate-status.service';
 import { callerOf, MailboxService } from '../mailbox/mailbox.service';
+import { WhatsappNumbersService } from '../whatsapp-cv/whatsapp-numbers.service';
+import { MAX_PICKED_CVS } from '../whatsapp-cv/whatsapp-cv-files';
 import {
   AnalyseExternalDto,
   ApplyDto,
@@ -139,6 +144,49 @@ export class CareersController {
     return this.careers.company(slug);
   }
 
+  // A business's open offers for an integrator, in the format they ask for.
+  // The same offers as its careers page; refreshed at most every 15 minutes.
+  @Public()
+  @Get(':slug/jobs.json')
+  @Header('Cache-Control', 'public, max-age=900')
+  @Throttle({ default: { limit: 60, ttl: 60_000 } })
+  @ApiOperation({
+    summary: "A business's open offers for an integrator (JSON)",
+  })
+  jobsJson(@Param('slug') slug: string) {
+    return this.careers.jobsExport(slug);
+  }
+
+  @Public()
+  @Get(':slug/jobs.yaml')
+  @Header('Content-Type', 'application/yaml; charset=utf-8')
+  @Header('Cache-Control', 'public, max-age=900')
+  @Throttle({ default: { limit: 60, ttl: 60_000 } })
+  @ApiOperation({
+    summary: "A business's open offers for an integrator (YAML)",
+  })
+  async jobsYaml(@Param('slug') slug: string) {
+    return jobsExportYaml(await this.careers.jobsExport(slug));
+  }
+
+  @Public()
+  @Get(':slug/jobs.csv')
+  @Header('Content-Type', 'text/csv; charset=utf-8')
+  @Header('Cache-Control', 'public, max-age=900')
+  @Throttle({ default: { limit: 60, ttl: 60_000 } })
+  @ApiOperation({ summary: "A business's open offers for an integrator (CSV)" })
+  async jobsCsv(
+    @Param('slug') slug: string,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const data = await this.careers.jobsExport(slug);
+    res.setHeader(
+      'Content-Disposition',
+      `inline; filename="${data.company.slug}-offres.csv"`,
+    );
+    return jobsExportCsv(data);
+  }
+
   @Public()
   @Get(':slug/offers/:reference')
   @Throttle({ default: { limit: 60, ttl: 60_000 } })
@@ -188,6 +236,7 @@ export class ExternalApplicationsController {
   constructor(
     private readonly careers: CareersService,
     private readonly mailboxes: MailboxService,
+    private readonly whatsapp: WhatsappNumbersService,
   ) {}
 
   @Get()
@@ -207,6 +256,25 @@ export class ExternalApplicationsController {
     @Res() res: Response,
   ): Promise<void> {
     sendPrivateFile(res, await this.careers.cvFile(req.user.profileId, id));
+  }
+
+  @Post(':id/cv')
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  @UseInterceptors(
+    FileInterceptor('file', { limits: { fileSize: MAX_CV_BYTES, files: 1 } }),
+  )
+  @ApiConsumes('multipart/form-data')
+  @ApiOperation({
+    summary:
+      'Add the CV of a candidate imported from a spreadsheet; read when the plan has CVs left',
+    description: 'Multipart: `file` (PDF, DOCX, JPG, PNG, WEBP).',
+  })
+  attachCv(
+    @Req() req: { user: { profileId: string } },
+    @Param('id', ParseUUIDPipe) id: string,
+    @UploadedFile() file: Express.Multer.File | undefined,
+  ) {
+    return this.careers.attachCv(req.user.profileId, id, file);
   }
 
   @Post('analyse')
@@ -244,23 +312,33 @@ export class ExternalApplicationsController {
     summary:
       'Import CVs into an offer: they are read and ranked with its candidates',
     description:
-      'Multipart: `offerId`, `files` (PDF, DOCX, JPG, PNG, WEBP) and/or `mailAttachments` (CVs ticked in a connected mailbox). Each uses one of the plan’s « CV inclus »; nobody is e-mailed on import.',
+      'Multipart: `offerId`, `files` (PDF, DOCX, JPG, PNG, WEBP), `mailAttachments` (CVs ticked in a connected mailbox) and/or `whatsappFiles` (CVs received on a connected WhatsApp number). Each uses one of the plan’s « CV inclus »; nobody is e-mailed on import.',
   })
   async import(
     @Req() req: { user: { profileId: string; memberId?: string } },
     @UploadedFiles() files: Express.Multer.File[] | undefined,
     @Body() dto: ImportCvsDto,
   ) {
-    const fromMail = await this.mailboxes.download(
-      callerOf(req.user),
-      dto.mailAttachments ?? [],
-    );
+    const mail = dto.mailAttachments ?? [];
+    const whatsapp = dto.whatsappFiles ?? [];
+    if (mail.length + whatsapp.length > MAX_PICKED_CVS) {
+      throw new BadRequestException(
+        `${MAX_PICKED_CVS} CV au plus depuis votre messagerie et WhatsApp.`,
+      );
+    }
+    const caller = callerOf(req.user);
+    const fromMail = await this.mailboxes.download(caller, mail);
+    const fromWhatsapp = await this.whatsapp.download(caller, whatsapp);
     return this.careers.importCvs(req.user.profileId, dto.offerId, [
       ...(files ?? []).map((f) => ({
         ...f,
         source: 'import-device' as const,
       })),
       ...fromMail.map((f) => ({ ...f, source: 'import-gmail' as const })),
+      ...fromWhatsapp.map((f) => ({
+        ...f,
+        source: 'import-whatsapp' as const,
+      })),
     ]);
   }
 

@@ -233,7 +233,7 @@ export class AiSignalsService {
   private async cvText(a: {
     cv_storage_key: string | null;
     cv_storage_bucket: string | null;
-    cv_mime_type: string;
+    cv_mime_type: string | null;
   }): Promise<string> {
     const { body } = await this.storage.download(a.cv_storage_key as string, {
       bucket: a.cv_storage_bucket ?? undefined,

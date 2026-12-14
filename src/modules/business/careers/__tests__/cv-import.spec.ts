@@ -247,6 +247,111 @@ describe('the contact an analysis read', () => {
     });
     expect(prisma.externalApplication.update).not.toHaveBeenCalled();
   });
+
+  it('keeps the name a spreadsheet gave, and fills only what is missing', async () => {
+    const prisma = prismaWith(
+      { ...imported, phone: '06 111 22 33', source: 'import-sheet' },
+      null,
+    );
+    await fillImportedContact(prisma as never, 'r1', {
+      name: 'Julien MBONGOLO',
+      email: 'julien@mail.cg',
+      phone: '+242 06 000 00 00',
+    });
+    expect(prisma.externalApplication.update).toHaveBeenCalledWith({
+      where: { id: 'a1' },
+      data: { email: 'julien@mail.cg' },
+    });
+  });
+});
+
+describe('adding the CV of a candidate imported from a spreadsheet', () => {
+  const withRow = (
+    row: Record<string, unknown> | null,
+    count = 1,
+    entitlements?: Record<string, unknown>,
+  ) => {
+    const t = setup(entitlements);
+    Object.assign(t.prisma.externalApplication, {
+      findFirst: jest.fn().mockResolvedValue(
+        row && {
+          id: 'a1',
+          job_offer_id: 'o1',
+          origin: ExternalApplicationOrigin.IMPORT,
+          cv_file_name: null,
+          job_offer: { title: 'Chauffeur', description: '' },
+          ...row,
+        },
+      ),
+      updateMany: jest.fn().mockResolvedValue({ count }),
+    });
+    return t as typeof t & {
+      prisma: { externalApplication: { updateMany: jest.Mock } };
+    };
+  };
+
+  it('stores it on the candidate and queues its analysis, telling nobody', async () => {
+    const { prisma, queueAdd, sendMail, service } = withRow({});
+    await expect(
+      service.attachCv('p1', 'a1', pdf('CV Grâce.pdf')),
+    ).resolves.toEqual({
+      id: 'a1',
+      hasCv: true,
+      cvFileName: 'CV Grâce.pdf',
+      cvMimeType: 'application/pdf',
+      analysisQueued: true,
+    });
+    expect(prisma.externalApplication.updateMany).toHaveBeenCalledWith({
+      where: { id: 'a1', cv_file_name: null },
+      data: expect.objectContaining({
+        cv_file_name: 'CV Grâce.pdf',
+        cv_storage_key: 'cv-key',
+        cv_size_bytes: 1000,
+      }),
+    });
+    expect(queueAdd.mock.calls[0][1]).toMatchObject({
+      kind: 'careers',
+      applicationId: 'a1',
+      offerId: 'o1',
+    });
+    expect(sendMail).not.toHaveBeenCalled();
+  });
+
+  it('keeps it unread when the plan has no CV left', async () => {
+    const { queueAdd, service } = withRow({}, 1, {
+      cvBatchMax: 10,
+      cvRemaining: 0,
+      cvFileMaxMb: 5,
+      trialLocked: [],
+    });
+    await expect(
+      service.attachCv('p1', 'a1', pdf('a.pdf')),
+    ).resolves.toMatchObject({ analysisQueued: false });
+    expect(queueAdd).not.toHaveBeenCalled();
+  });
+
+  it('refuses a candidate who has a CV, or applied themselves', async () => {
+    for (const row of [
+      { cv_file_name: 'cv.pdf' },
+      { origin: ExternalApplicationOrigin.CAREERS },
+    ]) {
+      const { storage, service } = withRow(row);
+      await expect(service.attachCv('p1', 'a1', pdf('a.pdf'))).rejects.toThrow(
+        BadRequestException,
+      );
+      expect(storage.upload).not.toHaveBeenCalled();
+    }
+  });
+
+  it('drops the file when another upload got there first', async () => {
+    const { storage, service } = withRow({}, 0);
+    await expect(service.attachCv('p1', 'a1', pdf('a.pdf'))).rejects.toThrow(
+      BadRequestException,
+    );
+    expect(storage.delete).toHaveBeenCalledWith('cv-key', {
+      bucket: 'kyc-bucket',
+    });
+  });
 });
 
 describe('deleting imported CVs', () => {

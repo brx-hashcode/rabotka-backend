@@ -239,7 +239,8 @@ export class CvRestoreService {
         kind: 'careers',
         key: a.cv_storage_key as string,
         bucket: a.cv_storage_bucket,
-        mimeType: a.cv_mime_type,
+        // Stored with its file (cv_storage_key is set).
+        mimeType: a.cv_mime_type as string,
         answers: a.answers,
         until: end,
       });

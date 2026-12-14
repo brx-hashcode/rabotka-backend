@@ -71,6 +71,14 @@ export class CloudProvider implements WhatsappProvider {
     this.client = new CloudClient(config);
   }
 
+  /**
+   * Rabotka's own number, as Meta names it. Webhooks for any other number
+   * (businesses' WhatsApp numbers linked for CV import) never reach the bot.
+   */
+  get phoneNumberId(): string {
+    return this.config.phoneNumberId;
+  }
+
   isConfigured(): boolean {
     // The zod schema already refused to boot without these; kept a real check
     // rather than `return true` so a future config path cannot bypass it.
