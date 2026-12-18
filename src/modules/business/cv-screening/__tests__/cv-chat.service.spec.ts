@@ -510,6 +510,9 @@ describe('CvChatService', () => {
       );
       await drain(service.answer(asked, new AbortController().signal));
       expect(llm.streamTurn.mock.calls[0][1].toolChoice).toBe('any');
+      // Asked in words too, for the models that cannot be forced.
+      const sent = llm.streamTurn.mock.calls[0][0] as { content: unknown }[];
+      expect(String(sent.at(-1)?.content)).toContain('afficher_graphique');
 
       llm.streamTurn.mockClear();
       const plain = await service.prepare(
@@ -520,6 +523,10 @@ describe('CvChatService', () => {
       );
       await drain(service.answer(plain, new AbortController().signal));
       expect(llm.streamTurn.mock.calls[0][1].toolChoice).toBeUndefined();
+      const plainSent = llm.streamTurn.mock.calls[0][0] as {
+        content: unknown;
+      }[];
+      expect(String(plainSent.at(-1)?.content)).toBe('Parle-t-elle anglais ?');
     });
 
     it('stops asking after a few rounds of charts', async () => {
