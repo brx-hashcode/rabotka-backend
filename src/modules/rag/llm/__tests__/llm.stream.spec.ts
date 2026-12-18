@@ -293,6 +293,32 @@ describe('LlmService.streamTurn', () => {
     ]);
   });
 
+  it.each([
+    ['claude-haiku-5-5', { tool_choice: 'any' }],
+    // Refuses a forced tool call with a 400: left to choose.
+    ['claude-sonnet-5-5', {}],
+  ])('binds %s with %j when a tool is required', async (model, choice) => {
+    const writing = jest.replaceProperty(TIER_CHAINS, 'writing', [
+      { provider: 'anthropic', model },
+    ]);
+    const factory = toolFactory([new AIMessageChunk({ content: 'ok' })]);
+    const service = new LlmService(
+      factory as never,
+      makeBreaker() as never,
+      config as never,
+    );
+
+    for await (const _ of service.streamTurn('hi', {
+      tier: 'writing',
+      tools: TOOLS as never,
+      toolChoice: 'any',
+    }))
+      void _;
+
+    writing.restore();
+    expect(factory.model.bindTools).toHaveBeenCalledWith(TOOLS, choice);
+  });
+
   it('fails fatal on a model that cannot call tools, rather than answering without them', async () => {
     const factory = toolFactory([], false);
     const service = new LlmService(

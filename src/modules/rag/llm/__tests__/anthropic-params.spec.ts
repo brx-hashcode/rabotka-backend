@@ -1,4 +1,4 @@
-import { anthropicParams } from '../model-factory.service';
+import { anthropicParams, forcesToolChoice } from '../model-factory.service';
 
 describe('anthropicParams', () => {
   it('leaves claude-haiku-4-5 as it was', () => {
@@ -23,4 +23,31 @@ describe('anthropicParams', () => {
       expect(params).not.toHaveProperty('thinking');
     },
   );
+});
+
+describe('forcesToolChoice', () => {
+  it.each([
+    'claude-sonnet-5-5',
+    'claude-opus-5-5',
+    'claude-fable-5-1',
+    'claude-fable-5-2',
+    'claude-mythos-5-2',
+  ])('lets %s choose: it refuses a forced tool call', (model) => {
+    expect(forcesToolChoice({ provider: 'anthropic', model })).toBe(false);
+  });
+
+  it.each([
+    'claude-haiku-5-5',
+    'claude-sonnet-5',
+    'claude-opus-5',
+    'claude-fable-5',
+  ])('forces %s', (model) => {
+    expect(forcesToolChoice({ provider: 'anthropic', model })).toBe(true);
+  });
+
+  it('forces the other providers', () => {
+    expect(forcesToolChoice({ provider: 'openai', model: 'gpt-6-luna' })).toBe(
+      true,
+    );
+  });
 });

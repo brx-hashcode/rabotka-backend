@@ -10,7 +10,7 @@ import type { BindToolsInput } from '@langchain/core/language_models/chat_models
 import type { Runnable } from '@langchain/core/runnables';
 import { LlmBreakerService } from './breaker.service';
 import { readNumber } from '../shared/config';
-import { LlmModelFactory } from './model-factory.service';
+import { forcesToolChoice, LlmModelFactory } from './model-factory.service';
 import {
   PROVIDER_API_KEY_ENV,
   PROVIDERS_REQUIRING_FLAT_CONTENT,
@@ -441,7 +441,11 @@ export class LlmService {
     input: BaseLanguageModelInput,
     options: LlmStreamOptions & {
       tools: BindToolsInput[];
-      /** « any »: the model must call one of the tools this turn. */
+      /**
+       * « any »: the model must call one of the tools this turn, where it can
+       * be made to ({@link forcesToolChoice}); elsewhere it chooses, so the
+       * caller also asks for the tool in words.
+       */
       toolChoice?: 'any';
     },
   ): AsyncGenerator<LlmStreamEvent> {
@@ -509,7 +513,9 @@ export class LlmService {
           }
           runnable = model.bindTools(
             options.tools,
-            options.toolChoice ? { tool_choice: options.toolChoice } : {},
+            options.toolChoice && forcesToolChoice(spec)
+              ? { tool_choice: options.toolChoice }
+              : {},
           );
         }
         arm(firstMs);
