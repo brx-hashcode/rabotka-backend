@@ -88,7 +88,7 @@ describe('OfferWriterService', () => {
       .mockResolvedValueOnce({ output: { content: draftJson } })
       .mockResolvedValueOnce({ output: { content: full } });
     const d = await service.draft('p1', { brief });
-    expect(d.description).toContain('- Permis B : obligatoire');
+    expect(d.description).toContain('Indispensable :\n- Permis B\n');
     expect(llm.invoke.mock.calls[1][0].at(-1).content).toContain('permis B');
 
     // Nothing better: the first one, and it counts as any other.

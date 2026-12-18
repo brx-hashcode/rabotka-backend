@@ -67,6 +67,8 @@ export const PRACTICAL_TEST_QUEUE = 'practical-test-queue';
 export const AI_SIGNALS_QUEUE = 'ai-signals-queue';
 /** « Mes profils » search: CVs into the business_candidates vectors, and out again once forgotten. */
 export const CANDIDATE_SEARCH_QUEUE = 'candidate-search-queue';
+/** « Trouver des profils »: workers into the Typesense index, and out again once gone. */
+export const WORKER_SEARCH_QUEUE = 'worker-search-queue';
 /** « Réponse vocale »: recordings written out by speech-to-text, a few a minute. */
 export const ANSWER_TRANSCRIBE_QUEUE = 'answer-transcribe-queue';
 /** « S'entraîner à l'entretien »: debriefs written, failed ones tried again, old sessions deleted. */

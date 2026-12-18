@@ -58,6 +58,10 @@ export type OfferLetterInput = {
   amount?: number | null;
   paymentFlow?: PaymentFlow | null;
   conditions?: string | null;
+  hours?: string | null;
+  probation?: string | null;
+  paidLeave?: string | null;
+  benefits?: string | null;
   /** Days to answer; OFFER_LETTER_DEFAULT_DAYS when absent. */
   expiresInDays?: number;
 };
@@ -158,6 +162,8 @@ export class OfferLetterService {
     profileId: string,
     applicationId: string,
     input: OfferLetterInput,
+    /** The team member sending it, who signs; none: the account holder. */
+    actor: { memberId?: string | null } = {},
   ): Promise<BusinessOfferLetter> {
     const a = await this.owned(profileId, applicationId);
     const blocked = this.whyNot(a, await this.latest(a.id));
@@ -167,6 +173,7 @@ export class OfferLetterService {
       select: { id: true, name: true },
     });
     if (!business) throw new ForbiddenException();
+    const signer = await this.signerName(profileId, business.id, actor);
 
     const language = offerLanguage(a.job_offer);
     const position = input.position.trim();
@@ -184,6 +191,11 @@ export class OfferLetterService {
           payment_flow:
             input.amount == null ? null : (input.paymentFlow ?? null),
           conditions: input.conditions?.trim() || null,
+          hours: input.hours?.trim() || null,
+          probation: input.probation?.trim() || null,
+          paid_leave: input.paidLeave?.trim() || null,
+          benefits: input.benefits?.trim() || null,
+          signer_name: signer,
           language,
           expires_at: offerLetterExpiry(
             input.expiresInDays ?? OFFER_LETTER_DEFAULT_DAYS,
@@ -239,6 +251,30 @@ export class OfferLetterService {
     }
     this.logger.log(`Offer letter sent for outside application ${a.id}`);
     return this.forBusiness(profileId, a.id);
+  }
+
+  /** The member's name, or the account holder's; null when neither is known. */
+  private async signerName(
+    profileId: string,
+    businessId: string,
+    actor: { memberId?: string | null },
+  ): Promise<string | null> {
+    if (actor.memberId) {
+      const member = await this.prisma.businessMember.findFirst({
+        where: { id: actor.memberId, business_id: businessId },
+        select: { name: true },
+      });
+      if (member?.name.trim()) return member.name.trim().slice(0, 200);
+    }
+    const holder = await this.prisma.profile.findUnique({
+      where: { id: profileId },
+      select: { first_name: true, last_name: true },
+    });
+    const name = [holder?.first_name, holder?.last_name]
+      .map((x) => x?.trim())
+      .filter(Boolean)
+      .join(' ');
+    return name ? name.slice(0, 200) : null;
   }
 
   /** « Annuler la proposition »: only while it waits for an answer. */

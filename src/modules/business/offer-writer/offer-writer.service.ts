@@ -58,7 +58,12 @@ export class OfferWriterService {
     const [business, trades] = await Promise.all([
       this.prisma.business.findUnique({
         where: { id: businessId },
-        select: { name: true, category: true, country_code: true },
+        select: {
+          name: true,
+          category: true,
+          country_code: true,
+          description: true,
+        },
       }),
       this.prisma.jobCategory.findMany({
         select: { id: true, name: true },
@@ -85,6 +90,7 @@ export class OfferWriterService {
       businessCategory: business
         ? BUSINESS_CATEGORY_LABELS[business.category]
         : null,
+      businessDescription: business?.description?.trim() || null,
     };
     const messages = draftMessages(input, names);
 

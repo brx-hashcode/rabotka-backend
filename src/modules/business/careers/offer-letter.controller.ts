@@ -64,11 +64,13 @@ export class OfferLetterController {
       'Leaves the application in the running; the candidate’s « J’accepte » retains it. Answers the card as it now stands.',
   })
   send(
-    @Req() req: { user: { profileId: string } },
+    @Req() req: { user: { profileId: string; memberId?: string } },
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: SendOfferLetterDto,
   ) {
-    return this.letters.send(req.user.profileId, id, dto);
+    return this.letters.send(req.user.profileId, id, dto, {
+      memberId: req.user.memberId,
+    });
   }
 
   @Post(':id/offer-letter/cancel')

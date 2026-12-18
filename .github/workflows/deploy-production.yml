@@ -496,6 +496,10 @@ jobs:
           TWILIO_WEBHOOK_BASE_URL=$(echo "$VAULT_SECRET" | jq -r '.TWILIO_WEBHOOK_BASE_URL')
           QDRANT_URL=$(echo "$VAULT_SECRET" | jq -r '.QDRANT_URL')
           QDRANT_API_KEY=$(echo "$VAULT_SECRET" | jq -r '.QDRANT_API_KEY')
+          # « Trouver des profils » on Typesense (hashcode-vps-infra, internal
+          # network). No key in Vault: empty, and search stays on Postgres.
+          TYPESENSE_URL=$(echo "$VAULT_SECRET" | jq -r '.TYPESENSE_URL // "http://typesense:8108"')
+          TYPESENSE_API_KEY=$(echo "$VAULT_SECRET" | jq -r '.TYPESENSE_API_KEY // ""')
           # This IS production. Read from Vault with a "false" default, a missing
           # key put production's Redis, BullMQ and Qdrant namespaces on
           # develop's prefix (pentest A2-NV06, #882).

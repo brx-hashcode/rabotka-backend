@@ -4,6 +4,8 @@ import {
   isDatedMission,
 } from '../../job-offer/utils/employment-type.util';
 import { POSTER_FONTS } from './poster-fonts';
+import { titleWithGender } from './job-title';
+import { writtenIn } from '../output-language';
 import { formatOfferMoney } from '../../../common/services/fx/offer-currency';
 
 const esc = (s: string) =>
@@ -396,7 +398,11 @@ export function posterHtml(
     .map(([icon, text]) => `<span class="fact">${icon}${esc(text!)}</span>`)
     .join('');
 
-  const title = clip(p.title, 110);
+  // « (H/F) » on a French offer, as the market's posters have it.
+  const title = clip(
+    titleWithGender(p.title, writtenIn(p.description, p.title)),
+    110,
+  );
   const type = EMPLOYMENT_LABEL[p.employmentType] ?? p.employmentType;
   const qr = Math.round(layout.qr * 0.9);
   // Broken only after a slash, never inside a segment (not even at « - »).
