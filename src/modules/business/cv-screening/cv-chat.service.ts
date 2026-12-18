@@ -41,6 +41,7 @@ import { CvScreeningService } from './cv-screening.service';
 import type { ChatReportCandidate, ChatReportInput } from './cv-chat-report';
 import { experiencesText, type CvExperience } from './cv-experience';
 import {
+  CHART_TOOL,
   CHARTS_RULE,
   MAX_CHARTS,
   chartTools,
@@ -75,6 +76,11 @@ const MAX_ROUNDS = 3;
  */
 const ASKS_FOR_CHART =
   /\b(graph\w*|chart\w*|diagram\w*|histogram\w*|courbe\w*|visuel\w*|plot)\b/i;
+/**
+ * Added after such a question, for the models that cannot be made to call the
+ * tool (`forcesToolChoice` in the LLM layer) and choose for themselves.
+ */
+const CHART_ASKED = `(Cette question demande un graphique : appelle d'abord l'outil ${CHART_TOOL}, puis réponds.)`;
 
 /** What the model answers, alone, to a question outside the conversation's scope. */
 export const OFF_TOPIC = 'HORS_SUJET';
@@ -467,7 +473,12 @@ export class CvChatService {
     const question = messages.at(-1)?.content;
     const forceChart =
       !!charts && typeof question === 'string' && ASKS_FOR_CHART.test(question);
-    let conversation = messages;
+    let conversation = forceChart
+      ? [
+          ...messages.slice(0, -1),
+          new HumanMessage(`${question}\n\n${CHART_ASKED}`),
+        ]
+      : messages;
     let drawn = 0;
     try {
       rounds: for (let round = 0; round < MAX_ROUNDS; round++) {

@@ -81,6 +81,20 @@ export function anthropicParams(
     : { temperature };
 }
 
+/**
+ * Can this model be made to call a tool (`tool_choice` « any » or one named
+ * tool)? Claude Sonnet 5.5, Opus 5.5 and Fable / Mythos from 5.1 refuse it
+ * with a 400 (« tool_choice: type "tool" and "any" are not supported for this
+ * model »). Those choose for themselves (`auto`), so the caller asks for the
+ * tool in words as well.
+ */
+export function forcesToolChoice(spec: LlmProviderSpec): boolean {
+  if (spec.provider !== 'anthropic') return true;
+  return !/^claude-(sonnet-5-5|opus-5-5|(fable|mythos)-5-[1-9])/.test(
+    spec.model,
+  );
+}
+
 @Injectable()
 export class LlmModelFactory {
   private readonly logger = new Logger(LlmModelFactory.name);
