@@ -4943,6 +4943,16 @@ model OfferLetter {
   currency                String              @db.VarChar(3)
   payment_flow            PaymentFlow?
   conditions              String?
+  /// The working hours, as the business words them; null: not stated.
+  hours                   String?             @db.VarChar(200)
+  /// The trial period (« 3 mois renouvelable une fois »); null: not stated.
+  probation               String?             @db.VarChar(200)
+  /// The paid leave (« 2,5 jours par mois travaillé »); null: not stated.
+  paid_leave              String?             @db.VarChar(200)
+  /// Benefits besides the pay (transport, insurance…); null: none stated.
+  benefits                String?
+  /// Who signs for the business: the member who sent it, or the account holder.
+  signer_name             String?             @db.VarChar(200)
   /// fr or en: the offer's language, which the letter and its PDF are in.
   language                String              @db.VarChar(2)
   status                  OfferLetterStatus   @default(SENT)

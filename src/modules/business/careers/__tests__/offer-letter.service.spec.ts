@@ -48,6 +48,11 @@ const letter = (over: Record<string, unknown> = {}) => ({
   currency: 'XAF',
   payment_flow: 'MONTHLY',
   conditions: null,
+  hours: null,
+  probation: null,
+  paid_leave: null,
+  benefits: null,
+  signer_name: null,
   language: 'fr',
   status: 'SENT',
   expires_at: new Date(Date.now() + 86_400_000),
@@ -77,6 +82,14 @@ function setup(app = application(), latest: unknown = null) {
       findUnique: jest
         .fn()
         .mockResolvedValue({ id: 'b1', name: 'Kamoa', profile: null }),
+    },
+    businessMember: {
+      findFirst: jest.fn().mockResolvedValue({ name: 'Awa Mbemba' }),
+    },
+    profile: {
+      findUnique: jest
+        .fn()
+        .mockResolvedValue({ first_name: 'Jean', last_name: 'Kamoa' }),
     },
     $transaction: jest.fn((fn: (t: typeof tx) => Promise<unknown>) => fn(tx)),
   };
@@ -148,6 +161,38 @@ describe('OfferLetterService', () => {
     );
     const html = (mail.sendMail.mock.calls[0][0] as { html: string }).html;
     expect(html.replace(/\s/g, ' ')).toContain('300 000 FCFA par mois');
+  });
+
+  it('keeps the terms stated, and who signs: the member who sent it, else the account holder', async () => {
+    const { service, prisma } = setup();
+    await service.send(
+      'biz-profile',
+      APP,
+      {
+        position: 'Comptable',
+        contractType: 'CDI',
+        hours: ' Du lundi au vendredi ',
+        probation: '',
+        paidLeave: '2,5 jours par mois',
+        benefits: 'Transport',
+      },
+      { memberId: 'm1' },
+    );
+    expect(prisma.offerLetter.create.mock.calls[0][0].data).toMatchObject({
+      hours: 'Du lundi au vendredi',
+      probation: null,
+      paid_leave: '2,5 jours par mois',
+      benefits: 'Transport',
+      signer_name: 'Awa Mbemba',
+    });
+    const again = setup();
+    await again.service.send('biz-profile', APP, {
+      position: 'Comptable',
+      contractType: 'CDI',
+    });
+    expect(again.prisma.offerLetter.create.mock.calls[0][0].data).toMatchObject(
+      { signer_name: 'Jean Kamoa' },
+    );
   });
 
   it('drops the pay period when the pay is left to agree', async () => {

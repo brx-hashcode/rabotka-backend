@@ -414,5 +414,29 @@ describe('posterHtml', () => {
     expect(html).toContain('Scannez pour postuler');
     expect(html).toContain('Le 1 décembre');
     expect(html).toContain('7\u00a0500 FCFA / jour');
+    // « (H/F) » after a French title, as French posters have it.
+    expect(html).toContain('Comptable (H/F)');
+  });
+
+  it('opens on the ad’s question to the candidate, and its missions', () => {
+    const ad = `Qui sommes-nous
+MMC est une société de paiement mobile.
+
+Le poste
+Vous maîtrisez la détection de fraude ? Nous recherchons un spécialiste pour protéger nos clients.
+
+Vos missions
+- Analyser les transactions suspectes
+- Alerter les équipes
+
+Profil recherché
+Indispensable :
+- Licence en audit`;
+    expect(posterContent(ad, { intro: 220, points: 3 })).toEqual({
+      intro:
+        'Vous maîtrisez la détection de fraude ? Nous recherchons un spécialiste pour protéger nos clients.',
+      label: 'Vos missions',
+      points: ['Analyser les transactions suspectes', 'Alerter les équipes'],
+    });
   });
 });

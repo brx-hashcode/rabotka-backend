@@ -18,6 +18,9 @@ export const OFFER_LETTER_MAX_DAYS = 30;
 export const OFFER_LETTER_POSITION_MAX = 200;
 export const OFFER_LETTER_CONDITIONS_MAX = 2000;
 export const OFFER_LETTER_MESSAGE_MAX = 500;
+/** Hours, trial period, paid leave: a line each. */
+export const OFFER_LETTER_TERM_MAX = 200;
+export const OFFER_LETTER_BENEFITS_MAX = 1000;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -35,6 +38,11 @@ export const OFFER_LETTER_SELECT = {
   currency: true,
   payment_flow: true,
   conditions: true,
+  hours: true,
+  probation: true,
+  paid_leave: true,
+  benefits: true,
+  signer_name: true,
   language: true,
   status: true,
   expires_at: true,
@@ -142,6 +150,13 @@ export type OfferLetterView = {
   currency: string;
   paymentFlow: PaymentFlow | null;
   conditions: string | null;
+  /** The terms an offer letter usually states; null: not stated. */
+  hours: string | null;
+  probation: string | null;
+  paidLeave: string | null;
+  benefits: string | null;
+  /** Who signed it for the business. */
+  signerName: string | null;
   /** The candidate's message with their answer. */
   message: string | null;
 };
@@ -165,6 +180,11 @@ export function offerLetterView(
     currency: l.currency,
     paymentFlow: l.payment_flow,
     conditions: l.conditions,
+    hours: l.hours,
+    probation: l.probation,
+    paidLeave: l.paid_leave,
+    benefits: l.benefits,
+    signerName: l.signer_name,
     message: l.answer_message,
   };
 }
@@ -172,6 +192,9 @@ export function offerLetterView(
 const COPY = {
   fr: {
     title: 'Proposition d’emploi',
+    confidential: 'Confidentiel',
+    subject: (position: string) =>
+      `<strong>Objet :</strong> proposition d’emploi, ${position}`,
     to: 'À l’attention de',
     intro: (business: string, position: string) =>
       `${business} a le plaisir de vous proposer le poste de <strong>${position}</strong>, aux conditions suivantes.`,
@@ -180,9 +203,15 @@ const COPY = {
     start: 'Date de début',
     pay: 'Rémunération',
     place: 'Lieu',
-    conditions: 'Conditions',
+    hours: 'Horaires',
+    benefits: 'Avantages',
+    paidLeave: 'Congés payés',
+    probation: 'Période d’essai',
+    conditions: 'Conditions de la proposition',
     toAgree: 'À convenir',
     remote: 'En ligne',
+    welcome: 'Nous serions heureux de vous compter parmi nous.',
+    for: (business: string) => `Pour ${business},`,
     until: (date: string) =>
       `Cette proposition est valable jusqu’au ${date}. Vous pouvez l’accepter ou la refuser depuis le suivi de votre candidature :`,
     notContract: (business: string) =>
@@ -193,6 +222,9 @@ const COPY = {
   },
   en: {
     title: 'Job offer',
+    confidential: 'Confidential',
+    subject: (position: string) =>
+      `<strong>Subject:</strong> job offer, ${position}`,
     to: 'For',
     intro: (business: string, position: string) =>
       `${business} is pleased to offer you the position of <strong>${position}</strong>, on the following terms.`,
@@ -201,9 +233,15 @@ const COPY = {
     start: 'Start date',
     pay: 'Pay',
     place: 'Location',
-    conditions: 'Conditions',
+    hours: 'Working hours',
+    benefits: 'Benefits',
+    paidLeave: 'Paid leave',
+    probation: 'Probation period',
+    conditions: 'Conditions of this offer',
     toAgree: 'To be agreed',
     remote: 'Remote',
+    welcome: 'We look forward to welcoming you to the team.',
+    for: (business: string) => `For ${business},`,
     until: (date: string) =>
       `This offer is valid until ${date}. You can accept or decline it from your application page:`,
     notContract: (business: string) =>
@@ -233,12 +271,22 @@ export function offerLetterHtml(args: {
   const t = COPY[language];
   const business = escapeHtml(args.businessName);
   const pay = payLabel(l.amount, l.currency, l.payment_flow, language);
+  // The terms in the order offer letters give them; a term not stated is
+  // left out, but the start and the pay say « à convenir ».
+  const stated = (label: string, value: string | null) =>
+    value?.trim()
+      ? ([[label, escapeHtml(value.trim())]] as [string, string][])
+      : [];
   const rows: [string, string][] = [
     [t.position, escapeHtml(l.position)],
     [t.contract, escapeHtml(contractLabel(l.contract_type, language))],
-    [t.start, l.start_date ? letterDate(l.start_date, language) : t.toAgree],
-    [t.pay, pay ? escapeHtml(pay) : t.toAgree],
     [t.place, args.location ? escapeHtml(args.location) : t.remote],
+    [t.start, l.start_date ? letterDate(l.start_date, language) : t.toAgree],
+    ...stated(t.hours, l.hours),
+    [t.pay, pay ? escapeHtml(pay) : t.toAgree],
+    ...stated(t.benefits, l.benefits),
+    ...stated(t.paidLeave, l.paid_leave),
+    ...stated(t.probation, l.probation),
   ];
   const status = effectiveStatus(l);
   const answered =
@@ -255,13 +303,15 @@ export function offerLetterHtml(args: {
   @page { size: A4; }
   body { font-family: Helvetica, Arial, sans-serif; color: #1d2421; font-size: 12pt; line-height: 1.5; margin: 0; }
   header { display: flex; align-items: center; gap: 14px; margin-bottom: 28px; }
+  header .confidential { margin-left: auto; font-size: 9pt; letter-spacing: .12em; text-transform: uppercase; color: #6b7570; }
   header img { width: 56px; height: 56px; border-radius: 12px; object-fit: cover; }
   header .name { font-size: 15pt; font-weight: 700; }
   h1 { font-size: 20pt; margin: 0 0 6px; }
   .date { color: #6b7570; margin-bottom: 22px; }
   table { width: 100%; border-collapse: collapse; margin: 18px 0; }
   th { text-align: left; width: 34%; color: #6b7570; font-weight: 400; padding: 8px 12px 8px 0; vertical-align: top; }
-  td { padding: 8px 0; font-weight: 600; vertical-align: top; }
+  td { padding: 8px 0; font-weight: 600; vertical-align: top; white-space: pre-wrap; }
+  .sign { margin: 22px 0; }
   tr + tr th, tr + tr td { border-top: 1px solid #e6e9e7; }
   .conditions { white-space: pre-wrap; margin: 6px 0 18px; }
   .small { color: #6b7570; font-size: 10pt; }
@@ -273,10 +323,12 @@ export function offerLetterHtml(args: {
   <header>
     ${args.logoUrl ? `<img src="${escapeHtml(args.logoUrl)}" alt="" />` : ''}
     <div class="name">${business}</div>
+    <div class="confidential">${t.confidential}</div>
   </header>
   <h1>${t.title}</h1>
   <div class="date">${letterDate(l.created_at, language, 'Africa/Brazzaville')}</div>
   <p>${t.to} <strong>${escapeHtml(args.candidateName)}</strong></p>
+  <p>${t.subject(escapeHtml(l.position))}</p>
   <p>${t.intro(business, escapeHtml(l.position))}</p>
   <table>
     ${rows.map(([k, v]) => `<tr><th>${k}</th><td>${v}</td></tr>`).join('\n    ')}
@@ -295,6 +347,10 @@ export function offerLetterHtml(args: {
             : ''
         }</p>`
   }
+  <p>${t.welcome}</p>
+  <p class="sign">${t.for(business)}${
+    l.signer_name ? `<br /><strong>${escapeHtml(l.signer_name)}</strong>` : ''
+  }</p>
   <p class="small">${t.notContract(business)}</p>
 </body>
 </html>`;
