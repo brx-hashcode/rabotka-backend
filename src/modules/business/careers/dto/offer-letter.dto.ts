@@ -14,10 +14,12 @@ import {
   MinLength,
 } from 'class-validator';
 import {
+  OFFER_LETTER_BENEFITS_MAX,
   OFFER_LETTER_CONDITIONS_MAX,
   OFFER_LETTER_MAX_DAYS,
   OFFER_LETTER_MESSAGE_MAX,
   OFFER_LETTER_POSITION_MAX,
+  OFFER_LETTER_TERM_MAX,
 } from '../offer-letter';
 
 /** « Envoyer une proposition »: what the business offers. */
@@ -51,6 +53,30 @@ export class SendOfferLetterDto {
   @IsString()
   @MaxLength(OFFER_LETTER_CONDITIONS_MAX)
   conditions?: string | null;
+
+  /** « Du lundi au vendredi, 8h-17h »; absent: not stated. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(OFFER_LETTER_TERM_MAX)
+  hours?: string | null;
+
+  /** « 3 mois, renouvelable une fois »; absent: not stated. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(OFFER_LETTER_TERM_MAX)
+  probation?: string | null;
+
+  /** « 2,5 jours par mois travaillé »; absent: not stated. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(OFFER_LETTER_TERM_MAX)
+  paidLeave?: string | null;
+
+  /** Transport, insurance…; absent: none stated. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(OFFER_LETTER_BENEFITS_MAX)
+  benefits?: string | null;
 
   @IsOptional()
   @Type(() => Number)

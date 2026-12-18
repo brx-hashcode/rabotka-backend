@@ -18,6 +18,11 @@ const row = (over: Partial<OfferLetterRow> = {}): OfferLetterRow => ({
   currency: 'XAF',
   payment_flow: 'MONTHLY',
   conditions: null,
+  hours: null,
+  probation: null,
+  paid_leave: null,
+  benefits: null,
+  signer_name: null,
   language: 'fr',
   status: 'SENT',
   expires_at: new Date(Date.now() + 86_400_000),
@@ -111,5 +116,54 @@ describe('offer letter helpers', () => {
     });
     expect(html).toContain('Acceptée en ligne le 9 décembre 2026');
     expect(html).not.toContain('valable jusqu’au');
+  });
+
+  it('is laid out as an offer letter: confidential, its subject, its terms in order, signed', () => {
+    const html = offerLetterHtml({
+      letter: row({
+        hours: 'Du lundi au vendredi, 8h-17h',
+        benefits: 'Transport pris en charge',
+        paid_leave: '2,5 jours par mois travaillé',
+        probation: '3 mois, renouvelable une fois',
+        signer_name: 'Awa Mbemba',
+      }),
+      businessName: 'Kamoa',
+      logoUrl: null,
+      candidateName: 'Ada',
+      location: 'Pointe-Noire',
+      statusUrl: null,
+    });
+    expect(html).toContain('Confidentiel');
+    expect(html).toContain(
+      '<strong>Objet :</strong> proposition d’emploi, Comptable',
+    );
+    const at = [
+      'Poste',
+      'Type de contrat',
+      'Lieu',
+      'Date de début',
+      'Horaires',
+      'Rémunération',
+      'Avantages',
+      'Congés payés',
+      'Période d’essai',
+    ].map((k) => html.indexOf(`<th>${k}</th>`));
+    expect(at.every((i) => i >= 0)).toBe(true);
+    expect([...at].sort((a, b) => a - b)).toEqual(at);
+    expect(html).toContain('Pour Kamoa,<br /><strong>Awa Mbemba</strong>');
+  });
+
+  it('leaves out a term not stated, and is in English for an English offer', () => {
+    const html = offerLetterHtml({
+      letter: row({ language: 'en' }),
+      businessName: 'Kamoa',
+      logoUrl: null,
+      candidateName: 'Ada',
+      location: 'Accra',
+      statusUrl: null,
+    });
+    expect(html).not.toMatch(/Working hours|Probation|Paid leave|Benefits/);
+    expect(html).toContain('<strong>Subject:</strong> job offer, Comptable');
+    expect(html).toContain('For Kamoa,</p>');
   });
 });
