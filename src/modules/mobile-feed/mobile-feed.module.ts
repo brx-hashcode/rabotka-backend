@@ -21,9 +21,11 @@ import { MobileWalletController } from './mobile-wallet.controller';
 import { MobileSavedJobController } from './mobile-saved-job.controller';
 import { MobilePenaltyController } from './mobile-penalty.controller';
 import { ProfileNotificationModule } from '../profile-notification/profile-notification.module';
+import { WorkerSearchModule } from '../worker-search/worker-search.module';
 
 @Module({
   imports: [
+    WorkerSearchModule,
     PrismaModule,
     // The preselection is a business plan feature.
     BusinessSubscriptionModule,
