@@ -61,6 +61,17 @@ services:
     networks:
       - rabotka_network
 
+  typesense:
+    image: typesense/typesense:30.2
+    container_name: rabotka_typesense
+    command: '--data-dir /data --api-key=rabotka-local-typesense'
+    ports:
+      - "8108:8108"
+    volumes:
+      - typesense_data:/data
+    networks:
+      - rabotka_network
+
   api:
     build:
       context: .
@@ -303,6 +314,7 @@ volumes:
   postgres_data:
   pgadmin_data:
   qdrant_data:
+  typesense_data:
   jitsi_web_config:
   jitsi_prosody_config:
   jitsi_prosody_plugins:

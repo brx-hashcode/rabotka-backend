@@ -68,6 +68,8 @@ import { MatchingService } from '../matching/matching.service';
 import { siblingProfileIds } from '../person/person';
 import { SystemConfigService } from '../system-config/system-config.service';
 import { WalletService } from '../wallet/wallet.service';
+import { WorkerSearchService } from '../worker-search/worker-search.service';
+import type { Match } from '../worker-search/worker-document';
 import { RecommendationContactService } from '../recommendation/recommendation-contact.service';
 import { InteractionEventService } from '../recommendation-engine/interaction-event.service';
 import { EngineRolloutService } from '../recommendation-engine/engine-rollout.service';
@@ -191,6 +193,9 @@ export class MobileRecommendationController {
     private readonly profileNotifications: ProfileNotificationService,
     @Optional()
     private readonly subscriptions?: BusinessSubscriptionService,
+    // « Trouver des profils » on Typesense; absent → the Postgres search.
+    @Optional()
+    private readonly workerSearchIndex?: WorkerSearchService,
   ) {}
 
   @Get('worker-feed')
@@ -527,10 +532,23 @@ export class MobileRecommendationController {
     @Query('countries') countries?: string,
     @Query('allCountries') allCountries?: string,
   ): Promise<{
-    items: RecommendedWorker[];
+    items: (RecommendedWorker & {
+      /** `exact`: every word found; `close`: some of them, or near in meaning. */
+      match?: Match;
+    })[];
     total: number;
     /** The countries searched; null for every country. */
     countries: string[] | null;
+    /** Results, but none with every word: the page shows « Profils proches ». */
+    closeOnly?: boolean;
+    /**
+     * When nothing has every word: how many would, searched wider. Each is a
+     * one-click way out of an empty or close-only page.
+     */
+    widen?: {
+      otherCountries: number;
+      words: { q: string; count: number }[];
+    } | null;
   }> {
     await this.assertEmployer(req.user.profileId);
     const own = await siblingProfileIds(this.prisma, req.user.profileId);
@@ -563,6 +581,8 @@ export class MobileRecommendationController {
     if (minRating && Number.isFinite(rating)) {
       where.rating_avg = { gte: rating };
     }
+    // Every filter but the country: the « other countries » count reads it.
+    const anyCountryWhere = withCityFilter(where, city);
     where = withAnd(where, profileCountryWhere(scope));
     // Structured `city` first, free-text `address` as the fallback.
     where = withCityFilter(where, city);
@@ -583,7 +603,44 @@ export class MobileRecommendationController {
     let profiles: Awaited<ReturnType<typeof find>>;
     let total: number;
     const tokens = searchTokens(q);
-    if (tokens.length > 0) {
+    // Ranked on Typesense when it answers: every word first, then close ones
+    // (some words, or near in meaning). It only orders: the filters above are
+    // applied here, on its ids, and the cards come from Postgres.
+    const ranked =
+      tokens.length > 0 && q && this.workerSearchIndex
+        ? await this.workerSearchIndex.search(q, scope)
+        : null;
+    let matchById: Map<string, Match> | null = null;
+    let widen: {
+      otherCountries: number;
+      words: { q: string; count: number }[];
+    } | null = null;
+    if (ranked) {
+      const allowed = await this.idsWhere(
+        where,
+        ranked.map((r) => r.id),
+      );
+      const kept = ranked.filter((r) => allowed.has(r.id));
+      matchById = new Map(kept.map((r) => [r.id, r.match]));
+      total = kept.length;
+      const pageIds = kept.slice(skip, skip + take).map((r) => r.id);
+      const order = new Map(pageIds.map((id, i) => [id, i]));
+      profiles =
+        pageIds.length === 0
+          ? []
+          : (await find({ id: { in: pageIds } }, 0, pageIds.length)).sort(
+              (a, b) => order.get(a.id)! - order.get(b.id)!,
+            );
+      if (!kept.some((r) => r.match === 'exact')) {
+        widen = await this.widenCounts(
+          q!,
+          tokens,
+          scope,
+          where,
+          anyCountryWhere,
+        );
+      }
+    } else if (tokens.length > 0) {
       const { match, direct } = searchClauses(
         tokens,
         {
@@ -677,7 +734,70 @@ export class MobileRecommendationController {
         contactedById.get(p.id) ?? { total: 0, mission: 0, direct: 0 },
       ),
     );
-    return { items, total, countries: scope ? [...scope] : null };
+    if (!matchById) {
+      return { items, total, countries: scope ? [...scope] : null };
+    }
+    return {
+      items: items.map((item) => ({
+        ...item,
+        match: matchById.get(item.id) ?? 'exact',
+      })),
+      total,
+      countries: scope ? [...scope] : null,
+      closeOnly: total > 0 && ![...matchById.values()].includes('exact'),
+      widen,
+    };
+  }
+
+  /** Which of `ids` pass `where`. */
+  private async idsWhere(
+    where: Prisma.ProfileWhereInput,
+    ids: string[],
+  ): Promise<Set<string>> {
+    if (ids.length === 0) return new Set();
+    const rows = await this.prisma.profile.findMany({
+      where: { ...where, id: { in: ids } },
+      select: { id: true },
+    });
+    return new Set(rows.map((r) => r.id));
+  }
+
+  /**
+   * How many profiles have every word when the search is widened: each word
+   * alone (a search of several), and the same search in every other country.
+   * Counted through the same filters as the page. Null: nothing to offer.
+   */
+  private async widenCounts(
+    q: string,
+    tokens: string[],
+    scope: CountryScope,
+    where: Prisma.ProfileWhereInput,
+    anyCountryWhere: Prisma.ProfileWhereInput,
+  ): Promise<{
+    otherCountries: number;
+    words: { q: string; count: number }[];
+  } | null> {
+    if (!this.workerSearchIndex) return null;
+    const words = tokens.length > 1 ? tokens : [];
+    const lists = await this.workerSearchIndex.exactIds([
+      ...words.map((w) => ({ q: w, scope })),
+      ...(scope ? [{ q, scope, outside: true }] : []),
+    ]);
+    if (!lists) return null;
+    const counts = await Promise.all(
+      lists.map(
+        async (ids, i) =>
+          (await this.idsWhere(i < words.length ? where : anyCountryWhere, ids))
+            .size,
+      ),
+    );
+    const out = {
+      otherCountries: scope ? counts[words.length] : 0,
+      words: words
+        .map((w, i) => ({ q: w, count: counts[i] }))
+        .filter((w) => w.count > 0),
+    };
+    return out.otherCountries > 0 || out.words.length > 0 ? out : null;
   }
 
   // --- helpers ---

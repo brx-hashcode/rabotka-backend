@@ -630,6 +630,10 @@ model Profile {
   /// verified: nothing proves the profile is theirs (decided 2026-12-07).
   linkedin_url      String?
   vector_indexed_at DateTime?
+  /// « Trouver des profils » on Typesense: when the sweep last looked at this
+  /// worker, and the fingerprint of what it wrote (worker-search module).
+  search_indexed_at DateTime?
+  search_hash       String?
   portfolio_slug    String?   @unique
 
   /// Short, human-dictatable parrainage code. Minted lazily on first request

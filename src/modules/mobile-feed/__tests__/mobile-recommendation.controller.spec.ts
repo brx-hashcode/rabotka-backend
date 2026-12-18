@@ -586,6 +586,136 @@ describe('MobileRecommendationController — worker-feed tiers', () => {
     });
   });
 
+  describe('worker-search on Typesense', () => {
+    let ranked: { search: jest.Mock; exactIds: jest.Mock };
+    let typesense: MobileRecommendationController;
+
+    beforeEach(() => {
+      ranked = { search: jest.fn(), exactIds: jest.fn() };
+      typesense = new MobileRecommendationController(
+        prisma as never,
+        matching as never,
+        systemConfig as never,
+        {} as never,
+        {} as never,
+        interactionEvents as never,
+        rollout as never,
+        engine as never,
+        { ensurePortfolioSlug: jest.fn().mockResolvedValue('s') } as never,
+        { notifyProfileView: jest.fn() } as never,
+        undefined,
+        ranked as never,
+      );
+      mockType(ProfileType.EMPLOYER);
+    });
+
+    /** `findMany` answering the id checks (`select: { id }`) and the cards. */
+    const profiles = (allowed: string[]) =>
+      prisma.profile.findMany.mockImplementation(
+        (args: { where: { id?: { in?: string[] } }; select: object }) => {
+          const ids = (args.where.id?.in ?? []).filter((id) =>
+            allowed.includes(id),
+          );
+          return Promise.resolve(
+            Object.keys(args.select).length === 1
+              ? ids.map((id) => ({ id }))
+              : ids.map((id) => workerRow(id)),
+          );
+        },
+      );
+
+    it('keeps its order, through the same filters, every word first', async () => {
+      ranked.search.mockResolvedValue([
+        { id: 'w-exact', match: 'exact' },
+        { id: 'w-hidden', match: 'exact' },
+        { id: 'w-close', match: 'close' },
+      ]);
+      profiles(['w-close', 'w-exact']);
+
+      const out = await typesense.workerSearch(
+        reqFor('e1') as never,
+        'developpeur frontend',
+      );
+
+      expect(ranked.search).toHaveBeenCalledWith('developpeur frontend', null);
+      expect(out.items.map((i) => [i.id, i.match])).toEqual([
+        ['w-exact', 'exact'],
+        ['w-close', 'close'],
+      ]);
+      expect(out.total).toBe(2);
+      expect(out.closeOnly).toBe(false);
+      expect(out.widen).toBeNull();
+      expect(prisma.$queryRaw).not.toHaveBeenCalled();
+      // The filters are the Postgres search's own: a live, verified worker.
+      expect(prisma.profile.findMany.mock.calls[0][0].where).toMatchObject({
+        profile_type: ProfileType.WORKER,
+        status: 'ACTIVE',
+        verification_status: 'VERIFIED',
+        id: { in: ['w-exact', 'w-hidden', 'w-close'] },
+      });
+    });
+
+    it('pages across the ranked ids', async () => {
+      ranked.search.mockResolvedValue(
+        ['a', 'b', 'c'].map((id) => ({ id, match: 'exact' })),
+      );
+      profiles(['a', 'b', 'c']);
+      const out = await typesense.workerSearch(
+        reqFor('e1') as never,
+        'plombier',
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        '1',
+        '2',
+      );
+      expect(out.items.map((i) => i.id)).toEqual(['c']);
+      expect(out.total).toBe(3);
+    });
+
+    it('offers to widen when nothing has every word', async () => {
+      ranked.search.mockResolvedValue([{ id: 'w-close', match: 'close' }]);
+      ranked.exactIds.mockResolvedValue([['w-dev'], [], ['w-abroad']]);
+      profiles(['w-close', 'w-dev', 'w-abroad']);
+
+      const out = await typesense.workerSearch(
+        reqFor('e1') as never,
+        'developpeur frontend',
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        'CD',
+      );
+
+      expect(out.closeOnly).toBe(true);
+      expect(ranked.exactIds).toHaveBeenCalledWith([
+        { q: 'developpeur', scope: ['CD'] },
+        { q: 'frontend', scope: ['CD'] },
+        { q: 'developpeur frontend', scope: ['CD'], outside: true },
+      ]);
+      expect(out.widen).toEqual({
+        otherCountries: 1,
+        words: [{ q: 'developpeur', count: 1 }],
+      });
+    });
+
+    it('falls back to the Postgres search when Typesense cannot answer', async () => {
+      ranked.search.mockResolvedValue(null);
+      prisma.profile.count = jest.fn().mockResolvedValue(0);
+      prisma.$queryRaw = raw([], []);
+      const out = await typesense.workerSearch(
+        reqFor('e1') as never,
+        'plombier',
+      );
+      expect(prisma.$queryRaw).toHaveBeenCalled();
+      expect(out).not.toHaveProperty('closeOnly');
+    });
+  });
+
   // Phase 3: unverified profiles may work (`profiles.unverified_can_work`).
   describe('unverified profiles may work', () => {
     beforeEach(() => systemConfig.unverifiedCanWork.mockResolvedValue(true));
