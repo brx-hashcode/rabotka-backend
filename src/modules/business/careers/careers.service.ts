@@ -99,6 +99,13 @@ import { businessEmailRecipientsOfProfile } from '../team/business-recipients';
 import { scoreView } from '../cv-screening/cv-marking';
 import { resolveReferral } from './referral';
 import { alsoApplied, emailKey, phoneKey } from './also-applied';
+import {
+  jobBoardFacet,
+  jobBoardPage,
+  jobBoardPageSize,
+  jobBoardWhere,
+  type JobBoardFilters,
+} from './job-board';
 import { cleanTyping, signalsOf } from './ai-signals';
 
 const OPEN: JobOfferStatus[] = [
@@ -360,6 +367,102 @@ export class CareersService {
       })),
       { site: feedSite(site), baseUrl: businessSiteUrl(), now: new Date() },
     );
+  }
+
+  /**
+   * www.rabotka.work's public job board: the open offers of every verified
+   * business that lets them be distributed (the feed's set), newest first, a
+   * page at a time, with the cities, trades and contracts there are to filter
+   * on. Each card links to the offer's page, where anyone applies.
+   */
+  async jobBoard(query: JobBoardFilters & { cursor?: string; limit?: number }) {
+    const base: Prisma.JobOfferWhereInput = {
+      ...this.openNow(),
+      employer: {
+        business: { ...this.liveBusiness(), distribute_offers: true },
+      },
+    };
+    const size = jobBoardPageSize(query.limit);
+    const [rows, cities, contracts, trades] = await Promise.all([
+      this.prisma.jobOffer.findMany({
+        where: { AND: [base, ...jobBoardWhere(query)] },
+        orderBy: [{ created_at: 'desc' }, { id: 'desc' }],
+        take: size + 1,
+        ...(query.cursor ? { cursor: { id: query.cursor }, skip: 1 } : {}),
+        select: {
+          ...CARD_SELECT,
+          id: true,
+          employer: {
+            select: {
+              avatar_url: true,
+              business: { select: { public_slug: true, name: true } },
+            },
+          },
+        },
+      }),
+      this.prisma.jobOffer.groupBy({
+        by: ['city'],
+        where: base,
+        _count: { _all: true },
+      }),
+      this.prisma.jobOffer.groupBy({
+        by: ['employment_type'],
+        where: base,
+        _count: { _all: true },
+      }),
+      this.prisma.jobOffer.groupBy({
+        by: ['category_id'],
+        where: base,
+        _count: { _all: true },
+      }),
+    ]);
+    const tradeIds = trades
+      .map((t) => t.category_id)
+      .filter((id): id is string => id !== null);
+    const names = tradeIds.length
+      ? await this.prisma.jobCategory.findMany({
+          where: { id: { in: tradeIds } },
+          select: { id: true, slug: true, name: true },
+        })
+      : [];
+    const byId = new Map(names.map((c) => [c.id, c]));
+    const now = new Date();
+    const page = jobBoardPage(rows, size);
+    return {
+      items: page.items.map((o) => ({
+        ...this.offerView(o, now),
+        /** The offer's own language: « (H/F) » goes after a French title. */
+        language: writtenIn(o.description, o.title),
+        company: {
+          slug: o.employer.business!.public_slug as string,
+          name: o.employer.business!.name,
+          logoUrl: o.employer.avatar_url,
+        },
+      })),
+      nextCursor: page.nextCursor,
+      facets: {
+        cities: jobBoardFacet(
+          cities.map((c) => ({ key: c.city, count: c._count._all })),
+        ),
+        contracts: jobBoardFacet(
+          contracts.map((c) => ({
+            key: c.employment_type,
+            count: c._count._all,
+          })),
+        ),
+        categories: jobBoardFacet(
+          trades.map((t) => ({
+            key:
+              t.category_id === null ? null : (byId.get(t.category_id) ?? null),
+            count: t._count._all,
+          })),
+        ).map(({ value, count }) => ({
+          slug: value.slug,
+          name: value.name,
+          count,
+        })),
+      },
+    };
   }
 
   async company(slug: string) {

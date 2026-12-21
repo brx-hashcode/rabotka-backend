@@ -12,6 +12,7 @@ import {
   ExternalApplicationsController,
 } from './careers.controller';
 import { CareersService } from './careers.service';
+import { JobBoardController } from './job-board.controller';
 import { CandidateStatusService } from './candidate-status.service';
 import { CareersAlertsController } from './careers-alerts.controller';
 import {
@@ -81,6 +82,7 @@ import { ReferrersService } from './referrers.service';
   ],
   controllers: [
     CareersController,
+    JobBoardController,
     CareersAlertsController,
     CandidateIdentityPublicController,
     OfferLetterPublicController,
