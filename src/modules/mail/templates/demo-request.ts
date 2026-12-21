@@ -60,15 +60,18 @@ function step(n: number, text: string): string {
 export function demoRequestReceivedEmail(params: {
   email: string;
   country: string;
-  companySize: string;
+  /** Null when they did not say. */
+  companySize: string | null;
   interests: string[];
   siteUrl: string;
 }): string {
   const rows: Array<[string, string]> = [
     ['E-mail', escapeHtml(params.email)],
     ['Pays', escapeHtml(params.country)],
-    ['Effectif', escapeHtml(companySizeLabel(params.companySize))],
   ];
+  if (params.companySize) {
+    rows.push(['Effectif', escapeHtml(companySizeLabel(params.companySize))]);
+  }
   if (params.interests.length) {
     rows.push(['Ce que vous souhaitez voir', tags(params.interests)]);
   }
