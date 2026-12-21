@@ -1079,7 +1079,23 @@ describe('CareersService', () => {
       expect(storage.upload).not.toHaveBeenCalled();
     });
 
-    it('refuses a file that is not a PDF or Word document', async () => {
+    it('takes a photo of a paper CV', async () => {
+      const { prisma, service } = serviceWith(business, [], open);
+      const photo = {
+        ...pdf,
+        buffer: Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0x10, 0x4a, 0x46, 0x49, 0x46, 0, 1, 1]),
+        mimetype: 'image/jpeg',
+        originalname: 'cv.jpg',
+      } as Express.Multer.File;
+
+      await service.apply('kamoa', 'RBT-AC5LF', photo, { ...dto, answers });
+
+      expect(
+        prisma.externalApplication.create.mock.calls[0][0].data,
+      ).toMatchObject({ cv_mime_type: 'image/jpeg' });
+    });
+
+    it('refuses a file that is not a PDF, a Word document or a photo', async () => {
       const { service } = serviceWith(business, [], open);
 
       await expect(

@@ -578,10 +578,13 @@ export class CareersService {
     });
     if (!offer) throw new NotFoundException('Cette offre est fermée.');
     if (!file) throw new BadRequestException('Ajoutez votre CV.');
+    // Sniffed. A photo of a paper CV counts: many candidates apply from a
+    // phone and have no PDF; the analysis reads images (cv-screening sourceOf).
+    // A text CV is only ever Rabotka's own, never an upload.
     const type = cvFileType(file.buffer, file.mimetype);
-    if (type !== 'application/pdf' && type !== DOCX_MIME) {
+    if (!type || type === TEXT_MIME) {
       throw new BadRequestException(
-        'Le CV doit être un PDF ou un fichier Word.',
+        'Le CV doit être un PDF, un fichier Word ou une photo (JPG, PNG, WEBP).',
       );
     }
 
