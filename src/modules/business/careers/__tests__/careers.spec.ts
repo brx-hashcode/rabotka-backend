@@ -1001,7 +1001,7 @@ describe('CareersService', () => {
 
       await expect(
         service.apply('kamoa', 'RBT-AC5LF', pdf, { ...dto, answers }),
-      ).resolves.toEqual({ sent: true });
+      ).resolves.toMatchObject({ sent: true });
 
       expect(queueAdd).toHaveBeenCalledWith(
         'cv-analysis-queue',
@@ -1038,7 +1038,7 @@ describe('CareersService', () => {
 
     it('lets someone apply again when only the offer had closed', async () => {
       const { service, prisma } = serviceWith(business, [], open);
-      prisma.externalApplication.findUnique.mockResolvedValue({
+      prisma.externalApplication.findFirst.mockResolvedValue({
         id: 'old',
         status: 'REFUSED',
         refusal_message: 'Cette offre est maintenant fermée.',
@@ -1058,7 +1058,7 @@ describe('CareersService', () => {
 
     it('keeps refusing someone the business turned down', async () => {
       const { service, prisma } = serviceWith(business, [], open);
-      prisma.externalApplication.findUnique.mockResolvedValue({
+      prisma.externalApplication.findFirst.mockResolvedValue({
         id: 'old',
         status: 'REFUSED',
         refusal_message: 'Profil trop junior',
@@ -1071,19 +1071,92 @@ describe('CareersService', () => {
 
     it('refuses a second application with the same email', async () => {
       const { prisma, service } = serviceWith(business, [], open);
-      prisma.externalApplication.findUnique.mockResolvedValue({ id: 'a0' });
+      prisma.externalApplication.findFirst.mockResolvedValue({ id: 'a0' });
 
       await expect(
         service.apply('kamoa', 'RBT-AC5LF', pdf, { ...dto, answers }),
       ).rejects.toThrow('déjà postulé');
       expect(storage.upload).not.toHaveBeenCalled();
+      expect(prisma.externalApplication.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { job_offer_id: 'o1', email: 'awa@example.com' },
+        }),
+      );
+    });
+
+    it('takes a phone without an e-mail, and sends the candidate nothing', async () => {
+      const { prisma, service } = serviceWith(business, [], open);
+
+      const result = await service.apply('kamoa', 'RBT-AC5LF', pdf, {
+        ...dto,
+        email: undefined,
+        answers,
+      });
+
+      expect(result).toMatchObject({ sent: true });
+      expect(result).toHaveProperty('statusUrl');
+      expect(
+        prisma.externalApplication.create.mock.calls[0][0].data,
+      ).toMatchObject({ email: null, phone: '+242061234567' });
+      await new Promise((r) => setImmediate(r));
+      expect(sendMail.mock.calls.map(([mail]) => mail.to)).not.toContain(
+        'awa@example.com',
+      );
+    });
+
+    it('takes an e-mail without a phone', async () => {
+      const { prisma, service } = serviceWith(business, [], open);
+
+      await service.apply('kamoa', 'RBT-AC5LF', pdf, {
+        ...dto,
+        phone: undefined,
+        answers,
+      });
+
+      expect(
+        prisma.externalApplication.create.mock.calls[0][0].data,
+      ).toMatchObject({ email: 'awa@example.com', phone: null });
+    });
+
+    it('needs a phone or an e-mail', async () => {
+      const { service } = serviceWith(business, [], open);
+
+      await expect(
+        service.apply('kamoa', 'RBT-AC5LF', pdf, {
+          ...dto,
+          email: undefined,
+          phone: undefined,
+          answers,
+        }),
+      ).rejects.toThrow('téléphone ou une adresse e-mail');
+      expect(storage.upload).not.toHaveBeenCalled();
+    });
+
+    it('refuses a second application from the same number when there is no e-mail', async () => {
+      const { prisma, service } = serviceWith(business, [], open);
+      prisma.externalApplication.findFirst.mockResolvedValue({ id: 'a0' });
+
+      await expect(
+        service.apply('kamoa', 'RBT-AC5LF', pdf, {
+          ...dto,
+          email: undefined,
+          answers,
+        }),
+      ).rejects.toThrow('déjà postulé');
+      expect(prisma.externalApplication.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { job_offer_id: 'o1', phone: '+242061234567' },
+        }),
+      );
     });
 
     it('takes a photo of a paper CV', async () => {
       const { prisma, service } = serviceWith(business, [], open);
       const photo = {
         ...pdf,
-        buffer: Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0x10, 0x4a, 0x46, 0x49, 0x46, 0, 1, 1]),
+        buffer: Buffer.from([
+          0xff, 0xd8, 0xff, 0xe0, 0, 0x10, 0x4a, 0x46, 0x49, 0x46, 0, 1, 1,
+        ]),
         mimetype: 'image/jpeg',
         originalname: 'cv.jpg',
       } as Express.Multer.File;
