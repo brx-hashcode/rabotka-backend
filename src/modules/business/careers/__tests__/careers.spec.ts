@@ -1168,3 +1168,95 @@ describe('reserved slugs', () => {
     );
   });
 });
+
+describe('job board', () => {
+  const card = (id: string) => ({
+    ...offer,
+    id,
+    reference: `RBT-${id}`,
+    cover_url: null,
+    country_code: 'CM',
+    currency: 'XAF',
+    approved_at: null,
+    category: { name: 'Finance', icon: null, slug: 'finance' },
+    employer: {
+      avatar_url: 'https://cdn/logo.png',
+      business: { public_slug: 'kamoa', name: 'KAMOA' },
+    },
+  });
+
+  const board = (rows: unknown[]) => {
+    const made = serviceWith(null, rows);
+    const jobOffer = made.prisma.jobOffer as unknown as {
+      findMany: jest.Mock;
+      groupBy: jest.Mock;
+    };
+    jobOffer.groupBy = jest
+      .fn()
+      .mockImplementation(({ by }: { by: string[] }) =>
+        Promise.resolve(
+          by[0] === 'city'
+            ? [{ city: 'Douala', _count: { _all: 2 } }]
+            : by[0] === 'employment_type'
+              ? [{ employment_type: 'CDI', _count: { _all: 2 } }]
+              : [{ category_id: 'c1', _count: { _all: 2 } }],
+        ),
+      );
+    (made.prisma as unknown as { jobCategory: unknown }).jobCategory = {
+      findMany: jest
+        .fn()
+        .mockResolvedValue([{ id: 'c1', slug: 'finance', name: 'Finance' }]),
+    };
+    return { ...made, jobOffer };
+  };
+
+  it('lists only open offers of verified, distributing businesses', async () => {
+    const { service, jobOffer } = board([card('1')]);
+
+    await service.jobBoard({ city: 'Douala' });
+
+    const where = jobOffer.findMany.mock.calls[0][0].where;
+    expect(where.AND[0]).toMatchObject({
+      deleted_at: null,
+      employer: {
+        business: {
+          public_slug: { not: null },
+          deleted_at: null,
+          verification_status: 'VERIFIED',
+          distribute_offers: true,
+        },
+      },
+    });
+    expect(where.AND[1]).toEqual({
+      city: { equals: 'Douala', mode: 'insensitive' },
+    });
+    // The facets count the whole board, not the filtered page.
+    expect(jobOffer.groupBy.mock.calls[0][0].where).toBe(where.AND[0]);
+  });
+
+  it('shows each card with its company and pages on from the last one', async () => {
+    const { service, jobOffer } = board([card('1'), card('2'), card('3')]);
+
+    const page = await service.jobBoard({ limit: 2, cursor: 'c0' });
+
+    expect(jobOffer.findMany.mock.calls[0][0]).toMatchObject({
+      take: 3,
+      cursor: { id: 'c0' },
+      skip: 1,
+    });
+    expect(page.items.map((i) => i.reference)).toEqual(['RBT-1', 'RBT-2']);
+    expect(page.items[0].company).toEqual({
+      slug: 'kamoa',
+      name: 'KAMOA',
+      logoUrl: 'https://cdn/logo.png',
+    });
+    expect(page.items[0]).not.toHaveProperty('employer');
+    expect(page.items[0].language).toBe('fr');
+    expect(page.nextCursor).toBe('2');
+    expect(page.facets).toEqual({
+      cities: [{ value: 'Douala', count: 2 }],
+      contracts: [{ value: 'CDI', count: 2 }],
+      categories: [{ slug: 'finance', name: 'Finance', count: 2 }],
+    });
+  });
+});
