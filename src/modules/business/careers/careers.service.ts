@@ -563,8 +563,18 @@ export class CareersService {
       );
       return { sent: true };
     }
-    const phone = applicantPhone(dto.phone);
-    if (!phone) throw new BadRequestException(APPLICANT_PHONE_REFUSAL);
+    // A phone or an e-mail is enough: many candidates have only a WhatsApp
+    // number, a few only an address. One given must be valid.
+    const phone = dto.phone ? applicantPhone(dto.phone) : null;
+    if (dto.phone && !phone) {
+      throw new BadRequestException(APPLICANT_PHONE_REFUSAL);
+    }
+    const email = dto.email?.trim().toLowerCase() || null;
+    if (!phone && !email) {
+      throw new BadRequestException(
+        'Indiquez un numéro de téléphone ou une adresse e-mail.',
+      );
+    }
 
     const business = await this.business(slug);
     const offer = await this.prisma.jobOffer.findFirst({
@@ -578,16 +588,22 @@ export class CareersService {
     });
     if (!offer) throw new NotFoundException('Cette offre est fermée.');
     if (!file) throw new BadRequestException('Ajoutez votre CV.');
+    // Sniffed. A photo of a paper CV counts: many candidates apply from a
+    // phone and have no PDF; the analysis reads images (cv-screening sourceOf).
+    // A text CV is only ever Rabotka's own, never an upload.
     const type = cvFileType(file.buffer, file.mimetype);
-    if (type !== 'application/pdf' && type !== DOCX_MIME) {
+    if (!type || type === TEXT_MIME) {
       throw new BadRequestException(
-        'Le CV doit être un PDF ou un fichier Word.',
+        'Le CV doit être un PDF, un fichier Word ou une photo (JPG, PNG, WEBP).',
       );
     }
 
-    const email = dto.email.trim().toLowerCase();
-    const seen = await this.prisma.externalApplication.findUnique({
-      where: { job_offer_id_email: { job_offer_id: offer.id, email } },
+    // Applied already: by e-mail when there is one (the unique key), else by
+    // the number.
+    const seen = await this.prisma.externalApplication.findFirst({
+      where: email
+        ? { job_offer_id: offer.id, email }
+        : { job_offer_id: offer.id, phone },
       select: {
         id: true,
         status: true,
@@ -796,7 +812,12 @@ export class CareersService {
     }).catch((err) =>
       this.logger.warn(`CV analysis of ${id} not queued: ${String(err)}`),
     );
-    return { sent: true };
+    // Their page to follow it: in the confirmation e-mail, and on screen for
+    // someone who gave no address and gets no e-mail.
+    return {
+      sent: true,
+      statusUrl: statusUrl({ id, origin: ExternalApplicationOrigin.CAREERS }),
+    };
   }
 
   /**

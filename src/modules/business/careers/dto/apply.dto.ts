@@ -13,7 +13,11 @@ import {
   Length,
   MaxLength,
 } from 'class-validator';
+import { Transform } from 'class-transformer';
 import { AddCvScreeningFilesDto } from '../../cv-screening/dto/create-cv-screening.dto';
+
+const blankToUndefined = (value: unknown) =>
+  typeof value === 'string' && value.trim() === '' ? undefined : value;
 
 /** The text fields of the multipart form; the CV comes as the `cv` file. */
 export class ApplyDto {
@@ -25,13 +29,19 @@ export class ApplyDto {
   @Length(1, 80, { message: 'Indiquez votre nom.' })
   lastName!: string;
 
+  // A phone or an e-mail: at least one of the two (checked in apply). The
+  // form sends both keys, an empty one meaning « not given ».
+  @IsOptional()
+  @Transform(({ value }: { value: unknown }) => blankToUndefined(value))
   @IsEmail({}, { message: 'Cet e-mail ne semble pas valide.' })
   @MaxLength(254)
-  email!: string;
+  email?: string;
 
+  @IsOptional()
+  @Transform(({ value }: { value: unknown }) => blankToUndefined(value))
   @IsString()
   @Length(6, 30, { message: 'Ce numéro ne semble pas valide.' })
-  phone!: string;
+  phone?: string;
 
   @Equals('true', { message: 'Votre accord est nécessaire pour postuler.' })
   consent!: string;
