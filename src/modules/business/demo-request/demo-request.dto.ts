@@ -50,20 +50,26 @@ export class CreateDemoRequestDto {
   @Length(1, 120, { message: 'Indiquez le nom de votre entreprise.' })
   company!: string;
 
-  @Transform(trim)
+  // Optional, as the company size: the form asks four things only (name,
+  // e-mail, phone, company). Blank counts as not given.
+  @IsOptional()
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' ? value.trim() || undefined : value,
+  )
   @IsString()
-  @Length(1, 120, { message: 'Indiquez votre fonction.' })
-  jobTitle!: string;
+  @MaxLength(120)
+  jobTitle?: string;
 
   /** Checked against the business countries by the service. */
   @IsString()
   @Length(2, 2, { message: 'Choisissez votre pays.' })
   country!: string;
 
+  @IsOptional()
   @IsIn(BUSINESS_SIZES, {
     message: 'Choisissez la taille de votre entreprise.',
   })
-  companySize!: string;
+  companySize?: string;
 
   @IsOptional()
   @IsArray()

@@ -118,6 +118,21 @@ describe('DemoRequestService.create', () => {
     expect(events.emit).not.toHaveBeenCalled();
   });
 
+  it('takes a request without job title or company size', async () => {
+    const { service, prisma, events } = setup();
+    const { jobTitle: _j, companySize: _s, ...four } = input;
+
+    await service.create(four, {});
+
+    expect(prisma.demoRequest.create.mock.calls[0][0].data).toMatchObject({
+      job_title: null,
+      company_size: null,
+    });
+    expect(events.emit.mock.calls[0][1].message).toBe(
+      'Boulangerie du Plateau (Congo-Brazzaville) — Awa Mboko',
+    );
+  });
+
   it('refuses a country Rabotka Business is not open in', async () => {
     const { service } = setup();
 
@@ -130,6 +145,16 @@ describe('DemoRequestService.create', () => {
 describe('CreateDemoRequestDto', () => {
   it('accepts the form as sent', async () => {
     const dto = plainToInstance(CreateDemoRequestDto, input);
+    expect(await validate(dto)).toEqual([]);
+  });
+
+  it('needs only the name, the e-mail, the phone, the company and the country', async () => {
+    const dto = plainToInstance(CreateDemoRequestDto, {
+      ...input,
+      jobTitle: '  ',
+      companySize: undefined,
+      interests: undefined,
+    });
     expect(await validate(dto)).toEqual([]);
   });
 
