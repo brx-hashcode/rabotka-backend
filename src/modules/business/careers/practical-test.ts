@@ -411,9 +411,10 @@ export function testBadge(
 /**
  * Where the card's score comes from. CV_TEST: the CV analysis mixed with the
  * test; CV: the analysis alone; RULES: answers and test, no analysis yet;
- * ANSWERS: the answers alone.
+ * ANSWERS: the answers alone; BASIC: the CV read without AI, with the answers
+ * and the test when there are.
  */
-export type CardScoreKind = 'CV_TEST' | 'CV' | 'RULES' | 'ANSWERS';
+export type CardScoreKind = 'CV_TEST' | 'CV' | 'RULES' | 'ANSWERS' | 'BASIC';
 
 /**
  * The one score a careers-page candidate's card shows and the offer ranks
@@ -425,6 +426,8 @@ export function cardScore(
     cvScore: number | null;
     testScore: number | null;
     rulesScore: number | null;
+    /** The CV, read without AI, is part of `rulesScore`. */
+    basicCv?: boolean;
   },
   cvWeight: number,
 ): { score: number | null; kind: CardScoreKind | null } {
@@ -439,5 +442,6 @@ export function cardScore(
     };
   }
   if (rulesScore === null) return { score: null, kind: null };
+  if (marks.basicCv) return { score: rulesScore, kind: 'BASIC' };
   return { score: rulesScore, kind: testScore !== null ? 'RULES' : 'ANSWERS' };
 }

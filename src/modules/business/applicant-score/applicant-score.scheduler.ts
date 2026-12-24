@@ -33,6 +33,8 @@ export class ApplicantScoreScheduler implements OnModuleInit {
         // pay for it now (the queue below runs them).
         const queued = await this.scores.queueWaitingAnalyses();
         if (queued > 0) this.logger.log(`CV analyses queued: ${queued}`);
+        const told = await this.scores.noticeCvQuotas();
+        if (told > 0) this.logger.log(`CV quota notices sent: ${told}`);
       },
       { concurrency: 1, lockDuration: LOCK_MS, stalledInterval: LOCK_MS / 2 },
     );

@@ -11,6 +11,13 @@ const SAMPLES: NotificationInput[] = [
   { type: 'PROFILE_VIEW', sector: 'Restauration', city: 'Brazzaville' },
   { type: 'JOB_RECOMMENDATION', jobOfferId: 'o-1', jobTitle: 'Plombier' },
   {
+    type: 'BUSINESS_CV_QUOTA',
+    left: 0,
+    waiting: 3,
+    until: '2027-01-24T00:00:00.000Z',
+    pack: true,
+  },
+  {
     type: 'CV_EXPIRING',
     jobTitle: 'Caissier',
     others: 1,

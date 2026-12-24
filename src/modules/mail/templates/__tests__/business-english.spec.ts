@@ -12,6 +12,7 @@ import {
 } from '../business-review';
 import {
   businessCreditsAddedEmail,
+  businessCvQuotaEmail,
   businessSubscriptionActiveEmail,
   businessSubscriptionCancelledEmail,
   businessSubscriptionExpiredEmail,
@@ -74,6 +75,19 @@ describe('business subscription emails', () => {
       }),
       'Your payment is confirmed: your pack is added',
     );
+    for (const left of [0, 4]) {
+      expectEnglish(
+        businessCvQuotaEmail('Awa', {
+          left,
+          waiting: left === 0 ? 2 : 0,
+          until: ends,
+          pack: true,
+          url,
+          language: en,
+        }),
+        left === 0 ? '2 candidates are' : '4 CV analyses',
+      );
+    }
     expectEnglish(
       businessSubscriptionExpiringEmail('Awa', {
         planName: 'Pro',
