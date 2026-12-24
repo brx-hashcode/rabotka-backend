@@ -1,4 +1,4 @@
-import { UnauthorizedException } from '@nestjs/common';
+import { Logger, UnauthorizedException } from '@nestjs/common';
 import { AgentStatus } from '@prisma/client';
 import * as otpStore from '../../auth/otp-store';
 import { AgentAuthService } from '../agent-auth.service';
@@ -88,18 +88,30 @@ describe('AgentAuthService', () => {
     });
 
     it.each([
-      ['unknown', null],
-      ['suspended', { first_name: 'A', status: AgentStatus.SUSPENDED }],
-      ['revoked', { first_name: 'A', status: AgentStatus.REVOKED }],
+      ['unknown', null, 'unknown'],
+      [
+        'suspended',
+        { first_name: 'A', status: AgentStatus.SUSPENDED },
+        'SUSPENDED',
+      ],
+      ['revoked', { first_name: 'A', status: AgentStatus.REVOKED }, 'REVOKED'],
     ])(
-      'answers the same for a %s email, and sends nothing',
-      async (_label, row) => {
+      'answers the same for a %s email, sends nothing and logs why',
+      async (_label, row, reason) => {
+        const warn = jest
+          .spyOn(Logger.prototype, 'warn')
+          .mockImplementation(() => undefined);
         prisma.agent.findUnique.mockResolvedValue(row);
-        await expect(service.sendOtp('x@example.com')).resolves.toEqual({
+        await expect(service.sendOtp('someone@example.com')).resolves.toEqual({
           success: true,
         });
         expect(otpStore.storeOtp).not.toHaveBeenCalled();
         expect(mail.sendMail).not.toHaveBeenCalled();
+        // The masked address and the reason, never the full address.
+        expect(warn.mock.calls).toEqual([
+          [`Agent login code not sent to s***@example.com: ${reason}`],
+        ]);
+        warn.mockRestore();
       },
     );
 
