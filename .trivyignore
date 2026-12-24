@@ -33,3 +33,16 @@ CVE-2026-140249 exp:2027-03-01
 CVE-2026-140250 exp:2027-03-01
 CVE-2026-140251 exp:2027-03-01
 CVE-2026-140252 exp:2027-03-01
+
+# domutils 2.8.0 / 3.2.2 (fixed only in 4.x) and parse5 7.3.0 (fixed only in
+# 8.x): both fixes are ESM-only new majors (domhandler 6) that no parent
+# accepts yet, not even the latest cheerio (parse5 ^7.3, domutils ^3.2). They
+# come in through @nestjs-modules/mailer's optional extras only: the MJML
+# adapter (mjml -> juice -> cheerio, htmlnano -> posthtml) and preview-email
+# (mailparser -> html-to-text). Our mails are plain TS templates and the CV
+# import reads mail with imapflow, so none of these parsers ever sees outside
+# input. Remove when cheerio/html-to-text/posthtml move to the fixed majors.
+# Review 2027-03-01.
+CVE-2026-145164 exp:2027-03-01
+CVE-2026-145165 exp:2027-03-01
+CVE-2026-133245 exp:2027-03-01
