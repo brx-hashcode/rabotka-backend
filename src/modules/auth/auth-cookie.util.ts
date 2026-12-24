@@ -85,6 +85,41 @@ export function clearAuthCookie(res: Response, config: ConfigService): void {
   res.clearCookie(authCookieName(config), cookieAttributes(config));
 }
 
+/**
+ * The linked-phone cookie: proof that this phone was linked by an admin to
+ * approve QR sign-ins. Separate from the session cookie because it outlives
+ * the 12-hour admin session — 90 days, or until removed in My Profile. Only
+ * a hash of it is stored (`admin_linked_phones.token_hash`).
+ */
+export const PHONE_LINK_COOKIE = 'admin_phone_link';
+export const PHONE_LINK_DAYS = 90;
+
+export function setPhoneLinkCookie(
+  res: Response,
+  config: ConfigService,
+  token: string,
+): void {
+  res.cookie(PHONE_LINK_COOKIE, token, {
+    ...cookieAttributes(config),
+    maxAge: PHONE_LINK_DAYS * 24 * 60 * 60 * 1000,
+  });
+}
+
+export function readPhoneLinkCookie(req: Request): string | undefined {
+  const value = (req.cookies as Record<string, unknown> | undefined)?.[
+    PHONE_LINK_COOKIE
+  ];
+  return typeof value === 'string' && value ? value : undefined;
+}
+
+/** Same attributes as `setPhoneLinkCookie`, or the browser keeps a second one. */
+export function clearPhoneLinkCookie(
+  res: Response,
+  config: ConfigService,
+): void {
+  res.clearCookie(PHONE_LINK_COOKIE, cookieAttributes(config));
+}
+
 function authCookieName(config: ConfigService): string {
   const cookieName = config.get<string>('AUTH_COOKIE_NAME');
 
