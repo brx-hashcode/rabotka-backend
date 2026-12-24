@@ -15,7 +15,7 @@ import { StorageService } from '../../../common/services/storage/storage.service
 import { AnswerFilesService } from '../../answer-files/answer-files.service';
 import { answerFileId } from '../../job-offer/offer-questions';
 import { BusinessSubscriptionService } from '../subscription/business-subscription.service';
-import { deleteCvObjects, forgetCv } from './cv-forget';
+import { deleteCvObjects, forgetCv, forgottenBasic } from './cv-forget';
 
 const RESUME = {
   select: {
@@ -86,6 +86,7 @@ export class CvRemovalService {
         cv_removed_at: true,
         cv_storage_key: true,
         cv_storage_bucket: true,
+        cv_basic: true,
         answers: true,
         cv_resume: RESUME,
       },
@@ -97,7 +98,12 @@ export class CvRemovalService {
     await this.prisma.externalApplication.update({
       where: { id: row.id },
       // Due now: the sweep takes the file if it cannot be deleted here.
-      data: { cv_removed_at: now, cv_expires_at: now },
+      data: {
+        cv_removed_at: now,
+        cv_expires_at: now,
+        // Its score stays, not what it says.
+        cv_basic: forgottenBasic(row.cv_basic),
+      },
     });
     // « Rédaction à vérifier » quotes the CV.
     await this.prisma.externalApplicationSignals.updateMany({

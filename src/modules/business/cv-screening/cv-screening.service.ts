@@ -65,8 +65,9 @@ import { offerBrief, OFFER_BRIEF } from './offer-brief';
 import { compareResumes, LOW_FIT } from './scoring';
 import { cvScoringModel, parseSpec } from '../../rag/llm/models.config';
 import { addMonthsClamped } from '../subscription/subscription-rules';
-import { deleteCvObjects, forgetCv } from './cv-forget';
+import { deleteCvObjects, forgetCv, forgottenBasic } from './cv-forget';
 import { fillImportedContact } from '../careers/imported-contact';
+import { RECRUITING } from '../careers/retain-seat';
 import {
   CV_SCREENING_PROGRESS,
   type CvScreeningProgress,
@@ -491,9 +492,19 @@ export class CvScreeningService {
     if (job.offerId) {
       const offer = await this.prisma.jobOffer.findFirst({
         where: { id: job.offerId, employer_id: profileId, deleted_at: null },
-        select: OFFER_BRIEF,
+        select: { ...OFFER_BRIEF, status: true },
       });
       if (!offer) throw new NotFoundException('Offre introuvable.');
+      // Closed or filled: no new CV, before anything is charged or stored.
+      // One waiting for approval is not closed: its CVs can be read already.
+      if (
+        !RECRUITING.includes(offer.status) &&
+        offer.status !== JobOfferStatus.PENDING_APPROVAL
+      ) {
+        throw new BadRequestException(
+          'Cette offre ne recrute plus : vous ne pouvez plus y ajouter de CV.',
+        );
+      }
       const { title, text } = offerBrief(offer);
       return { offerId: offer.id, title, text };
     }
@@ -1096,7 +1107,12 @@ export class CvScreeningService {
   private async purgeExternalCvs(now: Date): Promise<void> {
     const due = await this.prisma.externalApplication.findMany({
       where: { cv_storage_key: { not: null }, cv_expires_at: { lte: now } },
-      select: { id: true, cv_storage_key: true, cv_storage_bucket: true },
+      select: {
+        id: true,
+        cv_storage_key: true,
+        cv_storage_bucket: true,
+        cv_basic: true,
+      },
       take: 200,
     });
     for (const a of due) {
@@ -1110,7 +1126,11 @@ export class CvScreeningService {
       if (failed.size > 0) continue;
       await this.prisma.externalApplication.update({
         where: { id: a.id },
-        data: { cv_storage_key: null, cv_storage_bucket: null },
+        data: {
+          cv_storage_key: null,
+          cv_storage_bucket: null,
+          cv_basic: forgottenBasic(a.cv_basic),
+        },
       });
       // « Rédaction à vérifier » quotes the CV: gone with it.
       await this.prisma.externalApplicationSignals.updateMany({
@@ -1287,11 +1307,6 @@ function screeningSummary(s: ScreeningRow) {
     ...counts(s.resumes),
   };
 }
-
-const RECRUITING: JobOfferStatus[] = [
-  JobOfferStatus.ACTIVE,
-  JobOfferStatus.PARTIALLY_FILLED,
-];
 
 const STATUS_ORDER: Record<CvScreeningResumeStatus, number> = {
   SCORED: 0,

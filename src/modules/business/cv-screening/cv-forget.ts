@@ -1,5 +1,6 @@
 import type { Logger } from '@nestjs/common';
 import { Prisma, type PrismaClient } from '@prisma/client';
+import { forgetBasicCv } from '../applicant-score/basic-cv-score';
 import { withoutQuotes } from './cv-marking';
 import type { StorageService } from '../../../common/services/storage/storage.service';
 
@@ -94,4 +95,14 @@ function withoutContact(
     return Prisma.DbNull;
   }
   return { ...candidate, email: null, phone: null };
+}
+
+/** The score without AI of a careers-page CV that goes: kept without its words. */
+export function forgottenBasic(
+  value: Prisma.JsonValue | undefined,
+): Prisma.InputJsonValue | typeof Prisma.DbNull {
+  return (
+    (forgetBasicCv(value) as unknown as Prisma.InputJsonValue | null) ??
+    Prisma.DbNull
+  );
 }

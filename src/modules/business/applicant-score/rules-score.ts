@@ -5,6 +5,7 @@ import {
   proximityScore,
 } from '../../../common/services/geocoding/geo.utils';
 import { reliabilityMark } from './applicant-assessment';
+import type { BasicCv, BasicCvPart } from './basic-cv-score';
 import { RULES_DEFAULTS, type RulesSettings } from './rules-settings';
 
 export { RULES_DEFAULTS, type RulesSettings };
@@ -239,7 +240,9 @@ export function rulesScore(
 }
 
 /** The known marks' weighted mean; a criterion with no mark is left out. */
-function weighted(parts: RulesPart[]): RulesScore {
+function weighted<P extends { mark: number | null; weight: number }>(
+  parts: P[],
+): { score: number | null; parts: P[] } {
   let sum = 0;
   let weights = 0;
   for (const p of parts) {
@@ -252,25 +255,38 @@ function weighted(parts: RulesPart[]): RulesScore {
 
 /**
  * The Score Rabotka of a careers-page candidate: Rabotka has no profile for
- * them, so only what they gave counts — their answers' points and their
- * « Test pratique » (ATS plan, item 0 point 4 and item 11). Null when
- * neither is scored; reading their CV stays the AI analysis's job.
+ * them, so only what they gave counts — their answers' points, their « Test
+ * pratique » (ATS plan, item 0 point 4 and item 11) and what their CV says
+ * about the offer, found without a model (basic-cv-score.ts). Null when none
+ * is scored.
  */
 export function outsideRulesScore(
-  applicant: { answersScore: number | null; testScore: number | null },
+  applicant: {
+    answersScore: number | null;
+    testScore: number | null;
+    cv?: BasicCv | null;
+  },
   settings: RulesSettings = RULES_DEFAULTS,
-): RulesScore {
+): {
+  score: number | null;
+  parts: { key: string; mark: number | null; weight: number }[];
+} {
   const mark = (n: number | null) => (typeof n === 'number' ? clamp(n) : null);
+  const w = settings.weights;
+  const cvWeight: Record<BasicCvPart['key'], number> = {
+    trade: w.trade,
+    skills: w.skills,
+    keywords: w.skills,
+    experience: w.experience,
+    location: w.location,
+  };
   return weighted([
-    {
-      key: 'answers',
-      mark: mark(applicant.answersScore),
-      weight: settings.weights.answers,
-    },
-    {
-      key: 'test',
-      mark: mark(applicant.testScore),
-      weight: settings.weights.test,
-    },
+    ...(applicant.cv?.parts ?? []).map((p) => ({
+      key: p.key,
+      mark: mark(p.mark),
+      weight: cvWeight[p.key] ?? 0,
+    })),
+    { key: 'answers', mark: mark(applicant.answersScore), weight: w.answers },
+    { key: 'test', mark: mark(applicant.testScore), weight: w.test },
   ]);
 }

@@ -112,6 +112,10 @@ describe('ApplicantScoreService', () => {
     ]);
     // Refused ones need no score.
     expect(where.status).toEqual({ notIn: ['CANCELLED', 'REJECTED'] });
+    // A closed or filled offer costs no model call.
+    expect(where.job_offer.status).toEqual({
+      in: ['ACTIVE', 'PARTIALLY_FILLED'],
+    });
     // Only for a business with a plan running.
     expect(where.job_offer.employer).toEqual({
       is_business: true,
@@ -129,15 +133,17 @@ describe('ApplicantScoreService', () => {
 
   it('lists an offer’s scores for its owner only, with the count still waiting', async () => {
     const { service, prisma } = make();
-    prisma.jobOffer.findFirst.mockResolvedValue({
+    const offer = {
       id: 'o1',
+      status: 'ACTIVE',
       category_id: 'c-compta',
       is_remote: false,
       country_code: 'CG',
       city: 'Brazzaville',
       latitude: null,
       longitude: null,
-    });
+    };
+    prisma.jobOffer.findFirst.mockResolvedValue(offer);
     const worker = (category_id: string) => ({
       category_id,
       categories: [],
@@ -198,6 +204,12 @@ describe('ApplicantScoreService', () => {
     });
     expect(res.assessments.map((a) => a.applicationId)).toEqual(['a1']);
     expect(res.pending).toBe(1);
+
+    // Filled: that score is not coming any more, so nothing is waited for.
+    prisma.jobOffer.findFirst.mockResolvedValue({ ...offer, status: 'FILLED' });
+    const filled = await service.forOffer('p1', 'o1');
+    expect(filled.pending).toBe(0);
+    expect(filled.assessments.map((a) => a.applicationId)).toEqual(['a1']);
 
     prisma.jobOffer.findFirst.mockResolvedValue(null);
     await expect(service.forOffer('p1', 'o2')).rejects.toThrow(
@@ -457,18 +469,19 @@ describe('ApplicantScoreService.runAnalysisJob', () => {
 
 describe('ApplicantScoreService.queueWaitingAnalyses', () => {
   const now = new Date('2026-11-05T10:00:00Z');
+  /** Applied `daysAgo` days ago to an offer of `employer`. */
   const row = (
     id: string,
     employer: string,
-    offer = 'o1',
+    daysAgo = 0,
     over: Record<string, unknown> = {},
   ) => ({
     id,
-    job_offer_id: offer,
-    job_offer: { employer_id: employer },
+    employer,
+    created_at: new Date(now.getTime() - daysAgo * 86_400_000),
+    job_offer_id: 'o1',
     analysis_attempts: 0,
     cv_resume: null as { updated_at: Date } | null,
-    cv_size_bytes: 1000,
     ...over,
   });
   const make = (
@@ -476,22 +489,41 @@ describe('ApplicantScoreService.queueWaitingAnalyses', () => {
     careers: ReturnType<typeof row>[],
     left: Record<string, number | null>,
   ) => {
+    const of = (rows: ReturnType<typeof row>[]) =>
+      jest.fn(({ where }: any) =>
+        Promise.resolve(
+          rows.filter((r) => r.employer === where.job_offer.employer_id),
+        ),
+      );
     const prisma: any = {
-      application: { findMany: jest.fn().mockResolvedValue(rabotka) },
-      externalApplication: { findMany: jest.fn().mockResolvedValue(careers) },
+      jobOffer: {
+        findMany: jest
+          .fn()
+          .mockResolvedValue(
+            Object.keys(left).map((employer_id) => ({ employer_id })),
+          ),
+      },
+      application: {
+        findMany: of(rabotka),
+        count: jest.fn().mockResolvedValue(2),
+      },
+      externalApplication: {
+        findMany: of(careers),
+        count: jest.fn().mockResolvedValue(3),
+      },
     };
     const subscriptions: any = {
       businessOf: jest.fn((profileId: string) =>
         Promise.resolve(`b-${profileId}`),
       ),
-      entitlements: jest.fn((businessId: string) => {
-        const cvRemaining = left[businessId.slice(2)];
-        return Promise.resolve({
-          cvRemaining,
-          cvQuota: cvRemaining === 0 ? 10 : 10,
+      entitlements: jest.fn((businessId: string) =>
+        Promise.resolve({
+          cvRemaining: left[businessId.slice(2)],
+          cvQuota: 10,
           cvFileMaxMb: 5,
-        });
-      }),
+        }),
+      ),
+      noticeCvQuotas: jest.fn((count: any) => count('ok', 1000)),
     };
     const { add, queue } = queued();
     const service = new ApplicantScoreService(
@@ -507,23 +539,25 @@ describe('ApplicantScoreService.queueWaitingAnalyses', () => {
   const ids = (add: jest.Mock) => add.mock.calls.map(([, , o]) => o.jobId);
 
   it('a business out of « CV inclus » holds up nobody else', async () => {
-    const { service, add } = make(
+    const { service, prisma, add } = make(
       [row('a1', 'empty'), row('a2', 'empty'), row('a3', 'ok')],
-      [row('x1', 'ok')],
+      [row('x1', 'ok', 1)],
       { empty: 0, ok: 5 },
     );
     expect(await service.queueWaitingAnalyses(now)).toBe(2);
     expect(ids(add)).toEqual(['rabotka-a3', 'careers-x1']);
+    // Its candidates are not even read: they take nobody's place.
+    expect(prisma.application.findMany).toHaveBeenCalledTimes(1);
   });
 
-  it('never queues more than a business has left, newest first', async () => {
+  it('never queues more than a business has left, newest first across both sources', async () => {
     const { service, add } = make(
-      [row('a1', 'ok'), row('a2', 'ok'), row('a3', 'ok')],
-      [],
+      [row('a1', 'ok', 1), row('a2', 'ok', 3)],
+      [row('x1', 'ok', 2)],
       { ok: 2 },
     );
     await service.queueWaitingAnalyses(now);
-    expect(ids(add)).toEqual(['rabotka-a1', 'rabotka-a2']);
+    expect(ids(add)).toEqual(['rabotka-a1', 'careers-x1']);
   });
 
   it('queues them all on an unlimited plan', async () => {
@@ -534,13 +568,16 @@ describe('ApplicantScoreService.queueWaitingAnalyses', () => {
     expect(ids(add)).toHaveLength(2);
   });
 
-  it('looks at waiting applications of recruiting business offers, and old failed tries', async () => {
-    const { service, prisma } = make([], [], {});
+  it('takes candidates of any age, while the offer recruits', async () => {
+    const { service, prisma, add } = make([row('old', 'ok', 75)], [], {
+      ok: 5,
+    });
     await service.queueWaitingAnalyses(now);
+    expect(ids(add)).toEqual(['rabotka-old']);
     const { where } = prisma.application.findMany.mock.calls[0][0];
+    expect(where).not.toHaveProperty('created_at');
     expect(where).toMatchObject({
       status: { in: ['PENDING', 'VIEWED'] },
-      created_at: { gte: new Date('2026-10-06T10:00:00Z') },
       job_offer: {
         status: { in: ['ACTIVE', 'PARTIALLY_FILLED'] },
         employer: { is_business: true },
@@ -553,7 +590,8 @@ describe('ApplicantScoreService.queueWaitingAnalyses', () => {
       },
       analysis_attempts: { lt: 3 },
     });
-    // Careers CVs that failed are tried again too.
+    // Careers CVs that failed are tried again too; one above the plan's file
+    // size is never sent.
     expect(
       prisma.externalApplication.findMany.mock.calls[0][0].where,
     ).toMatchObject({
@@ -563,6 +601,7 @@ describe('ApplicantScoreService.queueWaitingAnalyses', () => {
       ],
       status: 'PENDING',
       cv_storage_key: { not: null },
+      cv_size_bytes: { lte: 5 * 1024 * 1024 },
     });
   });
 
@@ -573,9 +612,9 @@ describe('ApplicantScoreService.queueWaitingAnalyses', () => {
     const { service, add } = make(
       [
         // Second try failed 7 h ago: waits 12 h.
-        row('a1', 'ok', 'o1', { analysis_attempts: 2, cv_resume: failedAt(7) }),
+        row('a1', 'ok', 0, { analysis_attempts: 2, cv_resume: failedAt(7) }),
         // First try failed 7 h ago: waits 6 h, due.
-        row('a2', 'ok', 'o1', { analysis_attempts: 1, cv_resume: failedAt(7) }),
+        row('a2', 'ok', 0, { analysis_attempts: 1, cv_resume: failedAt(7) }),
       ],
       [],
       { ok: 5 },
@@ -584,17 +623,15 @@ describe('ApplicantScoreService.queueWaitingAnalyses', () => {
     expect(ids(add)).toEqual(['rabotka-a2']);
   });
 
-  it('never sends a careers CV above the plan’s file size', async () => {
-    const { service, add } = make(
-      [],
-      [
-        row('x1', 'ok', 'o1', { cv_size_bytes: 8 * 1024 * 1024 }),
-        row('x2', 'ok'),
-      ],
-      { ok: 5 },
-    );
-    await service.queueWaitingAnalyses(now);
-    expect(ids(add)).toEqual(['careers-x2']);
+  it('counts for the notice the candidates of both sources left without analysis', async () => {
+    const { service, prisma } = make([], [], {});
+    await expect(service.noticeCvQuotas(now)).resolves.toBe(5);
+    const { where } = prisma.externalApplication.count.mock.calls[0][0];
+    expect(where).toMatchObject({
+      OR: [{ cv_resume_id: null }],
+      cv_size_bytes: { lte: 1000 },
+      job_offer: { employer_id: 'ok' },
+    });
   });
 });
 

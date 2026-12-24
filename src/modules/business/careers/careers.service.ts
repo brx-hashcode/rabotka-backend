@@ -76,7 +76,9 @@ import { fillImportedContact } from './imported-contact';
 import { offerLetterBadge } from './offer-letter';
 import { closesInDays, isNewOffer, offerSummary } from './offer-summary';
 import { cardScore, testBadge } from './practical-test';
+import { basicCvView, storedBasicCv } from '../applicant-score/basic-cv-score';
 import { outsideRulesScore } from '../applicant-score/rules-score';
+import { basicCvPending } from './basic-cv.service';
 import { referenceSummary } from './references';
 import { retainSeat } from './retain-seat';
 import { statusUrl } from './status-link';
@@ -1222,8 +1224,9 @@ export class CareersService {
     const now = new Date();
     return rows.map((a) => {
       const testScore = testBadge(a.test_attempt, now)?.score ?? null;
+      const basicCv = storedBasicCv(a.cv_basic);
       const rulesScore = outsideRulesScore(
-        { answersScore: a.answers_score, testScore },
+        { answersScore: a.answers_score, testScore, cv: basicCv },
         rules,
       ).score;
       const card = cardScore(
@@ -1234,6 +1237,7 @@ export class CareersService {
               : null,
           testScore,
           rulesScore,
+          basicCv: basicCv?.parts.some((p) => p.mark !== null) ?? false,
         },
         cvWeight,
       );
@@ -1267,10 +1271,15 @@ export class CareersService {
         /** « Test pratique »: sent, taken, lapsed; its points once handed in. */
         test: testBadge(a.test_attempt, now),
         /**
-         * The Score Rabotka of an outside candidate: their answers' points and
-         * their test, weighted like the rest; null when neither is scored.
+         * The Score Rabotka of an outside candidate: their answers' points,
+         * their test and their CV read without AI, weighted like the rest;
+         * null when none is scored.
          */
         rulesScore,
+        /** Why the CV got its marks without AI; null until it is read. */
+        basicCv: basicCvView(basicCv),
+        /** That reading is on its way (a minute at most). */
+        basicCvPending: basicCvPending(a),
         /**
          * The score the card shows and the offer ranks by: the CV analysis,
          * mixed with the test once graded (business.test_cv_weight); before

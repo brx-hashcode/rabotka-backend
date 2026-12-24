@@ -2,7 +2,7 @@
  * How a CV analysis is tried again, for a Rabotka applicant and a careers-page
  * CV alike: each try is charged (and given back when it fails), so a CV the
  * model can't read must not be tried forever — every 2 minutes for oversized
- * ones, every 6 hours for 30 days for failed ones.
+ * ones, every 6 hours for failed ones.
  */
 
 /** Tries per application, the first included. */

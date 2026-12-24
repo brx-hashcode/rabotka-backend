@@ -18,12 +18,16 @@ import { AIMessage, HumanMessage } from '@langchain/core/messages';
 import {
   ApplicationStatus,
   CvScreeningResumeStatus,
-  ExternalApplicationStatus,
-  JobOfferStatus,
   Prisma,
 } from '@prisma/client';
 import { QueueService } from '../../../common/services/queue/queue.service';
 import { CareersService } from '../careers/careers.service';
+import { RECRUITING } from '../careers/retain-seat';
+import {
+  recruitingOffer,
+  waitingApplications,
+  waitingExternal,
+} from './waiting-analyses';
 import { enqueueCvAnalysis, type CvAnalysisJob } from './cv-analysis-jobs';
 import {
   MAX_ANALYSIS_ATTEMPTS,
@@ -70,12 +74,10 @@ const LLM_TIMEOUT_MS = 45_000;
 const PER_SWEEP = 20;
 /** Older applications are not worth scoring any more. */
 const RECENT_DAYS = 120;
-/** How many waiting applications of each source a sweep looks at. */
+/** How many waiting applications of each source a sweep looks at, per business. */
 const CATCH_UP_SCAN = 200;
 /** A failed analysis is tried again after this: not at every sweep. */
 const FAILED_RETRY_MS = 6 * 60 * 60 * 1000;
-/** Older applications are not worth a « CV inclus » any more. */
-const CATCH_UP_DAYS = 30;
 /** A failed score is tried again after this… */
 const SCORE_RETRY_MS = 6 * 60 * 60 * 1000;
 /** …for this long after its first failure. */
@@ -131,6 +133,8 @@ export class ApplicantScoreService {
         created_at: { gte: new Date(now.getTime() - RECENT_DAYS * 86_400_000) },
         job_offer: {
           deleted_at: null,
+          // Closed or filled: nobody left to choose, so no model call.
+          status: { in: RECRUITING },
           // Only for a business with a plan running: a model call each.
           employer: {
             is_business: true,
@@ -289,134 +293,124 @@ export class ApplicantScoreService {
   /**
    * The waiting applications to business offers that have no CV analysis: those
    * that came while the plan had no « CV inclus », before analysis on arrival,
-   * or whose analysis failed a while ago. Only for businesses that can pay for
-   * them now, and never more than they can: one business out of « CV inclus »
-   * never holds up the others. Queued (deduplicated by application), not run
-   * here; returns how many were queued.
+   * or whose analysis failed a while ago. Whatever their age, while the offer
+   * recruits. Business by business, and only those that can pay for them now,
+   * never more than they can: one out of « CV inclus », however many wait
+   * there, never holds up the others. Queued (deduplicated by application),
+   * not run here; returns how many were queued.
    */
   async queueWaitingAnalyses(now = new Date()): Promise<number> {
-    const since = new Date(now.getTime() - CATCH_UP_DAYS * 86_400_000);
     const failedBefore = new Date(now.getTime() - FAILED_RETRY_MS);
-    const recruiting = {
-      deleted_at: null,
-      status: { in: [JobOfferStatus.ACTIVE, JobOfferStatus.PARTIALLY_FILLED] },
-      employer: { is_business: true },
-    };
-    const [rabotka, careers] = await Promise.all([
-      this.prisma.application.findMany({
-        where: {
-          OR: [
-            { cv_resume_id: null },
-            {
-              cv_resume: {
-                status: CvScreeningResumeStatus.FAILED,
-                updated_at: { lte: failedBefore },
-              },
-              analysis_attempts: { lt: MAX_ANALYSIS_ATTEMPTS },
-            },
-          ],
-          deleted_at: null,
-          cv_removed_at: null,
-          status: { in: [ApplicationStatus.PENDING, ApplicationStatus.VIEWED] },
-          created_at: { gte: since },
-          job_offer: recruiting,
-        },
-        orderBy: { created_at: 'desc' },
-        take: CATCH_UP_SCAN,
-        select: {
-          id: true,
-          job_offer_id: true,
-          job_offer: { select: { employer_id: true } },
-          analysis_attempts: true,
-          cv_resume: { select: { updated_at: true } },
-        },
-      }),
-      // A careers CV that failed is tried again like a Rabotka one (it
-      // never was): it was given back, and is still waiting for a score.
-      this.prisma.externalApplication.findMany({
-        where: {
-          OR: [
-            { cv_resume_id: null },
-            {
-              cv_resume: {
-                status: CvScreeningResumeStatus.FAILED,
-                updated_at: { lte: failedBefore },
-              },
-              analysis_attempts: { lt: MAX_ANALYSIS_ATTEMPTS },
-            },
-          ],
-          cv_storage_key: { not: null },
-          cv_removed_at: null,
-          status: ExternalApplicationStatus.PENDING,
-          created_at: { gte: since },
-          job_offer: recruiting,
-        },
-        orderBy: { created_at: 'desc' },
-        take: CATCH_UP_SCAN,
-        select: {
-          id: true,
-          job_offer_id: true,
-          job_offer: { select: { employer_id: true } },
-          analysis_attempts: true,
-          cv_size_bytes: true,
-          cv_resume: { select: { updated_at: true } },
-        },
-      }),
-    ]);
-    // A failed one waits longer after each try (6 h, 12 h), and stops at the
-    // maximum: each try is a model call, charged then given back.
-    const due = (a: {
-      analysis_attempts: number;
-      cv_resume: { updated_at: Date } | null;
-    }) =>
-      !a.cv_resume ||
-      retryDue(a.analysis_attempts, a.cv_resume.updated_at, now);
-
-    // By business, newest first, so the « CV inclus » left go to who just applied.
-    const byEmployer = new Map<string, CvAnalysisJob[]>();
-    const push = (job: CvAnalysisJob) => {
-      const list = byEmployer.get(job.employerId) ?? [];
-      list.push(job);
-      byEmployer.set(job.employerId, list);
-    };
-    for (const a of rabotka.filter(due)) {
-      push({
-        kind: 'rabotka',
-        applicationId: a.id,
-        offerId: a.job_offer_id,
-        employerId: a.job_offer.employer_id,
-      });
-    }
-    // A CV above the plan's file size is never sent (it would be refused
-    // every 2 minutes, taking another CV's turn): the business sees it unread.
-    const sizes = new Map(careers.map((a) => [a.id, a.cv_size_bytes]));
-    for (const a of careers.filter(due)) {
-      push({
-        kind: 'careers',
-        applicationId: a.id,
-        offerId: a.job_offer_id,
-        employerId: a.job_offer.employer_id,
-      });
-    }
-
+    const employers = await this.prisma.jobOffer.findMany({
+      where: {
+        ...recruitingOffer(),
+        OR: [
+          { applications: { some: waitingApplications(failedBefore) } },
+          { external_applications: { some: waitingExternal(failedBefore) } },
+        ],
+      },
+      select: { employer_id: true },
+      distinct: ['employer_id'],
+    });
     let queued = 0;
-    for (const [employerId, jobs] of byEmployer) {
+    for (const { employer_id: employerId } of employers) {
       const businessId = await this.subscriptions.businessOf(employerId);
       if (!businessId) continue;
       const e = await this.subscriptions.entitlements(businessId);
-      const maxBytes = e.cvFileMaxMb * 1024 * 1024;
-      const sendable = jobs.filter(
-        (j) =>
-          j.kind !== 'careers' || (sizes.get(j.applicationId) ?? 0) <= maxBytes,
+      if (e.cvQuota === 0 || e.cvRemaining === 0) continue;
+      const jobs = await this.waitingJobs(
+        employerId,
+        e.cvFileMaxMb * 1024 * 1024,
+        failedBefore,
+        now,
       );
       // One « CV inclus » each: as many as are left (all, on an unlimited plan).
-      const room = e.cvQuota === 0 ? 0 : (e.cvRemaining ?? sendable.length);
-      for (const job of sendable.slice(0, room)) {
+      for (const job of jobs.slice(0, e.cvRemaining ?? jobs.length)) {
         await enqueueCvAnalysis(this.queue, job);
         queued++;
       }
     }
     return queued;
+  }
+
+  /**
+   * A business's waiting candidates from both sources, newest first, so the
+   * « CV inclus » left go to who just applied.
+   */
+  private async waitingJobs(
+    employerId: string,
+    maxFileBytes: number,
+    failedBefore: Date,
+    now: Date,
+  ): Promise<CvAnalysisJob[]> {
+    const job_offer = recruitingOffer(employerId);
+    const query = {
+      orderBy: { created_at: 'desc' as const },
+      take: CATCH_UP_SCAN,
+      select: {
+        id: true,
+        created_at: true,
+        job_offer_id: true,
+        analysis_attempts: true,
+        cv_resume: { select: { updated_at: true } },
+      },
+    };
+    const [rabotka, careers] = await Promise.all([
+      this.prisma.application.findMany({
+        where: { ...waitingApplications(failedBefore), job_offer },
+        ...query,
+      }),
+      this.prisma.externalApplication.findMany({
+        where: {
+          ...waitingExternal(failedBefore),
+          // Above the plan's file size it would be refused every 2 minutes,
+          // taking another CV's turn: the business sees it unread.
+          cv_size_bytes: { lte: maxFileBytes },
+          job_offer,
+        },
+        ...query,
+      }),
+    ]);
+    return (
+      [
+        ...rabotka.map((a) => ({ ...a, kind: 'rabotka' as const })),
+        ...careers.map((a) => ({ ...a, kind: 'careers' as const })),
+      ]
+        // A failed one waits longer after each try (6 h, 12 h), and stops at
+        // the maximum: each try is a model call, charged then given back.
+        .filter(
+          (a) =>
+            !a.cv_resume ||
+            retryDue(a.analysis_attempts, a.cv_resume.updated_at, now),
+        )
+        .sort((a, b) => b.created_at.getTime() - a.created_at.getTime())
+        .map((a) => ({
+          kind: a.kind,
+          applicationId: a.id,
+          offerId: a.job_offer_id,
+          employerId,
+        }))
+    );
+  }
+
+  /** Tells the businesses that have few or no CVs left to analyse. */
+  noticeCvQuotas(now = new Date()): Promise<number> {
+    return this.subscriptions.noticeCvQuotas(async (employerId, maxBytes) => {
+      const job_offer = recruitingOffer(employerId);
+      const [rabotka, careers] = await Promise.all([
+        this.prisma.application.count({
+          where: { ...waitingApplications(), job_offer },
+        }),
+        this.prisma.externalApplication.count({
+          where: {
+            ...waitingExternal(),
+            cv_size_bytes: { lte: maxBytes },
+            job_offer,
+          },
+        }),
+      ]);
+      return rabotka + careers;
+    }, now);
   }
 
   /**
@@ -517,9 +511,7 @@ export class ApplicantScoreService {
       job_offer: {
         employer_id: profileId,
         deleted_at: null,
-        status: {
-          in: [JobOfferStatus.ACTIVE, JobOfferStatus.PARTIALLY_FILLED],
-        },
+        status: { in: RECRUITING },
       },
       deleted_at: null,
       // « Supprimer le CV »: only a new CV, asked for, is read again.
@@ -737,6 +729,7 @@ export class ApplicantScoreService {
       where: { id: offerId, employer_id: profileId, deleted_at: null },
       select: {
         id: true,
+        status: true,
         category_id: true,
         is_remote: true,
         country_code: true,
@@ -820,8 +813,13 @@ export class ApplicantScoreService {
           cvWeight,
         ),
       })),
-      /** Applications still waiting for their score (a sweep runs every 2 minutes). */
-      pending: apps.filter((a) => !a.assessment).length,
+      /**
+       * Applications still waiting for their score (a sweep runs every 2
+       * minutes); none once the offer no longer recruits: the sweep skips it.
+       */
+      pending: RECRUITING.includes(offer.status)
+        ? apps.filter((a) => !a.assessment).length
+        : 0,
     };
   }
 

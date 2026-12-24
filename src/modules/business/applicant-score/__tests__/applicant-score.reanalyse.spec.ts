@@ -79,6 +79,16 @@ describe('ApplicantScoreService.reanalyse', () => {
     expect(out).toEqual({ cv: true, analysis: 'none' });
   });
 
+  it('still scores again on a filled offer: the business asked for it', async () => {
+    const { service, prisma, assess } = setup();
+    await service.reanalyse('p1', 'o1', 'a1');
+    // The offer's status is not a condition here, unlike the automatic sweep.
+    expect(
+      prisma.application.findFirst.mock.calls[0][0].where.job_offer,
+    ).toEqual({ employer_id: 'p1', deleted_at: null });
+    expect(assess).toHaveBeenCalledWith('a1');
+  });
+
   it('runs the CV analysis again when the application had one', async () => {
     const { service, analyse } = setup({ app: { cv_resume_id: 'r-old' } });
 

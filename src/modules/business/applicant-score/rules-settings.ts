@@ -1,7 +1,13 @@
 /** The « Score Rabotka » settings, read from SystemConfig (rules-score.ts). */
 
 export type RulesCriterion =
-  'trade' | 'experience' | 'location' | 'reliability' | 'answers' | 'test';
+  | 'trade'
+  | 'experience'
+  | 'location'
+  | 'reliability'
+  | 'answers'
+  | 'test'
+  | 'skills';
 
 export type RulesWeights = Record<RulesCriterion, number>;
 
@@ -24,6 +30,9 @@ export const RULES_DEFAULTS: RulesSettings = {
     answers: 30,
     // A careers-page candidate's « Test pratique » (item 11).
     test: 30,
+    // A careers-page CV read without AI: the skills the offer names, and as
+    // much again for the offer's other words.
+    skills: 40,
   },
   halfLifeKm: 15,
   missionsSaturation: 3,

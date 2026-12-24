@@ -187,6 +187,78 @@ export function businessCreditsAddedEmail(
   `;
 }
 
+/** Few of the period's CVs to analyse are left (`left` > 0), or none. */
+export function businessCvQuotaEmail(
+  name: string,
+  p: {
+    left: number;
+    /** Candidates whose CV waits for an analysis, once none are left. */
+    waiting: number;
+    /** When the plan's CVs start again, or the period ends. */
+    until: Date;
+    /** A pack of CVs is on sale for this business. */
+    pack: boolean;
+    url: string;
+    /** The reader's language; French unless said. */
+    language?: MailLanguage;
+  },
+): string {
+  if (p.language === 'en') {
+    const wait =
+      p.waiting > 0
+        ? `<strong>${p.waiting} candidate${p.waiting > 1 ? 's are' : ' is'}</strong> already waiting for an analysis. `
+        : '';
+    return `
+    <p>Hello ${escapeHtml(name)},</p>
+
+    <p>
+      ${
+        p.left > 0
+          ? `You have <strong>${p.left} CV ${p.left > 1 ? 'analyses' : 'analysis'}</strong> left until <strong>${enDate(p.until)}</strong>.`
+          : `You have used all your CV analyses until <strong>${enDate(p.until)}</strong>.`
+      }
+    </p>
+
+    <p>
+      ${p.left > 0 ? 'Once they are used, candidates can still apply,' : `${wait}Candidates can still apply,`}
+      but new CVs are no longer analysed.
+      ${p.pack ? 'Buy a pack of CVs or change plan' : 'Choose a higher plan'} to
+      continue: waiting CVs are then analysed on their own, as long as the job
+      is open.
+    </p>
+
+    ${emailButton(p.url, p.pack ? 'Buy a pack of CVs' : 'See the plans')}
+    ${SIGN_OFF_EN}
+  `;
+  }
+  const wait =
+    p.waiting > 0
+      ? `<strong>${p.waiting} candidat${p.waiting > 1 ? 's' : ''}</strong> ${p.waiting > 1 ? 'attendent' : 'attend'} déjà une analyse. `
+      : '';
+  return `
+    <p>Bonjour ${escapeHtml(name)},</p>
+
+    <p>
+      ${
+        p.left > 0
+          ? `Il vous reste <strong>${p.left} analyse${p.left > 1 ? 's' : ''} de CV</strong> jusqu'au <strong>${frDate(p.until)}</strong>.`
+          : `Vous avez utilisé toutes vos analyses de CV jusqu'au <strong>${frDate(p.until)}</strong>.`
+      }
+    </p>
+
+    <p>
+      ${p.left > 0 ? 'Ensuite, les candidats pourront toujours postuler,' : `${wait}Les candidats peuvent toujours postuler,`}
+      mais les nouveaux CV ne seront plus analysés.
+      ${p.pack ? 'Achetez un pack de CV ou changez de formule' : 'Choisissez une formule supérieure'}
+      pour continuer : les CV en attente seront alors analysés automatiquement,
+      tant que l'offre est ouverte.
+    </p>
+
+    ${emailButton(p.url, p.pack ? 'Acheter un pack de CV' : 'Voir les formules')}
+    ${SIGN_OFF}
+  `;
+}
+
 export function businessSubscriptionExpiringEmail(
   name: string,
   p: {
@@ -409,6 +481,16 @@ export const businessSubscriptionSubject = {
       : `Votre abonnement ${planName} est confirmé`,
   creditsAdded: (what: string, language: MailLanguage = 'fr') =>
     language === 'en' ? `Pack added: ${what}` : `Pack ajouté : ${what}`,
+  cvQuota: (left: number, language: MailLanguage = 'fr') => {
+    if (language === 'en') {
+      return left > 0
+        ? `${left} CV ${left > 1 ? 'analyses' : 'analysis'} left`
+        : 'You have used all your CV analyses';
+    }
+    return left > 0
+      ? `Il vous reste ${left} analyse${left > 1 ? 's' : ''} de CV`
+      : 'Vous avez utilisé toutes vos analyses de CV';
+  },
   granted: (planName: string, language: MailLanguage = 'fr') =>
     language === 'en'
       ? `The ${planName} plan has been given to you`

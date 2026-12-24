@@ -2492,6 +2492,8 @@ enum ProfileNotificationType {
   BUSINESS_SUBSCRIPTION_ACTIVE
   BUSINESS_SUBSCRIPTION_EXPIRING
   BUSINESS_SUBSCRIPTION_EXPIRED
+  /// Few or none of the period's CVs to analyse are left.
+  BUSINESS_CV_QUOTA
   /// An admin assigned a plan by hand, or ended one.
   BUSINESS_SUBSCRIPTION_GRANTED
   BUSINESS_SUBSCRIPTION_CANCELLED
@@ -4014,6 +4016,10 @@ model BusinessSubscription {
   reminded_at         DateTime?                  @db.Timestamptz
   /// Set once the expiry has been handled (status, offers, messages).
   expired_notified_at DateTime?                  @db.Timestamptz
+  /// How much of its CVs to analyse the business was last told it had used
+  /// (0: nothing said, 80, 100), and when (cv-quota-notice.ts).
+  cv_notice_level     Int                        @default(0)
+  cv_notice_at        DateTime?                  @db.Timestamptz
 
   business Business             @relation(fields: [business_id], references: [id], onDelete: Cascade)
   plan     BusinessPlan         @relation(fields: [plan_id], references: [id])
@@ -5304,6 +5310,12 @@ model ExternalApplication {
   analysis_attempts   Int                     @default(0)
   /// Taken by an analysis being prepared: never charged twice.
   analysis_claimed_at DateTime?               @db.Timestamptz
+  /// What the CV says about the offer, found without a model (BasicCv,
+  /// basic-cv-score.ts): sorts it until an AI analysis does. No « CV inclus ».
+  cv_basic            Json?
+  /// Null until read.
+  cv_basic_at         DateTime?               @db.Timestamptz
+  cv_basic_tries      Int                     @default(0)
 
   job_offer JobOffer @relation(fields: [job_offer_id], references: [id], onDelete: Cascade)
   cv_resume CvScreeningResume? @relation(fields: [cv_resume_id], references: [id], onDelete: SetNull)
