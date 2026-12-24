@@ -101,7 +101,7 @@
     "ioredis": "^5.11.1",
     "jose": "^6.2.10",
     "libreoffice-convert": "^1.8.2",
-    "mammoth": "^1.12.1",
+    "mammoth": "^1.13.1",
     "nestjs-i18n": "^10.8.5",
     "node-qpdf": "^1.0.3",
     "nodemailer": "^10.0.6",
