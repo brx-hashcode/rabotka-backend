@@ -15,6 +15,7 @@ import {
   UnauthorizedException,
   BadRequestException,
   Headers,
+  ParseUUIDPipe,
 } from '@nestjs/common';
 import {
   ApiTags,
@@ -28,6 +29,7 @@ import type { Request, Response } from 'express';
 import { ConfigService } from '@nestjs/config';
 import { AuthService } from './auth.service';
 import { extractRequestMeta } from '../../common/utils/request-meta.util';
+import { qrRequesterFrom } from './qr-requester';
 import { AdminAuthGuard } from './guards/admin-auth.guard';
 import { ProfileAuthGuard } from './guards/profile-auth.guard';
 import type {
@@ -764,8 +766,6 @@ export class AuthController {
     firstName: string;
     lastName: string;
     role: string;
-    phonePairedAt: string | null;
-    phoneName: string | null;
   }> {
     return this.authService.getAdminById(req.user.userId);
   }
@@ -826,13 +826,13 @@ export class AuthController {
   @Post('admin/qr/init')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Initialize a QR login session' })
-  async initQrSession(): Promise<{
+  async initQrSession(@Req() req: Request): Promise<{
     sessionId: string;
     consumeNonce: string;
     qrUrl: string;
     expiresIn: number;
   }> {
-    return this.authService.initQrSession();
+    return this.authService.initQrSession(qrRequesterFrom(req));
   }
 
   @Public()
@@ -840,88 +840,52 @@ export class AuthController {
   @ApiOperation({ summary: 'Poll QR session status' })
   async pollQrSession(
     @Param('sessionId') sessionId: string,
-  ): Promise<{ status: 'pending' | 'confirmed' | 'expired' }> {
+  ): Promise<{ status: 'pending' | 'confirmed' | 'refused' | 'expired' }> {
     return this.authService.pollQrSession(sessionId);
   }
 
-  @Public()
+  @Get('admin/qr/request/:sessionId')
+  @UseGuards(AdminAuthGuard)
+  @ApiCookieAuth()
+  @ApiOperation({
+    summary: 'What the approving phone shows: who opened this QR sign-in',
+  })
+  async describeQrSession(
+    @Param('sessionId', ParseUUIDPipe) sessionId: string,
+  ): ReturnType<AuthService['describeQrSession']> {
+    return this.authService.describeQrSession(sessionId);
+  }
+
   @Post('admin/qr/confirm')
   @HttpCode(HttpStatus.OK)
+  @UseGuards(AdminAuthGuard)
+  @ApiCookieAuth()
   @ApiOperation({
-    summary: 'Confirm QR session from phone using phone pairing cookie',
+    summary: 'Approve a QR sign-in from a phone signed in to the admin',
   })
   async confirmQrSession(
-    @Body('sessionId') sessionId: string,
-    @Req() req: Request,
+    @Body('sessionId', ParseUUIDPipe) sessionId: string,
+    @Req() req: AdminAuthenticatedRequest,
   ): Promise<{ success: boolean }> {
-    const phoneToken = (req.cookies as Record<string, string>)[
-      'admin_phone_token'
-    ];
-    if (!phoneToken) {
-      throw new UnauthorizedException(
-        'Phone not paired — no phone token cookie found',
-      );
-    }
     const result = await this.authService.confirmQrSession(
       sessionId,
-      phoneToken,
+      req.user.userId,
     );
     this.qrGateway.emitConfirmed(sessionId);
     return result;
   }
 
-  @Delete('admin/phone/pair')
+  @Post('admin/qr/refuse')
   @HttpCode(HttpStatus.OK)
   @UseGuards(AdminAuthGuard)
   @ApiCookieAuth()
-  @ApiOperation({ summary: 'Clear phone pairing without generating a new OTP' })
-  async unpairPhone(
-    @Req() req: AdminAuthenticatedRequest,
-    @Res({ passthrough: true }) res: Response,
+  @ApiOperation({ summary: 'Refuse a QR sign-in from the phone' })
+  async refuseQrSession(
+    @Body('sessionId', ParseUUIDPipe) sessionId: string,
   ): Promise<{ success: boolean }> {
-    await this.authService.unpairPhone(req.user.userId);
-    // Expire the phone token cookie on the server response so the
-    // desktop browser's copy is also cleared if it holds one.
-    res.clearCookie('admin_phone_token', { path: '/' });
-    this.wsGateway.emitToAdmin(req.user.userId, 'phone:paired');
-    return { success: true };
-  }
-
-  @Post('admin/phone/pair/generate')
-  @HttpCode(HttpStatus.OK)
-  @UseGuards(AdminAuthGuard)
-  @ApiOperation({
-    summary: 'Generate OTP for phone pairing (displayed on desktop)',
-  })
-  @ApiCookieAuth()
-  async generatePhonePairingOtp(
-    @Req() req: AdminAuthenticatedRequest,
-    @Body('phoneName') phoneName: string,
-  ): Promise<{ otp: string; expiresIn: number; userId: string }> {
-    return this.authService.generatePhonePairingOtp(req.user.userId, phoneName);
-  }
-
-  @Public()
-  @Post('admin/phone/pair/verify')
-  @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Verify phone pairing OTP from phone (public)' })
-  async verifyPhonePairingOtp(
-    @Body('userId') userId: string,
-    @Body('otp') otp: string,
-    @Res({ passthrough: true }) res: Response,
-  ): Promise<{ success: boolean }> {
-    const { token } = await this.authService.verifyPhonePairingOtp(userId, otp);
-    const isProduction =
-      this.configService.get<string>('NODE_ENV') === 'production';
-    res.cookie('admin_phone_token', token, {
-      httpOnly: true,
-      secure: isProduction,
-      sameSite: isProduction ? 'none' : 'lax',
-      maxAge: 7 * 24 * 60 * 60 * 1000,
-      path: '/',
-    });
-    this.wsGateway.emitToAdmin(userId, 'phone:paired');
-    return { success: true };
+    const result = await this.authService.refuseQrSession(sessionId);
+    this.qrGateway.emitRefused(sessionId);
+    return result;
   }
 
   @Public()

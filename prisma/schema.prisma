@@ -734,8 +734,6 @@ model User {
   role            UserRole  @default(ADMIN)
   is_active       Boolean   @default(true)
   last_login_at   DateTime?
-  phone_paired_at DateTime?
-  phone_name      String?
   totp_secret     String?
   totp_enabled    Boolean   @default(false)
   /// In the KYC verification group: emailed each time a profile is created,

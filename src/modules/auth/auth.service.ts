@@ -58,6 +58,7 @@ import {
   JWT_BLOCKLIST_PREFIX,
 } from './session-revocation';
 import { isActiveMember } from './socket-session';
+import { describeUserAgent, type QrRequester } from './qr-requester';
 import { adminSessionHours } from './auth-cookie.util';
 import {
   assertCanSendOtp,
@@ -81,6 +82,18 @@ import {
 
 const TOTP_PENDING_PREFIX = `${REDIS_KEY_PREFIX}admin:totp:pending:`;
 const TOTP_PENDING_TTL = 300;
+
+/** A QR sign-in session in Redis, under `admin:qr:<id>`. */
+type QrSessionData = {
+  status: 'pending' | 'confirmed' | 'refused' | 'expired';
+  consumeNonce?: string;
+  requester?: QrRequester;
+  createdAt?: number;
+  totpRequired?: boolean;
+  pendingToken?: string;
+  /** Sessions confirmed before two-step sign-in became required. */
+  token?: string;
+};
 
 const OTP_KEY_PREFIX = `${REDIS_KEY_PREFIX}otp:`;
 const MOBILE_REFRESH_PREFIX = `${REDIS_KEY_PREFIX}mobile:refresh:`;
@@ -144,31 +157,6 @@ export interface MobileTokens {
   user: MobileSessionUser;
 }
 
-/**
- * Whether an admin-phone token belongs to the pairing currently on the user.
- *
- * Pentest A2-F12 (#868): confirmation only checked that SOME phone was paired,
- * so pairing a replacement brought an old phone's revoked token back to life.
- * Tokens now carry `pairedAt`, which must equal `phone_paired_at`.
- *
- * Tokens issued before the claim existed have only `iat`, signed in the same
- * second as `phone_paired_at` was written; such a token is accepted only if it
- * was issued for that pairing, within a few seconds of it.
- */
-const LEGACY_PAIRING_SKEW_MS = 5_000;
-export function isCurrentPairing(
-  token: { pairedAt?: number; iat?: number },
-  phonePairedAt: Date,
-): boolean {
-  if (typeof token.pairedAt === 'number') {
-    return token.pairedAt === phonePairedAt.getTime();
-  }
-  if (typeof token.iat !== 'number') return false;
-  return (
-    Math.abs(token.iat * 1000 - phonePairedAt.getTime()) <=
-    LEGACY_PAIRING_SKEW_MS
-  );
-}
 @Injectable()
 export class AuthService {
   private readonly logger = new Logger(AuthService.name);
@@ -1249,8 +1237,6 @@ export class AuthService {
     firstName: string;
     lastName: string;
     role: string;
-    phonePairedAt: string | null;
-    phoneName: string | null;
     totpEnabled: boolean;
   }> {
     const user = await this.prisma.user.findUnique({
@@ -1261,8 +1247,6 @@ export class AuthService {
         last_name: true,
         email: true,
         role: true,
-        phone_paired_at: true,
-        phone_name: true,
         totp_enabled: true,
       },
     });
@@ -1275,8 +1259,6 @@ export class AuthService {
       firstName: user.first_name,
       lastName: user.last_name,
       role: user.role,
-      phonePairedAt: user.phone_paired_at?.toISOString() ?? null,
-      phoneName: user.phone_name ?? null,
       totpEnabled: user.totp_enabled,
     };
   }
@@ -1531,7 +1513,13 @@ export class AuthService {
   private readonly qrConfirmAttemptKey = (sessionId: string) =>
     `admin:qr:attempts:${sessionId}`;
 
-  async initQrSession(): Promise<{
+  /**
+   * A sign-in by QR code, opened on a computer. The QR carries only the
+   * session id; the computer keeps `consumeNonce` to collect the session once
+   * a phone has approved it. Who opened it is kept, so the approving phone can
+   * show it.
+   */
+  async initQrSession(requester: QrRequester = {}): Promise<{
     sessionId: string;
     consumeNonce: string;
     qrUrl: string;
@@ -1539,9 +1527,15 @@ export class AuthService {
   }> {
     const sessionId = crypto.randomUUID();
     const consumeNonce = crypto.randomUUID();
+    const session: QrSessionData = {
+      status: 'pending',
+      consumeNonce,
+      requester,
+      createdAt: Date.now(),
+    };
     await this.redis.set(
       this.qrKey(sessionId),
-      JSON.stringify({ status: 'pending', consumeNonce }),
+      JSON.stringify(session),
       'EX',
       this.QR_TTL,
     );
@@ -1555,17 +1549,115 @@ export class AuthService {
 
   async pollQrSession(
     sessionId: string,
-  ): Promise<{ status: 'pending' | 'confirmed' | 'expired' }> {
+  ): Promise<{ status: 'pending' | 'confirmed' | 'refused' | 'expired' }> {
     const raw = await this.redis.get(this.qrKey(sessionId));
     if (!raw) return { status: 'expired' };
-    const data = JSON.parse(raw) as { status: string };
-    return { status: data.status as 'pending' | 'confirmed' };
+    const data = JSON.parse(raw) as QrSessionData;
+    return { status: data.status };
   }
 
+  /**
+   * What the approving phone shows before the admin decides: the browser,
+   * system, address and place that opened the QR. Readable by any signed-in
+   * admin who holds the session id (it came from the QR they scanned).
+   */
+  async describeQrSession(sessionId: string): Promise<{
+    status: 'pending' | 'confirmed' | 'refused';
+    expiresIn: number;
+    requestedAt: string;
+    requester: {
+      browser: string | null;
+      os: string | null;
+      ip: string | null;
+      country: string | null;
+      city: string | null;
+    };
+  }> {
+    const raw = await this.redis.get(this.qrKey(sessionId));
+    if (!raw) throw new NotFoundException('QR session expired');
+    const data = JSON.parse(raw) as QrSessionData;
+    const ttl = await this.redis.ttl(this.qrKey(sessionId));
+    const requester = data.requester ?? {};
+    return {
+      status: data.status === 'expired' ? 'refused' : data.status,
+      expiresIn: Math.max(0, ttl),
+      requestedAt: new Date(data.createdAt ?? Date.now()).toISOString(),
+      requester: {
+        ...describeUserAgent(requester.userAgent),
+        ip: requester.ip ?? null,
+        country: requester.country ?? null,
+        city: requester.city ?? null,
+      },
+    };
+  }
+
+  /**
+   * The admin signed in on the phone approves the computer's sign-in, for
+   * their own account. Two-step sign-in is required on that account and the
+   * computer still asks for its code: a signed-in admin tricked into scanning
+   * someone else's QR does not hand over a session on their scan alone.
+   */
   async confirmQrSession(
     sessionId: string,
-    phoneToken: string,
+    userId: string,
   ): Promise<{ success: boolean }> {
+    const data = await this.pendingQrSession(sessionId);
+
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { id: true, is_active: true, totp_enabled: true },
+    });
+    if (!user?.is_active) {
+      throw new UnauthorizedException('Admin account not found or inactive');
+    }
+    if (!user.totp_enabled) {
+      throw new ForbiddenException(
+        'Turn on two-step sign-in in your admin profile before approving a QR sign-in.',
+      );
+    }
+
+    const pendingToken = randomUUID();
+    await this.redis.set(
+      `${TOTP_PENDING_PREFIX}${pendingToken}`,
+      user.id,
+      'EX',
+      TOTP_PENDING_TTL,
+    );
+    const confirmed: QrSessionData = {
+      ...data,
+      status: 'confirmed',
+      totpRequired: true,
+      pendingToken,
+    };
+    await this.redis.set(
+      this.qrKey(sessionId),
+      JSON.stringify(confirmed),
+      'EX',
+      60,
+    );
+    return { success: true };
+  }
+
+  /** The phone says no: the computer is told, and the QR is spent. */
+  async refuseQrSession(sessionId: string): Promise<{ success: boolean }> {
+    const data = await this.pendingQrSession(sessionId);
+    const refused: QrSessionData = {
+      status: 'refused',
+      consumeNonce: data.consumeNonce,
+      requester: data.requester,
+      createdAt: data.createdAt,
+    };
+    await this.redis.set(
+      this.qrKey(sessionId),
+      JSON.stringify(refused),
+      'EX',
+      60,
+    );
+    return { success: true };
+  }
+
+  /** A session still waiting for a phone, with a cap on tries per session. */
+  private async pendingQrSession(sessionId: string): Promise<QrSessionData> {
     const attemptsKey = this.qrConfirmAttemptKey(sessionId);
     const attempts = await this.redis.incr(attemptsKey);
     if (attempts === 1) {
@@ -1580,86 +1672,11 @@ export class AuthService {
 
     const raw = await this.redis.get(this.qrKey(sessionId));
     if (!raw) throw new UnauthorizedException('QR session expired');
-
-    const data = JSON.parse(raw) as { status: string; consumeNonce?: string };
+    const data = JSON.parse(raw) as QrSessionData;
     if (data.status !== 'pending') {
       throw new UnauthorizedException('QR session already used');
     }
-
-    let payload: { sub: string; type: string; pairedAt?: number; iat?: number };
-    try {
-      payload = this.jwtService.verify(phoneToken);
-    } catch {
-      throw new UnauthorizedException('Phone token invalid or expired');
-    }
-    if (payload.type !== 'admin-phone') {
-      throw new UnauthorizedException('Invalid phone token type');
-    }
-
-    const user = await this.prisma.user.findUnique({
-      where: { id: payload.sub },
-      select: {
-        id: true,
-        is_active: true,
-        phone_paired_at: true,
-        totp_enabled: true,
-      },
-    });
-    if (!user?.is_active) {
-      throw new UnauthorizedException('Admin account not found or inactive');
-    }
-    if (
-      !user.phone_paired_at ||
-      !isCurrentPairing(payload, user.phone_paired_at)
-    ) {
-      throw new UnauthorizedException(
-        'Phone pairing has been reset. Please re-pair your phone.',
-      );
-    }
-
-    if (user.totp_enabled) {
-      const pendingToken = randomUUID();
-      await this.redis.set(
-        `${TOTP_PENDING_PREFIX}${pendingToken}`,
-        user.id,
-        'EX',
-        TOTP_PENDING_TTL,
-      );
-      await this.redis.set(
-        this.qrKey(sessionId),
-        JSON.stringify({
-          status: 'confirmed',
-          totpRequired: true,
-          pendingToken,
-          consumeNonce: data.consumeNonce,
-        }),
-        'EX',
-        60,
-      );
-      return { success: true };
-    }
-
-    const jwtPayload = { sub: user.id, type: 'admin', jti: randomUUID() };
-    const token = this.signAdminSession(jwtPayload);
-
-    await this.redis.set(
-      this.qrKey(sessionId),
-      JSON.stringify({
-        status: 'confirmed',
-        token,
-        consumeNonce: data.consumeNonce,
-      }),
-      'EX',
-      60,
-    );
-
-    await this.prisma.user.update({
-      where: { id: user.id },
-      data: { last_login_at: new Date() },
-    });
-    await this.recordAdminLogin(user.id, 'qr');
-
-    return { success: true };
+    return data;
   }
 
   async consumeQrSession(
@@ -1673,13 +1690,7 @@ export class AuthService {
     const raw = await this.redis.get(this.qrKey(sessionId));
     if (!raw) throw new UnauthorizedException('QR session expired');
 
-    const data = JSON.parse(raw) as {
-      status: string;
-      token?: string;
-      totpRequired?: boolean;
-      pendingToken?: string;
-      consumeNonce?: string;
-    };
+    const data = JSON.parse(raw) as QrSessionData;
     if (data.consumeNonce !== consumeNonce) {
       throw new UnauthorizedException('Invalid consume nonce');
     }
@@ -1696,11 +1707,6 @@ export class AuthService {
     if (!data.token) throw new UnauthorizedException('QR session invalid');
     return { token: data.token };
   }
-
-  private readonly PAIR_TTL = 300;
-  private pairOtpKey = (userId: string) => `admin:pair:otp:${userId}`;
-  private pairCooldownKey = (userId: string) => `admin:pair:resend:${userId}`;
-  private pairAttemptKey = (userId: string) => `admin:pair:attempts:${userId}`;
 
   /**
    * Blocklists a token's jti until it would have expired.
@@ -1749,114 +1755,6 @@ export class AuthService {
   /** The person's open sockets close with the session (#864). */
   private endSession(kind: 'profile' | 'admin', id: string): void {
     this.events?.emit(SESSION_ENDED, { kind, id } satisfies SessionEndedEvent);
-  }
-
-  async unpairPhone(userId: string): Promise<void> {
-    await this.prisma.user.update({
-      where: { id: userId },
-      data: { phone_paired_at: null, phone_name: null },
-    });
-    await this.redis.del(this.pairOtpKey(userId));
-    await this.redis.del(this.pairAttemptKey(userId));
-  }
-
-  async generatePhonePairingOtp(
-    userId: string,
-    phoneName: string,
-  ): Promise<{ otp: string; expiresIn: number; userId: string }> {
-    const user = await this.prisma.user.findUnique({
-      where: { id: userId },
-      select: { id: true, is_active: true, totp_enabled: true },
-    });
-    if (!user?.is_active) {
-      throw new UnauthorizedException('Admin account not found or inactive');
-    }
-    if (!user.totp_enabled) {
-      throw new BadRequestException(
-        'Two-factor authentication must be enabled before pairing a phone.',
-      );
-    }
-
-    const cooldown = await this.redis.get(this.pairCooldownKey(userId));
-    if (cooldown) {
-      const ttl = await this.redis.ttl(this.pairCooldownKey(userId));
-      throw new HttpException(
-        ttl > 0
-          ? `Veuillez attendre ${ttl}s avant de générer un nouveau code`
-          : 'Veuillez attendre avant de générer un nouveau code',
-        HttpStatus.TOO_MANY_REQUESTS,
-      );
-    }
-
-    const otp = this.generateOtp();
-
-    await this.prisma.user.update({
-      where: { id: userId },
-      data: { phone_paired_at: null, phone_name: null },
-    });
-
-    await this.redis.set(
-      this.pairOtpKey(userId),
-      JSON.stringify({ otp, phoneName }),
-      'EX',
-      this.PAIR_TTL,
-    );
-    await this.redis.set(this.pairCooldownKey(userId), '1', 'EX', 60);
-
-    return { otp, expiresIn: this.PAIR_TTL, userId };
-  }
-
-  async verifyPhonePairingOtp(
-    userId: string,
-    otp: string,
-  ): Promise<{ token: string }> {
-    const attemptsKey = this.pairAttemptKey(userId);
-    const attempts = await this.redis.incr(attemptsKey);
-    if (attempts === 1) {
-      await this.redis.expire(attemptsKey, this.PAIR_TTL);
-    }
-    if (attempts > 10) {
-      throw new HttpException(
-        'Too many incorrect attempts. Please generate a new pairing code.',
-        HttpStatus.TOO_MANY_REQUESTS,
-      );
-    }
-
-    const raw = await this.redis.get(this.pairOtpKey(userId));
-    if (!raw)
-      throw new UnauthorizedException('Pairing code expired or invalid');
-
-    const stored = JSON.parse(raw) as { otp: string; phoneName: string };
-    if (stored.otp !== otp) {
-      throw new UnauthorizedException('Pairing code incorrect');
-    }
-
-    await this.redis.del(attemptsKey);
-
-    await this.redis.del(this.pairOtpKey(userId));
-
-    // The pairing time is both the column and a claim: a token is only good
-    // for the pairing that issued it (#868).
-    const pairedAt = new Date();
-    const token = this.jwtService.sign(
-      {
-        sub: userId,
-        type: 'admin-phone',
-        phoneName: stored.phoneName,
-        pairedAt: pairedAt.getTime(),
-      },
-      { expiresIn: '7d' },
-    );
-
-    await this.prisma.user.update({
-      where: { id: userId },
-      data: {
-        phone_paired_at: pairedAt,
-        phone_name: stored.phoneName,
-      },
-    });
-
-    return { token };
   }
 
   // ── TOTP ──────────────────────────────────────────────────────────────────
@@ -1949,8 +1847,6 @@ export class AuthService {
       data: {
         totp_secret: null,
         totp_enabled: false,
-        phone_paired_at: null,
-        phone_name: null,
       },
     });
 

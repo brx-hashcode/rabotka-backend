@@ -57,8 +57,16 @@ describe('AuthService', () => {
   let jwtService: jest.Mocked<JwtService>;
   let mailService: jest.Mocked<MailService>;
   let whatsAppService: jest.Mocked<WhatsAppService>;
-  let whatsAppLoginLink: { consume: jest.Mock; mint: jest.Mock; appendTo: jest.Mock };
-  let attempts: { codeSent: jest.Mock; phoneVerified: jest.Mock; reached: jest.Mock };
+  let whatsAppLoginLink: {
+    consume: jest.Mock;
+    mint: jest.Mock;
+    appendTo: jest.Mock;
+  };
+  let attempts: {
+    codeSent: jest.Mock;
+    phoneVerified: jest.Mock;
+    reached: jest.Mock;
+  };
   let redis: {
     get: jest.Mock;
     set: jest.Mock;
@@ -78,7 +86,7 @@ describe('AuthService', () => {
       incr: jest.fn().mockResolvedValue(1),
       expire: jest.fn().mockResolvedValue(1),
       ttl: jest.fn().mockResolvedValue(30),
-    } as any;
+    };
 
     const mockPrismaService = {
       // `update` is the last_login_at stamp, fired and not awaited by every
@@ -129,7 +137,11 @@ describe('AuthService', () => {
         { provide: MailService, useValue: mockMailService },
         {
           provide: LayoutService,
-          useValue: { wrap: jest.fn().mockImplementation((html: string) => Promise.resolve(html)) },
+          useValue: {
+            wrap: jest
+              .fn()
+              .mockImplementation((html: string) => Promise.resolve(html)),
+          },
         },
         { provide: WhatsAppService, useValue: mockWhatsAppService },
         { provide: REDIS_CONNECTION, useValue: redis },
@@ -283,9 +295,9 @@ describe('AuthService', () => {
     it('refuses an email that already has an account', async () => {
       (prisma.profile.findUnique as jest.Mock).mockResolvedValue(mockProfile);
 
-      await expect(
-        service.sendSignupOtp('contact@ecole.cg'),
-      ).rejects.toThrow(ConflictException);
+      await expect(service.sendSignupOtp('contact@ecole.cg')).rejects.toThrow(
+        ConflictException,
+      );
       expect(mailService.sendMail).not.toHaveBeenCalled();
     });
 
@@ -921,7 +933,10 @@ describe('AuthService', () => {
           exp: Math.floor(Date.now() / 1000) + 86400,
         });
 
-        const result = await service.verifyOtpMobile('user@example.com', '123456');
+        const result = await service.verifyOtpMobile(
+          'user@example.com',
+          '123456',
+        );
 
         expect(result.token).toBe('access-token');
         expect(result.refreshToken).toBe('refresh-token');
@@ -1026,9 +1041,9 @@ describe('AuthService', () => {
           throw new Error('jwt expired');
         });
 
-        await expect(
-          service.refreshMobileTokens('expired'),
-        ).rejects.toThrow(UnauthorizedException);
+        await expect(service.refreshMobileTokens('expired')).rejects.toThrow(
+          UnauthorizedException,
+        );
       });
     });
 
@@ -1051,7 +1066,9 @@ describe('AuthService', () => {
 
       it('sends a team member a business sign-in code, greeted by name', async () => {
         (prisma.profile.findUnique as jest.Mock).mockResolvedValue(null);
-        (prisma.businessMember.findFirst as jest.Mock).mockResolvedValue(member);
+        (prisma.businessMember.findFirst as jest.Mock).mockResolvedValue(
+          member,
+        );
 
         await service.sendBusinessOtp(' Awa@Entreprise.cg ');
 
@@ -1082,18 +1099,31 @@ describe('AuthService', () => {
         (prisma.profile.findUnique as jest.Mock)
           .mockResolvedValueOnce(null) // the e-mail is no profile
           .mockResolvedValueOnce(mobileProfile); // the business's session user
-        (prisma.businessMember.findFirst as jest.Mock).mockResolvedValue(member);
+        (prisma.businessMember.findFirst as jest.Mock).mockResolvedValue(
+          member,
+        );
         tokens();
 
-        const result = await service.verifyBusinessOtp('awa@entreprise.cg', '123456');
+        const result = await service.verifyBusinessOtp(
+          'awa@entreprise.cg',
+          '123456',
+        );
 
         expect(result.token).toBe('access-token');
         expect(jwtService.sign).toHaveBeenCalledWith(
-          expect.objectContaining({ sub: BUSINESS_PROFILE, type: 'profile', mid: MEMBER_ID }),
+          expect.objectContaining({
+            sub: BUSINESS_PROFILE,
+            type: 'profile',
+            mid: MEMBER_ID,
+          }),
           expect.any(Object),
         );
         expect(jwtService.sign).toHaveBeenCalledWith(
-          expect.objectContaining({ sub: BUSINESS_PROFILE, type: 'refresh', mid: MEMBER_ID }),
+          expect.objectContaining({
+            sub: BUSINESS_PROFILE,
+            type: 'refresh',
+            mid: MEMBER_ID,
+          }),
           expect.any(Object),
         );
         expect(redis.set).toHaveBeenCalledWith(
@@ -1105,14 +1135,21 @@ describe('AuthService', () => {
         // The first sign-in accepts the invitation.
         expect(prisma.businessMember.update).toHaveBeenCalledWith({
           where: { id: MEMBER_ID },
-          data: expect.objectContaining({ status: 'ACTIVE', joined_at: expect.any(Date) }),
+          data: expect.objectContaining({
+            status: 'ACTIVE',
+            joined_at: expect.any(Date),
+          }),
         });
       });
 
       it('signs the account holder in as before, without a member', async () => {
         redis.eval.mockResolvedValue(1);
         (prisma.profile.findUnique as jest.Mock)
-          .mockResolvedValueOnce({ ...mockProfile, is_business: true, deleted_at: null })
+          .mockResolvedValueOnce({
+            ...mockProfile,
+            is_business: true,
+            deleted_at: null,
+          })
           .mockResolvedValueOnce(mobileProfile);
         tokens();
 
@@ -1166,9 +1203,9 @@ describe('AuthService', () => {
           business: { profile_id: BUSINESS_PROFILE, deleted_at: null },
         });
 
-        await expect(service.refreshMobileTokens('old-refresh')).rejects.toThrow(
-          UnauthorizedException,
-        );
+        await expect(
+          service.refreshMobileTokens('old-refresh'),
+        ).rejects.toThrow(UnauthorizedException);
         expect(jwtService.sign).not.toHaveBeenCalled();
       });
     });
@@ -1506,18 +1543,6 @@ describe('AuthService', () => {
     });
   });
 
-  describe('unpairPhone()', () => {
-    it('unpairs phone and cleans redis', async () => {
-      (prisma.user.update as jest.Mock).mockResolvedValue({});
-      await service.unpairPhone(USER_ID);
-      expect(prisma.user.update).toHaveBeenCalledWith(
-        expect.objectContaining({
-          data: { phone_paired_at: null, phone_name: null },
-        }),
-      );
-    });
-  });
-
   describe('verifyAdminOtp() with TOTP enabled', () => {
     it('returns totpRequired when TOTP is enabled', async () => {
       redis.eval.mockResolvedValueOnce(1);
@@ -1548,236 +1573,160 @@ describe('AuthService', () => {
     });
   });
 
-  describe('confirmQrSession()', () => {
-    const pairedAt = new Date();
-    const validUser = {
-      id: USER_ID,
-      is_active: true,
-      phone_paired_at: pairedAt,
-      totp_enabled: false,
-    };
+  describe('QR sign-in approved from a signed-in phone', () => {
+    const pending = (extra: Record<string, unknown> = {}) =>
+      JSON.stringify({
+        status: 'pending',
+        consumeNonce: 'nonce-1',
+        requester: {
+          ip: '41.202.1.9',
+          userAgent:
+            'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36',
+          country: 'CG',
+          city: 'Brazzaville',
+        },
+        createdAt: Date.UTC(2026, 11, 24, 9, 0),
+        ...extra,
+      });
+    const statusOf = async (promise: Promise<unknown>) =>
+      promise.then(
+        () => 200,
+        (e: { status?: number; getStatus?: () => number }) =>
+          e.getStatus?.() ?? e.status,
+      );
 
     beforeEach(() => {
       redis.incr.mockResolvedValue(1);
-      // Bound to the current pairing (#868).
-      (jwtService as any).verify = jest.fn().mockReturnValue({
-        sub: USER_ID,
-        type: 'admin-phone',
-        pairedAt: pairedAt.getTime(),
-      });
     });
 
-    it('throws when too many attempts', async () => {
-      redis.incr.mockResolvedValue(6);
-      let error: any;
-      try {
-        await service.confirmQrSession('s-1', 'phone-tok');
-      } catch (e) {
-        error = e;
-      }
-      expect(error?.status).toBe(429);
-    });
-
-    it('throws UnauthorizedException when session expired', async () => {
-      redis.get.mockResolvedValueOnce(null);
-      let error: any;
-      try {
-        await service.confirmQrSession('s-1', 'phone-tok');
-      } catch (e) {
-        error = e;
-      }
-      expect(error?.status).toBe(401);
-    });
-
-    it('throws UnauthorizedException when session already used', async () => {
-      redis.get.mockResolvedValueOnce(JSON.stringify({ status: 'confirmed' }));
-      let error: any;
-      try {
-        await service.confirmQrSession('s-1', 'phone-tok');
-      } catch (e) {
-        error = e;
-      }
-      expect(error?.status).toBe(401);
-    });
-
-    it('throws when phone token is invalid', async () => {
-      redis.get.mockResolvedValueOnce(JSON.stringify({ status: 'pending' }));
-      (jwtService as any).verify = jest.fn().mockImplementation(() => {
-        throw new Error('invalid');
-      });
-      let error: any;
-      try {
-        await service.confirmQrSession('s-1', 'bad-token');
-      } catch (e) {
-        error = e;
-      }
-      expect(error?.status).toBe(401);
-    });
-
-    it('throws when token type is wrong', async () => {
-      redis.get.mockResolvedValueOnce(JSON.stringify({ status: 'pending' }));
-      (jwtService as any).verify = jest
+    it('stores who opened the QR with the session', async () => {
+      (service as any).configService.get = jest
         .fn()
-        .mockReturnValue({ sub: USER_ID, type: 'wrong-type' });
-      let error: any;
-      try {
-        await service.confirmQrSession('s-1', 'phone-tok');
-      } catch (e) {
-        error = e;
-      }
-      expect(error?.status).toBe(401);
-    });
-
-    it('throws when user not found or inactive', async () => {
-      redis.get.mockResolvedValueOnce(JSON.stringify({ status: 'pending' }));
-      (prisma.user.findUnique as jest.Mock).mockResolvedValue(null);
-      let error: any;
-      try {
-        await service.confirmQrSession('s-1', 'phone-tok');
-      } catch (e) {
-        error = e;
-      }
-      expect(error?.status).toBe(401);
-    });
-
-    it('throws when phone not paired', async () => {
-      redis.get.mockResolvedValueOnce(JSON.stringify({ status: 'pending' }));
-      (prisma.user.findUnique as jest.Mock).mockResolvedValue({
-        ...validUser,
-        phone_paired_at: null,
+        .mockReturnValue('https://admin.example/');
+      const result = await service.initQrSession({ ip: '1.2.3.4' });
+      expect(result.qrUrl).toBe(
+        `https://admin.example/auth/qr-confirm?session=${result.sessionId}`,
+      );
+      const stored = JSON.parse(redis.set.mock.calls.at(-1)![1] as string);
+      expect(stored).toMatchObject({
+        status: 'pending',
+        consumeNonce: result.consumeNonce,
+        requester: { ip: '1.2.3.4' },
       });
-      let error: any;
-      try {
-        await service.confirmQrSession('s-1', 'phone-tok');
-      } catch (e) {
-        error = e;
-      }
-      expect(error?.status).toBe(401);
     });
 
-    it('returns success when all valid (no TOTP)', async () => {
-      redis.get.mockResolvedValueOnce(
-        JSON.stringify({ status: 'pending', consumeNonce: 'n-1' }),
-      );
-      (prisma.user.findUnique as jest.Mock).mockResolvedValue(validUser);
-      (prisma.user.update as jest.Mock).mockResolvedValue(validUser);
-      const result = await service.confirmQrSession('s-1', 'phone-tok');
-      expect(result.success).toBe(true);
+    it('describes the requesting browser to the phone', async () => {
+      redis.get.mockResolvedValueOnce(pending());
+      redis.ttl.mockResolvedValueOnce(240);
+      await expect(service.describeQrSession('s-1')).resolves.toEqual({
+        status: 'pending',
+        expiresIn: 240,
+        requestedAt: '2026-12-24T09:00:00.000Z',
+        requester: {
+          browser: 'Chrome',
+          os: 'macOS',
+          ip: '41.202.1.9',
+          country: 'CG',
+          city: 'Brazzaville',
+        },
+      });
     });
 
-    it('returns success with totp pending when TOTP enabled', async () => {
-      redis.get.mockResolvedValueOnce(
-        JSON.stringify({ status: 'pending', consumeNonce: 'n-1' }),
-      );
+    it('404s an expired session', async () => {
+      redis.get.mockResolvedValueOnce(null);
+      expect(await statusOf(service.describeQrSession('s-1'))).toBe(404);
+    });
+
+    it('approves for the signed-in admin, behind their two-step code', async () => {
+      redis.get.mockResolvedValueOnce(pending());
       (prisma.user.findUnique as jest.Mock).mockResolvedValue({
-        ...validUser,
+        id: USER_ID,
+        is_active: true,
         totp_enabled: true,
       });
-      const result = await service.confirmQrSession('s-1', 'phone-tok');
-      expect(result.success).toBe(true);
+      await expect(service.confirmQrSession('s-1', USER_ID)).resolves.toEqual({
+        success: true,
+      });
+      const saved = redis.set.mock.calls.find(
+        ([key]) => key === 'admin:qr:s-1',
+      )!;
+      const data = JSON.parse(saved[1] as string);
+      expect(data).toMatchObject({
+        status: 'confirmed',
+        totpRequired: true,
+        consumeNonce: 'nonce-1',
+      });
+      // No session token is minted on the scan alone.
+      expect(data.token).toBeUndefined();
+      expect(redis.set).toHaveBeenCalledWith(
+        expect.stringContaining(`admin:totp:pending:${data.pendingToken}`),
+        USER_ID,
+        'EX',
+        300,
+      );
     });
-  });
 
-  describe('generatePhonePairingOtp()', () => {
-    it('throws when user not found', async () => {
-      (prisma.user.findUnique as jest.Mock).mockResolvedValue(null);
-      let error: any;
-      try {
-        await service.generatePhonePairingOtp(USER_ID, 'MyPhone');
-      } catch (e) {
-        error = e;
-      }
-      expect(error?.status).toBe(401);
-    });
-
-    it('throws when TOTP not enabled', async () => {
+    it('refuses an admin without two-step sign-in', async () => {
+      redis.get.mockResolvedValueOnce(pending());
       (prisma.user.findUnique as jest.Mock).mockResolvedValue({
         id: USER_ID,
         is_active: true,
         totp_enabled: false,
       });
-      let error: any;
-      try {
-        await service.generatePhonePairingOtp(USER_ID, 'MyPhone');
-      } catch (e) {
-        error = e;
-      }
-      expect(error?.status).toBe(400);
+      expect(await statusOf(service.confirmQrSession('s-1', USER_ID))).toBe(
+        403,
+      );
     });
 
-    it('throws when in cooldown', async () => {
+    it('refuses an inactive admin', async () => {
+      redis.get.mockResolvedValueOnce(pending());
       (prisma.user.findUnique as jest.Mock).mockResolvedValue({
         id: USER_ID,
-        is_active: true,
+        is_active: false,
         totp_enabled: true,
       });
-      redis.get.mockResolvedValueOnce('1'); // cooldown set
-      let error: any;
-      try {
-        await service.generatePhonePairingOtp(USER_ID, 'MyPhone');
-      } catch (e) {
-        error = e;
-      }
-      expect(error?.status).toBe(429);
+      expect(await statusOf(service.confirmQrSession('s-1', USER_ID))).toBe(
+        401,
+      );
     });
 
-    it('returns otp when all valid', async () => {
-      (prisma.user.findUnique as jest.Mock).mockResolvedValue({
-        id: USER_ID,
-        is_active: true,
-        totp_enabled: true,
-      });
-      redis.get.mockResolvedValueOnce(null); // no cooldown
-      (prisma.user.update as jest.Mock).mockResolvedValue({});
-      const result = await service.generatePhonePairingOtp(USER_ID, 'MyPhone');
-      expect(result.otp).toBeDefined();
-      expect(result.userId).toBe(USER_ID);
-    });
-  });
-
-  describe('verifyPhonePairingOtp()', () => {
-    it('throws when too many attempts', async () => {
-      redis.incr.mockResolvedValue(11);
-      let error: any;
-      try {
-        await service.verifyPhonePairingOtp(USER_ID, '123456');
-      } catch (e) {
-        error = e;
-      }
-      expect(error?.status).toBe(429);
-    });
-
-    it('throws when otp not found in redis', async () => {
+    it('refuses an expired or already used session', async () => {
       redis.get.mockResolvedValueOnce(null);
-      let error: any;
-      try {
-        await service.verifyPhonePairingOtp(USER_ID, '123456');
-      } catch (e) {
-        error = e;
-      }
-      expect(error?.status).toBe(401);
+      expect(await statusOf(service.confirmQrSession('s-1', USER_ID))).toBe(
+        401,
+      );
+      redis.get.mockResolvedValueOnce(pending({ status: 'refused' }));
+      expect(await statusOf(service.confirmQrSession('s-1', USER_ID))).toBe(
+        401,
+      );
     });
 
-    it('throws when otp incorrect', async () => {
-      redis.get.mockResolvedValueOnce(
-        JSON.stringify({ otp: '654321', phoneName: 'Phone' }),
+    it('caps the tries on one session', async () => {
+      redis.incr.mockResolvedValue(6);
+      expect(await statusOf(service.confirmQrSession('s-1', USER_ID))).toBe(
+        429,
       );
-      let error: any;
-      try {
-        await service.verifyPhonePairingOtp(USER_ID, '123456');
-      } catch (e) {
-        error = e;
-      }
-      expect(error?.status).toBe(401);
+      expect(await statusOf(service.refuseQrSession('s-1'))).toBe(429);
     });
 
-    it('returns token when otp correct', async () => {
-      redis.get.mockResolvedValueOnce(
-        JSON.stringify({ otp: '123456', phoneName: 'Phone' }),
+    it('marks a refused session, which the computer can no longer use', async () => {
+      redis.get.mockResolvedValueOnce(pending());
+      await service.refuseQrSession('s-1');
+      const saved = redis.set.mock.calls.find(
+        ([key]) => key === 'admin:qr:s-1',
+      )!;
+      expect(JSON.parse(saved[1] as string)).toMatchObject({
+        status: 'refused',
+      });
+
+      redis.get.mockResolvedValueOnce(saved[1] as string);
+      expect(await statusOf(service.consumeQrSession('s-1', 'nonce-1'))).toBe(
+        401,
       );
-      (prisma.user.update as jest.Mock).mockResolvedValue({});
-      const result = await service.verifyPhonePairingOtp(USER_ID, '123456');
-      expect(result.token).toBeDefined();
+      redis.get.mockResolvedValueOnce(saved[1] as string);
+      await expect(service.pollQrSession('s-1')).resolves.toEqual({
+        status: 'refused',
+      });
     });
   });
 
