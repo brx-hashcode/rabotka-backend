@@ -113,6 +113,11 @@ const PAYMENT_REQUEST_SELECT = {
   quoted_amount: true,
   interview_id: true,
   payer_email: true,
+  oauth_app_id: true,
+  return_url: true,
+  // A partner top-up has no profile: the pay page and the admin list name
+  // the app instead.
+  oauth_app: { select: { name: true, logo_url: true } },
   profile: {
     select: {
       id: true,
@@ -599,10 +604,24 @@ export class PaymentRequestService {
       interviewId?: string;
       /** Where the receipt goes when there is no profile. */
       payerEmail?: string | null;
+      /** PARTNER_WALLET_TOP_UP: the app whose wallet the payment credits. */
+      oauthAppId?: string;
+      /** PARTNER_WALLET_TOP_UP: where the pay page sends the payer back. */
+      returnUrl?: string | null;
     } = {},
   ): Promise<string> {
-    if (!profileId && requestType !== PaymentRequestType.INTERVIEW_PRACTICE) {
+    if (
+      !profileId &&
+      requestType !== PaymentRequestType.INTERVIEW_PRACTICE &&
+      requestType !== PaymentRequestType.PARTNER_WALLET_TOP_UP
+    ) {
       throw new Error(`A ${requestType} payment request needs a payer profile`);
+    }
+    if (
+      (requestType === PaymentRequestType.PARTNER_WALLET_TOP_UP) !==
+      Boolean(options.oauthAppId)
+    ) {
+      throw new Error('A partner top-up, and only one, names its app');
     }
     const token = randomUUID();
     await this.prisma.paymentRequest.create({
@@ -633,6 +652,8 @@ export class PaymentRequestService {
         }),
         ...(options.interviewId && { interview_id: options.interviewId }),
         ...(options.payerEmail && { payer_email: options.payerEmail }),
+        ...(options.oauthAppId && { oauth_app_id: options.oauthAppId }),
+        ...(options.returnUrl && { return_url: options.returnUrl }),
       },
     });
     if (options.urlFor) return options.urlFor(token);
@@ -683,7 +704,7 @@ export class PaymentRequestService {
       id: request.id,
       status: request.status,
       gateway: activeGateway,
-      profileName: this.fullName(request.profile),
+      profileName: request.oauth_app?.name ?? this.fullName(request.profile),
       // The price as set, in XAF; `prices` says what each currency on offer
       // charges for it, so the page shows the chosen network's own amount.
       amount,
@@ -704,6 +725,17 @@ export class PaymentRequestService {
       failureReason: rejected
         ? paymentFailureMessage(request.rejection_note)
         : null,
+      // A partner app topping its wallet up: the payer has no Rabotka account,
+      // so the page offers no receipt, no profile and no home — only the way
+      // back to the partner's own site.
+      partnerTopUp:
+        request.request_type === PaymentRequestType.PARTNER_WALLET_TOP_UP
+          ? {
+              appName: request.oauth_app?.name ?? null,
+              appLogoUrl: request.oauth_app?.logo_url ?? null,
+              returnUrl: request.return_url ?? null,
+            }
+          : null,
     };
   }
 
@@ -1877,7 +1909,7 @@ export class PaymentRequestService {
     return {
       id: r.id,
       profileId: r.profile_id,
-      profileName: this.fullName(r.profile),
+      profileName: r.oauth_app?.name ?? this.fullName(r.profile),
       profileEmail: r.profile?.email ?? r.payer_email ?? null,
       profilePhone: r.profile?.phone ?? r.phone ?? null,
       profileStatus: r.profile?.status ?? null,

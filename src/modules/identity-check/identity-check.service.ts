@@ -5,6 +5,7 @@ import {
   IdentityCheck,
   IdentityCheckStatus,
   KycDocumentCategory,
+  PartnerService,
   Prisma,
   VerificationStatus,
 } from '@prisma/client';
@@ -33,6 +34,10 @@ import {
 } from './identity-check.constants';
 import { toPartnerView, type PartnerCheckView } from './identity-check.view';
 import { partnerError } from './partner-error';
+import {
+  InsufficientBalanceError,
+  PartnerWalletService,
+} from '../partner-wallet/partner-wallet.service';
 import {
   scoreIdentity,
   type ClaimedIdentity,
@@ -86,6 +91,7 @@ export class IdentityCheckService {
     private readonly loginLink: WhatsAppLoginLinkService,
     private readonly logs: LogService,
     private readonly sandbox: OAuthSandboxService,
+    private readonly wallet: PartnerWalletService,
     @Optional() private readonly events?: EventEmitter2,
   ) {}
 
@@ -134,18 +140,38 @@ export class IdentityCheckService {
 
     let check: IdentityCheck;
     try {
-      check = await this.prisma.identityCheck.create({
-        data: {
-          app_id: app.id,
-          profile_id: profileId,
-          phone_e164: phone,
-          claimed: claimed,
-          reference: dto.reference?.trim() || null,
-          idempotency_key: idempotencyKey ?? null,
-          expires_at: new Date(Date.now() + IDENTITY_CHECK_TTL_MS),
-        },
+      // The check and its charge commit together: a wallet that cannot pay
+      // leaves no check behind, and a replay (above, or the unique violation
+      // below) is never charged a second time.
+      check = await this.prisma.$transaction(async (tx) => {
+        const created = await tx.identityCheck.create({
+          data: {
+            app_id: app.id,
+            profile_id: profileId,
+            phone_e164: phone,
+            claimed: claimed,
+            reference: dto.reference?.trim() || null,
+            idempotency_key: idempotencyKey ?? null,
+            expires_at: new Date(Date.now() + IDENTITY_CHECK_TTL_MS),
+          },
+        });
+        await this.wallet.chargeIn(
+          tx,
+          app,
+          PartnerService.KYC,
+          kycChargeKey(created.id),
+          { type: 'identity_check', id: created.id },
+        );
+        return created;
       });
     } catch (err) {
+      if (err instanceof InsufficientBalanceError) {
+        throw partnerError(
+          402,
+          'insufficient_balance',
+          `Your Rabotka balance is too low for an identity check (${err.price} FCFA). Top it up (POST /api/v1/partner/top-ups), then try again.`,
+        );
+      }
       // Two concurrent retries with one key: the loser returns the winner.
       if (idempotencyKey && isUniqueViolation(err)) {
         const existing = await this.findByIdempotencyKey(
@@ -717,6 +743,16 @@ export class IdentityCheckService {
       data: { status: IdentityCheckStatus.NOT_COMPLETED },
     });
     if (updated.count > 0) {
+      // Nobody answered: the partner got nothing for its money. (A decline is
+      // an answer, and is not refunded.) Free and business checks have no
+      // charge, so this finds nothing to give back.
+      await this.wallet
+        .refund(kycChargeKey(id), 'Vérification expirée sans réponse')
+        .catch((err: unknown) =>
+          this.logger.error(
+            `Refund of identity check ${id} failed: ${err instanceof Error ? err.message : String(err)}`,
+          ),
+        );
       await this.announce(id);
     }
     return this.prisma.identityCheck.findUniqueOrThrow({ where: { id } });
@@ -775,6 +811,11 @@ function consentStatus(check: IdentityCheck): ConsentView['status'] {
     return isExpiredPending(check) ? 'expired' : 'pending';
   }
   return check.declined ? 'declined' : 'expired';
+}
+
+/** The wallet key of a check's charge, and of its refund (`refund:` + it). */
+function kycChargeKey(checkId: string): string {
+  return `kyc:${checkId}`;
 }
 
 function isUniqueViolation(err: unknown): boolean {

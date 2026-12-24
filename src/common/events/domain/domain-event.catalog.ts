@@ -19,7 +19,10 @@ export interface DomainEventCatalog {
     paymentRequestId: string;
     /** `payment_requests.request_type`, nullable in the schema. */
     requestType: PaymentRequestType | null;
-    /** Null for a payment made without an account (INTERVIEW_PRACTICE). */
+    /**
+     * Null for a payment made without an account (INTERVIEW_PRACTICE, or
+     * PARTNER_WALLET_TOP_UP, whose app is on the request).
+     */
     profileId: string | null;
   };
 }

@@ -421,8 +421,15 @@ export class WhatsAppService {
     params: TemplateParams<K>,
     profileId?: string,
     body?: string,
+    opts: { solicited?: boolean } = {},
   ): Promise<boolean> {
-    if (await this.isBusinessRecipient(phone, profileId)) return true;
+    // `solicited`: the person typed this number into a partner's form a
+    // second ago to receive this very code (the partner OTP API). That is not
+    // a notification, and skipping it would charge the partner for nothing.
+    // Honoured for the `otp` template only.
+    const solicited = opts.solicited === true && template === 'otp';
+    if (!solicited && (await this.isBusinessRecipient(phone, profileId)))
+      return true;
     // `true`, not `false`, when the guard blocks: from the caller's point of
     // view the message WAS delivered, seconds ago. The outbound processor turns
     // a false into a throw so BullMQ retries, so returning false here

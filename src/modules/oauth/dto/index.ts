@@ -13,10 +13,16 @@ import {
   MaxLength,
   MinLength,
   IsInt,
+  IsObject,
   Max,
   Min,
+  NotEquals,
 } from 'class-validator';
-import { OAuthAppStatus, PartnerApiCallKind } from '@prisma/client';
+import {
+  OAuthAppStatus,
+  PartnerApiCallKind,
+  PartnerWalletEntryKind,
+} from '@prisma/client';
 import { Type } from 'class-transformer';
 import { REGISTRABLE_SCOPES, WEBHOOK_URL_MAX_LENGTH } from '../oauth.constants';
 
@@ -259,4 +265,62 @@ export class ListPartnerRequestsDto {
   @IsOptional()
   @IsEnum(PartnerApiCallKind)
   kind?: PartnerApiCallKind;
+}
+
+/** An admin's manual movement on a partner app's wallet. */
+export class CreditPartnerWalletDto {
+  @ApiProperty({
+    description:
+      'Whole FCFA. Positive for a top-up; signed for an adjustment (negative to take money back).',
+    example: 50000,
+  })
+  @Type(() => Number)
+  @IsInt()
+  @NotEquals(0)
+  @Min(-100_000_000)
+  @Max(100_000_000)
+  amount!: number;
+
+  @ApiProperty({
+    enum: [PartnerWalletEntryKind.TOP_UP, PartnerWalletEntryKind.ADJUSTMENT],
+  })
+  @IsIn([PartnerWalletEntryKind.TOP_UP, PartnerWalletEntryKind.ADJUSTMENT])
+  kind!: PartnerWalletEntryKind;
+
+  @ApiPropertyOptional({
+    description:
+      'Required for an adjustment: what it corrects. For a top-up, e.g. the transfer reference.',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  note?: string;
+}
+
+export class ListPartnerWalletDto {
+  @ApiPropertyOptional({ default: 1 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  page?: number;
+
+  @ApiPropertyOptional({ default: 20 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  limit?: number;
+}
+
+/** This app's own prices, over the global ones. */
+export class UpdatePartnerPricesDto {
+  @ApiProperty({
+    description:
+      'FCFA per service, keyed login | otp | kyc | worker_contact. null clears an override (back to the global price).',
+    example: { otp: 25, kyc: null },
+  })
+  @IsObject()
+  prices!: Record<string, number | null>;
 }

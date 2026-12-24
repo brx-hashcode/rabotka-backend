@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { OAuthApp, OAuthAppStatus } from '@prisma/client';
+import { OAuthApp, OAuthAppStatus, PartnerService } from '@prisma/client';
 import { PrismaService } from '../../../common/services/prisma/prisma.service';
 import { OAuthError } from '../oauth-error';
 import { OAuthAppService } from './oauth-app.service';
@@ -15,6 +15,7 @@ import { canAuthenticateToPartner, maskPhone } from '../utils/claims.util';
 import { derivePairwiseSub } from '../utils/client-credentials.util';
 import { OAuthSandboxService } from './oauth-sandbox.service';
 import { SUPPORTED_SCOPES } from '../oauth.constants';
+import { PartnerWalletService } from '../../partner-wallet/partner-wallet.service';
 
 /** The raw query string of an `authorize` request, before any validation. */
 export type AuthorizeRequest = {
@@ -64,6 +65,7 @@ export class OAuthAuthorizationService {
     private readonly interactions: OAuthInteractionService,
     private readonly codes: OAuthCodeService,
     private readonly sandbox: OAuthSandboxService,
+    private readonly wallet: PartnerWalletService,
   ) {}
 
   /**
@@ -172,6 +174,22 @@ export class OAuthAuthorizationService {
         new OAuthError(
           'invalid_scope',
           `This application is not permitted to request: ${refused.join(', ')}`,
+        ),
+      );
+    }
+
+    // The sign-in is charged at the token exchange. Checked here too so the
+    // person is not asked for a code the app cannot pay to redeem. The code
+    // stays a standard one (libraries branch on it); the description names
+    // the cause and the fix for the partner's developer. It says the price,
+    // never the balance: it travels in the person's address bar.
+    if (!(await this.wallet.canAfford(app, PartnerService.LOGIN))) {
+      const price = await this.wallet.priceFor(app, PartnerService.LOGIN);
+      throw fail(
+        new OAuthError(
+          'temporarily_unavailable',
+          `Insufficient balance: this application's Rabotka balance cannot pay for a sign-in (${price} FCFA). Top it up (POST /api/v1/partner/top-ups), then try again.`,
+          503,
         ),
       );
     }

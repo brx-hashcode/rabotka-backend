@@ -21,9 +21,13 @@ import { hashClientSecret } from '../../oauth/utils/client-credentials.util';
 import { validateWebhookUrl } from '../../oauth/utils/webhook-url.util';
 import {
   PartnerClientAuthGuard,
+  PartnerRateLimit,
+  PartnerScope,
   type PartnerRequest,
 } from '../guards/partner-client-auth.guard';
 import { IdentityCheckWebhookService } from '../identity-check-webhook.service';
+import { PartnerIdentityCheckController } from '../partner-identity-check.controller';
+import { PartnerAccountController } from '../../partner-api/partner-account.controller';
 import { WEBHOOK_JWS_TYPE } from '../identity-check.constants';
 import { resolvesToPrivateAddress } from '../../../common/utils/private-address.util';
 
@@ -53,28 +57,98 @@ describe('PartnerClientAuthGuard', () => {
     allowed_scopes,
   });
 
-  function run(found: unknown, authorization?: string) {
+  function run(
+    found: unknown,
+    authorization?: string,
+    controller: unknown = PartnerIdentityCheckController,
+    route: () => unknown = handler,
+    counts: Map<string, number> = new Map(),
+  ) {
     const prisma = {
       oAuthApp: { findFirst: jest.fn().mockResolvedValue(found) },
     } as unknown as PrismaService;
     const log = { record: jest.fn() };
+    const redis = {
+      incr: jest.fn((key: string) => {
+        const next = (counts.get(key) ?? 0) + 1;
+        counts.set(key, next);
+        return next;
+      }),
+      expire: jest.fn().mockResolvedValue(1),
+    };
     const guard = new PartnerClientAuthGuard(
       new OAuthAppService(prisma),
       new Reflector(),
       log as unknown as PartnerRequestLogService,
+      redis,
     );
     const req = { headers: { authorization } } as unknown as PartnerRequest;
+    const headers: Record<string, string> = {};
+    const res = {
+      setHeader: (name: string, value: string) => (headers[name] = value),
+    };
     const context = {
-      switchToHttp: () => ({ getRequest: () => req }),
-      getHandler: () => handler,
+      switchToHttp: () => ({ getRequest: () => req, getResponse: () => res }),
+      getHandler: () => route,
+      getClass: () => controller,
     } as unknown as ExecutionContext;
-    return { result: guard.canActivate(context), req, log };
+    return { result: guard.canActivate(context), req, log, headers };
   }
 
   // A handler marked the way the real controller marks its routes.
   const handler = () => undefined;
   PartnerApiCall(PartnerApiCallKind.IDENTITY_CHECK_CREATE)(handler, 'handler', {
     value: handler,
+  });
+
+  it('marks every answer as not to be cached', async () => {
+    const { result, headers } = run(
+      app([IDENTITY_CHECK_SCOPE]),
+      basic('rbk_app1', 'rbk_sk_right'),
+    );
+    await result;
+    expect(headers['Cache-Control']).toBe('no-store');
+  });
+
+  it('caps the calls a minute per app on a rate-limited route', async () => {
+    const limited = function limitedRoute() {
+      return undefined;
+    };
+    PartnerRateLimit(2)(limited, 'limitedRoute', { value: limited });
+    const counts = new Map<string, number>();
+    const call = () =>
+      run(
+        app([IDENTITY_CHECK_SCOPE]),
+        basic('rbk_app1', 'rbk_sk_right'),
+        PartnerIdentityCheckController,
+        limited,
+        counts,
+      ).result;
+
+    await expect(call()).resolves.toBe(true);
+    await expect(call()).resolves.toBe(true);
+    const error = await call().catch((e: unknown) => e);
+    expect((error as HttpException).getStatus()).toBe(429);
+    expect((error as HttpException).getResponse()).toEqual({
+      error: 'rate_limited',
+      error_description: expect.any(String),
+    });
+  });
+
+  it('does not count a call that failed authentication', async () => {
+    const limited = function limitedRoute() {
+      return undefined;
+    };
+    PartnerRateLimit(1)(limited, 'limitedRoute', { value: limited });
+    const counts = new Map<string, number>();
+    await run(
+      app([IDENTITY_CHECK_SCOPE]),
+      basic('rbk_app1', 'rbk_sk_wrong'),
+      PartnerIdentityCheckController,
+      limited,
+      counts,
+    ).result.catch(() => undefined);
+    expect(counts.size).toBe(0);
   });
 
   it('records a refused call in the activity log', async () => {
@@ -138,6 +212,33 @@ describe('PartnerClientAuthGuard', () => {
     const { result } = run(app(['openid']), basic('rbk_app1', 'rbk_sk_wrong'));
     const error = await result.catch((e: unknown) => e);
     expect(error).toBeInstanceOf(OAuthError);
+  });
+
+  it('lets any active app read its own account (no switch required)', async () => {
+    const { result, req } = run(
+      app(['openid']),
+      basic('rbk_app1', 'rbk_sk_right'),
+      PartnerAccountController,
+    );
+    await expect(result).resolves.toBe(true);
+    expect(req.partnerApp.client_id).toBe('rbk_app1');
+  });
+
+  it('refuses a service whose switch is off with service_not_enabled', async () => {
+    @PartnerScope('rabotka:otp')
+    class OtpRoutes {}
+
+    const { result } = run(
+      app(['openid', IDENTITY_CHECK_SCOPE]),
+      basic('rbk_app1', 'rbk_sk_right'),
+      OtpRoutes,
+    );
+    const error = await result.catch((e: unknown) => e);
+    expect((error as HttpException).getStatus()).toBe(403);
+    expect((error as HttpException).getResponse()).toEqual({
+      error: 'service_not_enabled',
+      error_description: expect.any(String),
+    });
   });
 });
 

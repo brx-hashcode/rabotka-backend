@@ -140,6 +140,7 @@ function makeService(overrides: Record<string, unknown> = {}) {
       count: jest.fn().mockResolvedValue(0),
     },
     oAuthAuthorization: { count: jest.fn().mockResolvedValue(0) },
+    partnerContactReveal: { count: jest.fn().mockResolvedValue(0) },
     $queryRaw: jest.fn().mockResolvedValue([]),
     ...overrides,
   };
@@ -293,7 +294,14 @@ describe('PartnerRequestLogService.stats', () => {
       ])
       .mockResolvedValueOnce([
         { day: new Date('2026-09-16T00:00:00.000Z'), count: BigInt(2) },
+      ])
+      .mockResolvedValueOnce([
+        { day: new Date('2026-09-17T00:00:00.000Z'), count: BigInt(4) },
+      ])
+      .mockResolvedValueOnce([
+        { day: new Date('2026-09-16T00:00:00.000Z'), count: BigInt(1) },
       ]);
+    prisma.partnerContactReveal.count.mockResolvedValue(7);
 
     const stats = await service.stats('app-1', now);
 
@@ -309,19 +317,31 @@ describe('PartnerRequestLogService.stats', () => {
         connectedPeople: 9,
         verifiedConnected: 6,
         verifiedByCheck: 3,
+        otp: { sent: 12, verified: 12 },
+        workers: { searches: 12, profilesViewed: 12, contacts: 7 },
       }),
     );
+    expect(prisma.partnerApiRequest.count).toHaveBeenCalledWith({
+      where: expect.objectContaining({
+        kind: PartnerApiCallKind.OTP_VERIFY,
+        response: { path: ['valid'], equals: true },
+      }),
+    });
     expect(stats.timeline).toHaveLength(TIMELINE_DAYS);
     expect(stats.timeline[0].date).toBe('2026-08-19');
     expect(stats.timeline.at(-1)).toEqual({
       date: '2026-09-17',
       signIns: 5,
       identityChecks: 0,
+      otpSent: 4,
+      contacts: 0,
     });
     expect(stats.timeline.at(-2)).toEqual({
       date: '2026-09-16',
       signIns: 0,
       identityChecks: 2,
+      otpSent: 0,
+      contacts: 1,
     });
     expect(prisma.identityCheck.count).toHaveBeenCalledWith({
       where: expect.objectContaining({

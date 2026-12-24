@@ -9,6 +9,11 @@ import {
   PRACTICE_QUESTIONS_KEY,
 } from '../../src/modules/system-config/practice-questions';
 import { CONTACT_FEES_KEY } from '../../src/modules/system-config/contact-fees';
+import {
+  PARTNER_PRICE_KEYS,
+  PARTNER_PRICE_LABELS,
+  PARTNER_SERVICES,
+} from '../../src/modules/system-config/partner-prices';
 
 export interface ConfigDefault {
   key: string;
@@ -198,6 +203,13 @@ export const DEFAULT_SYSTEM_CONFIGS: ConfigDefault[] = [
     label: 'Frais contact depuis recommandation – Employeur (FCFA)',
     isSecret: false,
   },
+  ...PARTNER_SERVICES.map((service) => ({
+    key: PARTNER_PRICE_KEYS[service],
+    value: '0',
+    category: ConfigCategory.FEES,
+    label: PARTNER_PRICE_LABELS[service],
+    isSecret: false,
+  })),
   {
     key: CONTACT_FEES_KEY,
     value: '{}',

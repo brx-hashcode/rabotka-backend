@@ -337,6 +337,8 @@ enum PaymentRequestType {
   BUSINESS_CREDIT_PACK
   /// One more « S'entraîner à l'entretien » session for an invitation.
   INTERVIEW_PRACTICE
+  /// Money a partner app adds to its prepaid wallet (OAuthApp.balance).
+  PARTNER_WALLET_TOP_UP
 }
 
 enum ClaimStatus {
@@ -690,6 +692,7 @@ model Profile {
   referral_received               Referral?                     @relation("ReferralReferee")
   oauth_authorizations            OAuthAuthorization[]
   identity_checks                 IdentityCheck[]
+  partner_contact_reveals         PartnerContactReveal[]
   notifications_received          ProfileNotification[]         @relation("ProfileNotificationRecipient")
   broadcast_deliveries            BroadcastRecipient[]
   notifications_triggered         ProfileNotification[]         @relation("ProfileNotificationActor")
@@ -757,6 +760,7 @@ model User {
   chat_messages              ChatMessage[]
   chat_conversations         ChatConversation[] @relation("ChatConversationCreatedBy")
   oauth_apps_created         OAuthApp[]         @relation("OAuthAppCreatedBy")
+  partner_wallet_entries     PartnerWalletEntry[] @relation("PartnerWalletEntryCreatedBy")
   broadcasts_created         Broadcast[]
   redaction_reports_reviewed RedactionReport[]  @relation("RedactionReportReviewer")
 
@@ -2213,9 +2217,15 @@ model PaymentRequest {
   interview_id              String?              @db.Uuid
   /// Where the receipt goes when there is no profile (the invitation's address).
   payer_email               String?
+  /// PARTNER_WALLET_TOP_UP: the partner app whose wallet this payment credits.
+  oauth_app_id              String?              @db.Uuid
+  /// PARTNER_WALLET_TOP_UP: where the pay page sends the payer back, on the
+  /// partner's own site (set by the partner's backend when asking for the link).
+  return_url                String?
 
   profile    Profile?   @relation(fields: [profile_id], references: [id], onDelete: Cascade)
   interview  Interview? @relation(fields: [interview_id], references: [id], onDelete: SetNull)
+  oauth_app  OAuthApp?  @relation(fields: [oauth_app_id], references: [id], onDelete: SetNull)
   invoice    Invoice?
   referral   Referral?
   deleted_at DateTime? @db.Timestamptz
@@ -2225,6 +2235,7 @@ model PaymentRequest {
   @@index([status], name: "idx_payment_request_status")
   @@index([request_type], name: "idx_payment_request_type")
   @@index([deleted_at], name: "idx_payment_request_deleted_at")
+  @@index([oauth_app_id], name: "idx_payment_request_oauth_app")
   @@index([interview_id], name: "idx_payment_request_interview")
   @@map("payment_requests")
 }
@@ -2438,6 +2449,8 @@ enum ProfileNotificationType {
   /// « Rappel hebdomadaire »: candidates waiting for more than 7 days.
   APPLICATIONS_WAITING
   MISSION_COMPLETED
+  /// A partner app (partner API) took this worker's contact.
+  PARTNER_CONTACT_SHARED
   // Both
   CONTACT_UNLOCKED
   PAYMENT_SUCCEEDED
@@ -3006,12 +3019,26 @@ model OAuthApp {
   /// login here; registration is an admin action.
   contact_email String
 
+  /// The app's prepaid credit, in FCFA. Paid services (see PartnerService)
+  /// debit it with a conditional `balance >= price` update, so it never goes
+  /// negative; only an admin credits it. Every movement is a
+  /// PartnerWalletEntry — this column is the guarded running total.
+  balance Decimal @default(0) @db.Decimal(12, 2)
+
+  /// Per-app price overrides, `{ "login": 50, "otp": 25, … }` in FCFA. A
+  /// missing key means the global price (`fees.partner_price_*`). A sandbox app
+  /// is free whatever this says.
+  prices Json?
+
   created_by String? @db.Uuid
   creator    User?   @relation("OAuthAppCreatedBy", fields: [created_by], references: [id], onDelete: SetNull)
 
   authorizations  OAuthAuthorization[]
   identity_checks IdentityCheck[]
   api_requests    PartnerApiRequest[]
+  wallet_entries  PartnerWalletEntry[]
+  top_ups         PaymentRequest[]
+  contact_reveals PartnerContactReveal[]
 
   created_at DateTime  @default(now())
   updated_at DateTime  @updatedAt
@@ -3152,6 +3179,11 @@ enum PartnerApiCallKind {
   REVOKE
   IDENTITY_CHECK_CREATE
   IDENTITY_CHECK_READ
+  OTP_SEND
+  OTP_VERIFY
+  WORKERS_LIST
+  WORKER_VIEW
+  WORKER_CONTACT
 }
 
 /// One server-to-server call from a partner app, for the admin's activity
@@ -3179,6 +3211,82 @@ model PartnerApiRequest {
   @@index([app_id, created_at(sort: Desc)], name: "idx_partner_api_request_app_time")
   @@index([created_at], name: "idx_partner_api_request_created")
   @@map("partner_api_requests")
+}
+
+/// A paid partner service. Each has a global price (`fees.partner_price_*`)
+/// and an optional per-app override (`OAuthApp.prices`).
+enum PartnerService {
+  /// A successful "Login with Rabotka" sign-in (token exchange).
+  LOGIN
+  /// One OTP code sent on the partner's behalf.
+  OTP
+  /// One identity check accepted (refunded if it expires unanswered).
+  KYC
+  /// One worker's contact, the first time this app reveals it.
+  WORKER_CONTACT
+}
+
+/// Why a partner wallet moved.
+enum PartnerWalletEntryKind {
+  /// An admin added money the partner paid off-platform.
+  TOP_UP
+  /// An admin correction, signed, always with a note.
+  ADJUSTMENT
+  /// A paid service used.
+  CHARGE
+  /// A charge given back (an identity check that expired unanswered).
+  REFUND
+}
+
+/// A partner app's wallet, as an append-only ledger beside the guarded
+/// `OAuthApp.balance`. Never updated or deleted: a mistake is corrected by an
+/// ADJUSTMENT row.
+///
+/// `idempotency_key` is unique, so the same sign-in, check or reveal is never
+/// charged twice and a refund never happens twice.
+/// A worker's contact given to a partner app (`POST /partner/workers/:id/contact`).
+///
+/// One row per (app, worker): the first reveal is charged and tells the
+/// worker; every later read of the same contact is free and silent.
+model PartnerContactReveal {
+  id         String   @id @default(uuid()) @db.Uuid
+  app_id     String   @db.Uuid
+  app        OAuthApp @relation(fields: [app_id], references: [id], onDelete: Cascade)
+  profile_id String   @db.Uuid
+  profile    Profile  @relation(fields: [profile_id], references: [id], onDelete: Cascade)
+  created_at DateTime @default(now()) @db.Timestamptz
+
+  @@unique([app_id, profile_id], map: "uq_partner_contact_reveal")
+  @@index([profile_id], map: "idx_partner_contact_reveal_profile")
+  @@map("partner_contact_reveals")
+}
+
+model PartnerWalletEntry {
+  id     String   @id @default(uuid()) @db.Uuid
+  app_id String   @db.Uuid
+  app    OAuthApp @relation(fields: [app_id], references: [id], onDelete: Cascade)
+
+  kind          PartnerWalletEntryKind
+  service       PartnerService?
+  /// Signed, in FCFA: positive into the wallet, negative out of it.
+  amount        Decimal                @db.Decimal(12, 2)
+  /// The balance right after this movement.
+  balance_after Decimal                @db.Decimal(12, 2)
+
+  idempotency_key String  @unique
+  /// What the movement is about: 'identity_check', 'oauth_grant', …
+  reference_type  String?
+  reference_id    String?
+  note            String?
+
+  /// The admin who credited or adjusted; null for charges and refunds.
+  created_by String? @db.Uuid
+  creator    User?   @relation("PartnerWalletEntryCreatedBy", fields: [created_by], references: [id], onDelete: SetNull)
+
+  created_at DateTime @default(now()) @db.Timestamptz
+
+  @@index([app_id, created_at(sort: Desc)], name: "idx_partner_wallet_entry_app_time")
+  @@map("partner_wallet_entries")
 }
 
 /// Where a broadcast is in its life. Terminal states are SENT, CANCELLED and

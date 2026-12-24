@@ -29,9 +29,13 @@ import { PartnerApiCall } from '../partner-activity/partner-api-call.decorator';
 import { PartnerRequestLogInterceptor } from '../partner-activity/partner-request-log.interceptor';
 import {
   PartnerClientAuthGuard,
+  PartnerRateLimit,
+  PartnerScope,
   type PartnerRequest,
 } from './guards/partner-client-auth.guard';
+import { IDENTITY_CHECK_SCOPE } from '../oauth/oauth.constants';
 import { IdentityCheckService } from './identity-check.service';
+import { PartnerExceptionFilter } from './partner-exception.filter';
 
 const IDEMPOTENCY_KEY_MAX = 128;
 
@@ -42,8 +46,11 @@ const IDEMPOTENCY_KEY_MAX = 128;
 @ApiTags('Identity checks (partner API)')
 @ApiBasicAuth()
 @Controller('identity-checks')
-@UseFilters(OAuthExceptionFilter)
+// OAuthError (credentials) and HttpException (everything else), both as
+// `{ error, error_description }`.
+@UseFilters(OAuthExceptionFilter, PartnerExceptionFilter)
 @UseGuards(PartnerClientAuthGuard)
+@PartnerScope(IDENTITY_CHECK_SCOPE)
 @UseInterceptors(PartnerRequestLogInterceptor)
 export class PartnerIdentityCheckController {
   constructor(private readonly checks: IdentityCheckService) {}
@@ -80,6 +87,7 @@ export class PartnerIdentityCheckController {
 
   @Public()
   @PartnerApiCall(PartnerApiCallKind.IDENTITY_CHECK_READ)
+  @PartnerRateLimit(120)
   @Get(':id')
   @Throttle({ default: { limit: 120, ttl: 60_000 } })
   @Header('Cache-Control', 'no-store')

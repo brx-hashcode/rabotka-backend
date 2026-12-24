@@ -29,6 +29,7 @@ import { MailModule } from './modules/mail/mail.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { OAuthModule } from './modules/oauth/oauth.module';
 import { IdentityCheckModule } from './modules/identity-check/identity-check.module';
+import { PartnerApiModule } from './modules/partner-api/partner-api.module';
 import { ProfileModule } from './modules/profile/profile.module';
 import { BusinessModule } from './modules/business/business.module';
 import { UserModule } from './modules/user/user.module';
@@ -186,6 +187,7 @@ import { HttpOnlyArcjetGuard } from './common/guards/http-only-arcjet.guard';
     AuthModule,
     OAuthModule,
     IdentityCheckModule,
+    PartnerApiModule,
     ProfileModule,
     BusinessModule,
     UserModule,

@@ -43,6 +43,8 @@ const CSRF_EXEMPT_PREFIXES = [
   '/api/v1/oauth/revoke',
   '/api/v1/oauth/userinfo',
   '/api/v1/identity-checks',
+  // The partner API (balance, OTP, workers): HTTP Basic client credentials.
+  '/api/v1/partner',
   '/api/v1/client-errors',
   '/api/v1/webhooks/payment',
 ] as const;
