@@ -25,12 +25,17 @@ import { verifyCodeChallenge } from './utils/pkce.util';
 import { buildClaims } from './utils/claims.util';
 import { readClientCredentials } from './utils/client-credentials.util';
 import { ACCESS_TOKEN_TTL_SECONDS } from './oauth.constants';
-import { PartnerApiCallKind } from '@prisma/client';
+import { createHash } from 'node:crypto';
+import { PartnerApiCallKind, PartnerService } from '@prisma/client';
 import {
   PartnerApiCall,
   type PartnerLogRequest,
 } from '../partner-activity/partner-api-call.decorator';
 import { PartnerRequestLogInterceptor } from '../partner-activity/partner-request-log.interceptor';
+import {
+  InsufficientBalanceError,
+  PartnerWalletService,
+} from '../partner-wallet/partner-wallet.service';
 
 /**
  * The server-to-server half of "Login with Rabotka".
@@ -52,6 +57,7 @@ export class OAuthTokenController {
     private readonly tokens: OAuthTokenService,
     private readonly prisma: PrismaService,
     private readonly sandbox: OAuthSandboxService,
+    private readonly wallet: PartnerWalletService,
   ) {}
 
   @Public()
@@ -140,6 +146,31 @@ export class OAuthTokenController {
       grant.scopes,
       authorization.pairwise_sub,
     );
+
+    // The sign-in is what the partner pays for, so it is charged once the
+    // grant is proven good and before any token exists. The code is single-use,
+    // so its hash is a key no retry can reuse; the authorize step already
+    // turned the person away when the wallet was short, so this refusal is the
+    // rare race of a wallet emptied in the minute between the two.
+    try {
+      await this.wallet.charge(
+        app,
+        PartnerService.LOGIN,
+        `login:${createHash('sha256').update(dto.code).digest('hex')}`,
+        sandboxSubject
+          ? undefined
+          : { type: 'oauth_authorization', id: authorization.id },
+      );
+    } catch (err) {
+      if (err instanceof InsufficientBalanceError) {
+        throw new OAuthError(
+          'temporarily_unavailable',
+          `Insufficient balance: this application's Rabotka balance cannot pay for a sign-in (${err.price} FCFA). Top it up (POST /api/v1/partner/top-ups), then ask the person to sign in again.`,
+          503,
+        );
+      }
+      throw err;
+    }
 
     const idToken = await this.tokens.signIdToken({
       claims,

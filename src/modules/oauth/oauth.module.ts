@@ -3,6 +3,7 @@ import { ConfigModule } from '@nestjs/config';
 import { AuthModule } from '../auth/auth.module';
 import { LogModule } from '../log/log.module';
 import { PartnerActivityModule } from '../partner-activity/partner-activity.module';
+import { PartnerWalletModule } from '../partner-wallet/partner-wallet.module';
 import { OAuthDiscoveryController } from './oauth-discovery.controller';
 import { OAuthAuthorizeController } from './oauth-authorize.controller';
 import { OAuthTokenController } from './oauth-token.controller';
@@ -26,7 +27,13 @@ import { OidcKeyService } from './services/oidc-key.service';
  * door the user came through.
  */
 @Module({
-  imports: [ConfigModule, AuthModule, LogModule, PartnerActivityModule],
+  imports: [
+    ConfigModule,
+    AuthModule,
+    LogModule,
+    PartnerActivityModule,
+    PartnerWalletModule,
+  ],
   controllers: [
     OAuthDiscoveryController,
     OAuthAuthorizeController,

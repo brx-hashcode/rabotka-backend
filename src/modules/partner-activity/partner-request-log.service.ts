@@ -49,7 +49,23 @@ export type PartnerAppStats = {
   connectedPeople: number;
   verifiedConnected: number;
   verifiedByCheck: number;
-  timeline: { date: string; signIns: number; identityChecks: number }[];
+  /** From the request log, so over its 90 days like `signIns`. */
+  otp: { sent: number; verified: number };
+  workers: {
+    /** List calls answered, from the request log (90 days). */
+    searches: number;
+    /** Profile reads answered, from the request log (90 days). */
+    profilesViewed: number;
+    /** Contacts this app holds: one per worker, kept for good. */
+    contacts: number;
+  };
+  timeline: {
+    date: string;
+    signIns: number;
+    identityChecks: number;
+    otpSent: number;
+    contacts: number;
+  }[];
 };
 
 export type PartnerRequestItem = {
@@ -110,11 +126,11 @@ export class PartnerRequestLogService implements OnModuleInit {
     if (!appId) return;
 
     const { req, kind } = params;
-    const request = summarizeRequest(
-      kind,
-      req.body,
-      req.params as Record<string, string | undefined>,
-    );
+    // The query too: a GET's filters are its request (worker lists).
+    const request = summarizeRequest(kind, req.body, {
+      ...(req.query as Record<string, string | undefined>),
+      ...(req.params as Record<string, string | undefined>),
+    });
 
     let statusCode: number;
     let outcome: string;
@@ -205,6 +221,13 @@ export class PartnerRequestLogService implements OnModuleInit {
       verifiedByCheck,
       signInDays,
       checkDays,
+      otpSent,
+      otpVerified,
+      workerSearches,
+      profilesViewed,
+      contacts,
+      otpDays,
+      contactDays,
     ] = await Promise.all([
       this.prisma.partnerApiRequest.count({
         where: {
@@ -249,6 +272,32 @@ export class PartnerRequestLogService implements OnModuleInit {
         WHERE app_id = ${appId}::uuid
           AND created_at >= ${since}
         GROUP BY day`,
+      this.okCalls(appId, PartnerApiCallKind.OTP_SEND),
+      this.prisma.partnerApiRequest.count({
+        where: {
+          app_id: appId,
+          kind: PartnerApiCallKind.OTP_VERIFY,
+          outcome: 'ok',
+          response: { path: ['valid'], equals: true },
+        },
+      }),
+      this.okCalls(appId, PartnerApiCallKind.WORKERS_LIST),
+      this.okCalls(appId, PartnerApiCallKind.WORKER_VIEW),
+      this.prisma.partnerContactReveal.count({ where: { app_id: appId } }),
+      this.prisma.$queryRaw<{ day: Date; count: bigint }[]>`
+        SELECT date_trunc('day', created_at AT TIME ZONE 'UTC') AS day, count(*) AS count
+        FROM partner_api_requests
+        WHERE app_id = ${appId}::uuid
+          AND kind = 'OTP_SEND'
+          AND outcome = 'ok'
+          AND created_at >= ${since}
+        GROUP BY day`,
+      this.prisma.$queryRaw<{ day: Date; count: bigint }[]>`
+        SELECT date_trunc('day', created_at AT TIME ZONE 'UTC') AS day, count(*) AS count
+        FROM partner_contact_reveals
+        WHERE app_id = ${appId}::uuid
+          AND created_at >= ${since}
+        GROUP BY day`,
     ]);
 
     const statusCount = (status: IdentityCheckStatus) =>
@@ -268,8 +317,21 @@ export class PartnerRequestLogService implements OnModuleInit {
       connectedPeople,
       verifiedConnected,
       verifiedByCheck,
-      timeline: buildTimeline(since, signInDays, checkDays),
+      otp: { sent: otpSent, verified: otpVerified },
+      workers: { searches: workerSearches, profilesViewed, contacts },
+      timeline: buildTimeline(since, {
+        signIns: signInDays,
+        identityChecks: checkDays,
+        otpSent: otpDays,
+        contacts: contactDays,
+      }),
     };
+  }
+
+  private okCalls(appId: string, kind: PartnerApiCallKind): Promise<number> {
+    return this.prisma.partnerApiRequest.count({
+      where: { app_id: appId, kind, outcome: 'ok' },
+    });
   }
 
   async prune(now = new Date()): Promise<{ deleted: number }> {
@@ -344,23 +406,34 @@ function startOfDayUtc(date: Date): Date {
   );
 }
 
+type DayCounts = { day: Date; count: bigint }[];
+type TimelineSeries = Exclude<
+  keyof PartnerAppStats['timeline'][number],
+  'date'
+>;
+
 function buildTimeline(
   since: Date,
-  signIns: { day: Date; count: bigint }[],
-  checks: { day: Date; count: bigint }[],
+  series: Record<TimelineSeries, DayCounts>,
 ): PartnerAppStats['timeline'] {
   const key = (date: Date) => date.toISOString().slice(0, 10);
-  const signInByDay = new Map(
-    signIns.map((r) => [key(r.day), Number(r.count)]),
-  );
-  const checksByDay = new Map(checks.map((r) => [key(r.day), Number(r.count)]));
+  const byDay = (rows: DayCounts) =>
+    new Map(rows.map((r) => [key(r.day), Number(r.count)]));
+  const maps = {
+    signIns: byDay(series.signIns),
+    identityChecks: byDay(series.identityChecks),
+    otpSent: byDay(series.otpSent),
+    contacts: byDay(series.contacts),
+  };
 
   return Array.from({ length: TIMELINE_DAYS }, (_, i) => {
     const date = key(new Date(since.getTime() + i * 86_400_000));
     return {
       date,
-      signIns: signInByDay.get(date) ?? 0,
-      identityChecks: checksByDay.get(date) ?? 0,
+      signIns: maps.signIns.get(date) ?? 0,
+      identityChecks: maps.identityChecks.get(date) ?? 0,
+      otpSent: maps.otpSent.get(date) ?? 0,
+      contacts: maps.contacts.get(date) ?? 0,
     };
   });
 }

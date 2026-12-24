@@ -11,6 +11,10 @@ import type { OAuthCodeService } from '../services/oauth-code.service';
 import type { OidcKeyService } from '../services/oidc-key.service';
 import { derivePairwiseSub } from '../utils/client-credentials.util';
 import { OAuthError } from '../oauth-error';
+import {
+  InsufficientBalanceError,
+  type PartnerWalletService,
+} from '../../partner-wallet/partner-wallet.service';
 
 const SALT = 'salt';
 const SANDBOX_SUBJECT = 'sandbox:verified';
@@ -122,15 +126,23 @@ function build(overrides: { app?: unknown; profileId?: string } = {}) {
   jest.spyOn(tokens, 'signIdToken').mockResolvedValue('the-id-token');
   jest.spyOn(tokens, 'mintAccessToken').mockResolvedValue('rbk_at_x');
 
+  // A wallet that can always pay: billing has its own tests.
+  const wallet = {
+    canAfford: jest.fn().mockResolvedValue(true),
+    charge: jest.fn().mockResolvedValue(0),
+    chargeIn: jest.fn().mockResolvedValue(0),
+    refund: jest.fn().mockResolvedValue(false),
+  };
   const controller = new OAuthTokenController(
     apps,
     codes,
     tokens,
     prisma,
     sandbox,
+    wallet as unknown as PartnerWalletService,
   );
 
-  return { controller, prisma, tokens, apps, codes, sandbox };
+  return { controller, prisma, tokens, apps, codes, sandbox, wallet };
 }
 
 const body = {
@@ -215,6 +227,36 @@ describe('token exchange for a sandbox subject', () => {
     expect(prisma.oAuthAuthorization.findUnique).toHaveBeenCalled();
     expect(prisma.oAuthAuthorization.update).toHaveBeenCalled();
     expect(prisma.profile.findFirst).toHaveBeenCalled();
+  });
+});
+
+describe('token exchange billing', () => {
+  const real = () =>
+    build({ app: { ...APP, is_sandbox: false }, profileId: 'p-1' });
+
+  it('charges the sign-in once, keyed on the single-use code', async () => {
+    const { controller, wallet } = real();
+
+    await controller.token(body, req);
+
+    expect(wallet.charge).toHaveBeenCalledTimes(1);
+    const [, service, key] = wallet.charge.mock.calls[0];
+    expect(service).toBe('LOGIN');
+    expect(key).toMatch(/^login:[0-9a-f]{64}$/);
+    // The code itself never lands in the ledger.
+    expect(key).not.toContain('the-code');
+  });
+
+  it('issues no token when the wallet cannot pay', async () => {
+    const { controller, wallet, tokens } = real();
+    wallet.charge.mockRejectedValue(new InsufficientBalanceError('LOGIN', 50));
+
+    const error = await expectOAuthError(controller.token(body, req));
+
+    expect(error.code).toBe('temporarily_unavailable');
+    expect(error.description).toMatch(/^Insufficient balance: .*\(50 FCFA\)/);
+    expect(tokens.signIdToken).not.toHaveBeenCalled();
+    expect(tokens.mintAccessToken).not.toHaveBeenCalled();
   });
 });
 
