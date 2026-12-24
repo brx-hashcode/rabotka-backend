@@ -7,6 +7,7 @@ import type { OAuthInteractionService } from '../services/oauth-interaction.serv
 import { OAuthSandboxService } from '../services/oauth-sandbox.service';
 import { derivePairwiseSub } from '../utils/client-credentials.util';
 import { OAuthError } from '../oauth-error';
+import type { PartnerWalletService } from '../../partner-wallet/partner-wallet.service';
 
 /**
  * Asserts the promise rejects with an OAuthError and narrows the type.
@@ -105,6 +106,14 @@ function build(
   // assertions below mean something.
   const sandbox = new OAuthSandboxService(config);
 
+  // A wallet that can always pay: billing has its own tests.
+  const wallet = {
+    canAfford: jest.fn().mockResolvedValue(true),
+    priceFor: jest.fn().mockResolvedValue(50),
+    charge: jest.fn().mockResolvedValue(0),
+    chargeIn: jest.fn().mockResolvedValue(0),
+    refund: jest.fn().mockResolvedValue(false),
+  };
   const service = new OAuthAuthorizationService(
     prisma,
     config,
@@ -112,9 +121,10 @@ function build(
     interactions,
     codes,
     sandbox,
+    wallet as unknown as PartnerWalletService,
   );
 
-  return { service, prisma, apps, interactions, codes, sandbox };
+  return { service, prisma, apps, interactions, codes, sandbox, wallet };
 }
 
 const validQuery = {
@@ -148,6 +158,22 @@ describe('beginAuthorization', () => {
         profileId: null,
       }),
     );
+  });
+
+  it('sends the partner temporarily_unavailable when its wallet cannot pay a sign-in', async () => {
+    const { service, interactions, wallet } = build();
+    wallet.canAfford.mockResolvedValue(false);
+
+    const error = await expectOAuthError(
+      service.beginAuthorization(validQuery, null),
+    );
+
+    expect(error.code).toBe('temporarily_unavailable');
+    // The cause and the fix, for the partner's developer.
+    expect(error.description).toMatch(/^Insufficient balance: .*\(50 FCFA\)/);
+    // Reported to the partner, whose redirect URI is already verified.
+    expect(error.redirectUri).toBe(REDIRECT);
+    expect(interactions.create).not.toHaveBeenCalled();
   });
 
   it('stamps authTime when an existing session is reused', async () => {

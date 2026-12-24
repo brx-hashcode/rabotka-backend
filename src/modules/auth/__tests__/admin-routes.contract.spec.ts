@@ -66,6 +66,9 @@ const PUBLIC_PREFIXES = new Set([
   // PartnerClientAuthGuard on the controller; no admin session exists there.
   // The person's side lives under `profile/identity-checks`.
   'identity-checks',
+  // The rest of the partner API (balance, OTP, workers): the same client
+  // credentials, the same PartnerClientAuthGuard on every controller.
+  'partner',
   // The two OIDC discovery documents. Excluded from the global prefix in
   // main.ts, and public by definition — a list of URLs and a set of public keys.
   '.well-known',

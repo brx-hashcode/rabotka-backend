@@ -29,8 +29,29 @@ export type SupportedScope = (typeof SUPPORTED_SCOPES)[number];
  */
 export const IDENTITY_CHECK_SCOPE = 'rabotka:identity_check';
 
+/**
+ * The partner API's OTP service: `POST /partner/otp` sends a one-time code
+ * with Rabotka's WhatsApp template, `POST /partner/otp/verify` checks it.
+ * Granted to the app by a super admin, like the identity check.
+ */
+export const OTP_SCOPE = 'rabotka:otp';
+
+/**
+ * The partner API's worker directory: list the workers of a trade
+ * (`GET /partner/workers`, free and anonymous) and take one's contact
+ * (`POST /partner/workers/:id/contact`, paid once per worker).
+ */
+export const WORKERS_SCOPE = 'rabotka:workers';
+
 /** Scopes that gate a server-to-server API rather than a login. */
-export const PARTNER_API_SCOPES = [IDENTITY_CHECK_SCOPE] as const;
+export const PARTNER_API_SCOPES = [
+  IDENTITY_CHECK_SCOPE,
+  OTP_SCOPE,
+  WORKERS_SCOPE,
+] as const;
+
+/** Partner services that need no sign-in, so no redirect URI either. */
+export const LOGINLESS_SCOPES: readonly string[] = PARTNER_API_SCOPES;
 
 /** Everything an admin may put in `OAuthApp.allowed_scopes`. */
 export const REGISTRABLE_SCOPES = [

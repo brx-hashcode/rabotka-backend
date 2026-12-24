@@ -23,8 +23,12 @@ import type { OAuthSandboxService } from '../services/oauth-sandbox.service';
 
 const PLAINTEXT = 'rbk_sk_readable_value';
 
+// Shaped as AdminAuthGuard leaves it: the id in `user.userId`, `adminAccount`
+// holding only the role. A fake with an id under `adminAccount` hid, for
+// months, that the controller read the id from a field that never has one.
 const req = {
-  adminAccount: { id: 'admin-1' },
+  user: { type: 'admin', userId: 'admin-1' },
+  adminAccount: { role: 'SUPER_ADMIN', isActive: true },
   headers: {},
   ip: '127.0.0.1',
   get: () => undefined,

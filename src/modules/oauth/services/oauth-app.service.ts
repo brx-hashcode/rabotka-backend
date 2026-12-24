@@ -12,6 +12,7 @@ import {
 import {
   DEFAULT_ALLOWED_SCOPES,
   IDENTITY_CHECK_SCOPE,
+  LOGINLESS_SCOPES,
   REGISTRABLE_SCOPES,
   SECRET_ROTATION_GRACE_MS,
   type RegistrableScope,
@@ -421,15 +422,19 @@ function normaliseScopes(scopes: string[] | undefined): string[] {
 }
 
 /**
- * Redirect URIs only serve "Login with Rabotka". An app registered for identity
- * checks alone may have none: every `authorize` against it then ends on the
- * error page, because no redirect URI can match an empty list.
+ * Redirect URIs only serve "Login with Rabotka". An app registered only for
+ * the partner API (identity checks, OTP) may have none: every `authorize`
+ * against it then ends on the error page, because no redirect URI can match an
+ * empty list.
  */
 function assertRedirectUrisForLogin(
   scopes: readonly string[],
   redirectUris: readonly string[],
 ): void {
-  if (redirectUris.length === 0 && !scopes.includes(IDENTITY_CHECK_SCOPE)) {
+  if (
+    redirectUris.length === 0 &&
+    !scopes.some((scope) => LOGINLESS_SCOPES.includes(scope))
+  ) {
     throw new OAuthError(
       'invalid_request',
       'Au moins une URI de redirection est requise.',

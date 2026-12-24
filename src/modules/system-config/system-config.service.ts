@@ -11,7 +11,7 @@ import {
   Inject,
 } from '@nestjs/common';
 import Redis from 'ioredis';
-import { ConfigCategory } from '@prisma/client';
+import { ConfigCategory, type PartnerService } from '@prisma/client';
 import { PrismaService } from '../../common/services/prisma/prisma.service';
 import {
   REDIS_CONNECTION,
@@ -39,6 +39,11 @@ import {
   type ContactFees,
   type ContactFeeTable,
 } from './contact-fees';
+import {
+  PARTNER_PRICE_KEYS,
+  PARTNER_PRICE_MAX,
+  PARTNER_SERVICES,
+} from './partner-prices';
 import { SOCIAL_NETWORKS } from '../mail/templates/social-icons-asset';
 import {
   RULES_DEFAULTS,
@@ -323,7 +328,13 @@ export class SystemConfigService implements OnModuleInit {
     'payment.fx_margin_percent',
     // 0 = a test never changes the CV analysis's score.
     'business.test_cv_weight',
+    // 0 = the partner service is free.
+    ...Object.values(PARTNER_PRICE_KEYS),
   ]);
+
+  private static readonly PARTNER_PRICE_KEY_SET = new Set<string>(
+    Object.values(PARTNER_PRICE_KEYS),
+  );
 
   /** Keys whose value is one of a fixed set; anything else is refused. */
   private static readonly CHOICE_KEYS: Record<string, readonly string[]> = {
@@ -457,6 +468,14 @@ export class SystemConfigService implements OnModuleInit {
           `La valeur de "${key}" doit être un entier positif ou nul`,
         );
       }
+    }
+    if (
+      SystemConfigService.PARTNER_PRICE_KEY_SET.has(key) &&
+      (!Number.isInteger(Number(value)) || Number(value) > PARTNER_PRICE_MAX)
+    ) {
+      throw new BadRequestException(
+        `Le prix doit être un nombre entier de FCFA, au plus ${PARTNER_PRICE_MAX}`,
+      );
     }
     const choices = SystemConfigService.CHOICE_KEYS[key];
     if (choices && !choices.includes(value)) {
@@ -1277,6 +1296,22 @@ export class SystemConfigService implements OnModuleInit {
     );
     const row = await this.contactFeesOf(countryCode);
     return row?.recommendation ?? Number(val);
+  }
+
+  /**
+   * The global price of each partner service, in FCFA (partner-prices.ts).
+   * An app's own overrides are applied on top by PartnerPricingService.
+   */
+  async getPartnerPrices(): Promise<Record<PartnerService, number>> {
+    const values = await Promise.all(
+      PARTNER_SERVICES.map((s) => this.get(PARTNER_PRICE_KEYS[s], '0')),
+    );
+    return Object.fromEntries(
+      PARTNER_SERVICES.map((s, i) => {
+        const n = Number(values[i]);
+        return [s, Number.isFinite(n) && n > 0 ? Math.round(n) : 0];
+      }),
+    ) as Record<PartnerService, number>;
   }
 
   /** The field-agent pipeline settings, read together by the lead service. */

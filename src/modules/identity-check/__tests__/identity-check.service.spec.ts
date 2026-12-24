@@ -21,6 +21,10 @@ import {
   MAX_CONSENT_REQUESTS_PER_PHONE_PER_DAY,
 } from '../identity-check.constants';
 import type { CreateIdentityCheckDto } from '../dto';
+import {
+  InsufficientBalanceError,
+  type PartnerWalletService,
+} from '../../partner-wallet/partner-wallet.service';
 
 const APP = {
   id: 'app-1',
@@ -98,6 +102,8 @@ function setup() {
       count: jest.fn().mockResolvedValue(0),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     },
+    // The check and its charge share one transaction; the mock runs it inline.
+    $transaction: jest.fn((fn: (tx: unknown) => unknown) => fn(prisma)),
   };
   const redis = {
     incr: jest.fn().mockResolvedValue(1),
@@ -118,14 +124,22 @@ function setup() {
     get: () => 'salt',
   } as unknown as ConfigService);
 
+  // A wallet that can always pay: billing has its own tests.
+  const wallet = {
+    canAfford: jest.fn().mockResolvedValue(true),
+    charge: jest.fn().mockResolvedValue(0),
+    chargeIn: jest.fn().mockResolvedValue(0),
+    refund: jest.fn().mockResolvedValue(false),
+  };
   const service = new IdentityCheckService(
-    prisma as unknown as PrismaService,
+    prisma,
     { getQueue: () => ({ add: queueAdd }) } as unknown as QueueService,
     redis as unknown as Redis,
     whatsApp as unknown as WhatsAppService,
     loginLink as unknown as WhatsAppLoginLinkService,
     logs as unknown as LogService,
     sandbox,
+    wallet as unknown as PartnerWalletService,
     events as never,
   );
 
@@ -138,6 +152,7 @@ function setup() {
     logs,
     queueAdd,
     events,
+    wallet,
   };
 }
 
@@ -309,6 +324,79 @@ describe('IdentityCheckService.create', () => {
   });
 });
 
+describe('IdentityCheckService billing', () => {
+  it('charges the check in the transaction that creates it', async () => {
+    const { service, prisma, wallet } = setup();
+
+    const view = await service.create(APP, DTO, undefined, {});
+
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+    expect(wallet.chargeIn).toHaveBeenCalledWith(
+      prisma,
+      APP,
+      'KYC',
+      `kyc:${view.id}`,
+      { type: 'identity_check', id: view.id },
+    );
+  });
+
+  it('answers 402 insufficient_balance and sends nothing when the wallet is short', async () => {
+    const { service, wallet, queueAdd } = setup();
+    wallet.chargeIn.mockRejectedValue(new InsufficientBalanceError('KYC', 500));
+
+    const { status, body } = await httpError(
+      service.create(APP, DTO, undefined, {}),
+    );
+
+    expect(status).toBe(402);
+    expect(body.error).toBe('insufficient_balance');
+    expect(queueAdd).not.toHaveBeenCalled();
+  });
+
+  it('does not charge a replayed Idempotency-Key again', async () => {
+    const { service, prisma, wallet } = setup();
+    prisma.identityCheck.findUnique.mockResolvedValue(
+      row({ id: 'original', idempotency_key: 'k1' }),
+    );
+
+    await service.create(APP, DTO, 'k1', {});
+
+    expect(wallet.chargeIn).not.toHaveBeenCalled();
+  });
+
+  it('refunds a check that expires unanswered', async () => {
+    const { service, prisma, wallet } = setup();
+    prisma.identityCheck.findFirst.mockResolvedValue(
+      row({ expires_at: new Date(Date.now() - 1000) }),
+    );
+    prisma.identityCheck.findUniqueOrThrow.mockResolvedValue(
+      row({ status: IdentityCheckStatus.NOT_COMPLETED }),
+    );
+
+    await service.getForApp(APP, 'check-1');
+
+    expect(wallet.refund).toHaveBeenCalledWith(
+      'kyc:check-1',
+      expect.any(String),
+    );
+  });
+
+  it('does not refund when the expiry was already recorded', async () => {
+    const { service, prisma, wallet } = setup();
+    prisma.identityCheck.findFirst.mockResolvedValue(
+      row({ expires_at: new Date(Date.now() - 1000) }),
+    );
+    prisma.identityCheck.updateMany.mockResolvedValue({ count: 0 });
+    prisma.identityCheck.findUniqueOrThrow.mockResolvedValue(
+      row({ status: IdentityCheckStatus.NOT_COMPLETED }),
+    );
+
+    await service.getForApp(APP, 'check-1');
+
+    expect(wallet.refund).not.toHaveBeenCalled();
+  });
+});
+
 describe('IdentityCheckService.getForApp', () => {
   it('does not show one app another app’s check', async () => {
     const { service, prisma } = setup();
@@ -451,8 +539,8 @@ describe('IdentityCheckService approve / decline', () => {
     expect(status).toBe(409);
   });
 
-  it('records a decline as NOT_COMPLETED', async () => {
-    const { service, prisma } = withPending();
+  it('records a decline as NOT_COMPLETED, without a refund', async () => {
+    const { service, prisma, wallet } = withPending();
     prisma.identityCheck.findFirst
       .mockResolvedValueOnce(row({ profile_id: 'profile-1' }))
       .mockResolvedValueOnce({
@@ -467,6 +555,8 @@ describe('IdentityCheckService approve / decline', () => {
     const view = await service.decline('profile-1', 'check-1', {});
 
     expect(view.status).toBe('declined');
+    // A decline is an answer: the partner got what it paid for.
+    expect(wallet.refund).not.toHaveBeenCalled();
     expect(prisma.identityCheck.updateMany.mock.calls[0][0].data).toEqual(
       expect.objectContaining({
         status: IdentityCheckStatus.NOT_COMPLETED,

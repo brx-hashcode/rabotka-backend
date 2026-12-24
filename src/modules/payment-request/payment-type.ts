@@ -34,7 +34,9 @@ export function resolvePaymentType(
   }
 
   switch (requestType) {
+    // Prepaid credit either way: a profile's wallet or a partner app's.
     case PaymentRequestType.WALLET_TOP_UP:
+    case PaymentRequestType.PARTNER_WALLET_TOP_UP:
       return PaymentType.WALLET_TOP_UP;
 
     // A pack is Rabotka Business revenue too: the finance figures add it to

@@ -33,6 +33,24 @@ export function summarizeRequest(
       });
     case PartnerApiCallKind.IDENTITY_CHECK_READ:
       return pick({ check_id: text(params.id) });
+    case PartnerApiCallKind.OTP_SEND:
+      return pick({
+        phone:
+          typeof b.phone === 'string' ? maskPhone(digitsOf(b.phone)) : null,
+      });
+    // Never the code: whoever reads the log must not be able to use it.
+    case PartnerApiCallKind.OTP_VERIFY:
+      return pick({ otp_id: text(b.otp_id) });
+    case PartnerApiCallKind.WORKERS_LIST:
+      return pick({
+        category: text(params.category),
+        country: text(params.country),
+        city: text(params.city),
+        page: text(params.page),
+      });
+    case PartnerApiCallKind.WORKER_VIEW:
+    case PartnerApiCallKind.WORKER_CONTACT:
+      return pick({ worker_id: text(params.id) });
   }
 }
 
@@ -56,6 +74,28 @@ export function summarizeResponse(
         status: text(b.status),
         recommendation: text(b.recommendation),
         score: typeof b.score === 'number' ? b.score : null,
+      });
+    case PartnerApiCallKind.OTP_SEND:
+      return pick({ otp_id: text(b.otp_id) });
+    case PartnerApiCallKind.OTP_VERIFY:
+      return pick({
+        valid: typeof b.valid === 'boolean' ? b.valid : null,
+        reason: text(b.reason),
+      });
+    case PartnerApiCallKind.WORKERS_LIST:
+      return pick({
+        returned: Array.isArray(b.workers) ? b.workers.length : null,
+        total: typeof b.total === 'number' ? b.total : null,
+      });
+    case PartnerApiCallKind.WORKER_VIEW:
+      return pick({
+        portfolio_items: Array.isArray(b.portfolio) ? b.portfolio.length : null,
+      });
+    // Never the phone or the email: the log is read by people.
+    case PartnerApiCallKind.WORKER_CONTACT:
+      return pick({
+        already_revealed:
+          typeof b.already_revealed === 'boolean' ? b.already_revealed : null,
       });
   }
 }

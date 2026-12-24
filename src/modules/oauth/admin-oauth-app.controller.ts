@@ -13,9 +13,10 @@ import {
   Query,
   Req,
   UseGuards,
+  BadRequestException,
 } from '@nestjs/common';
 import { ApiCookieAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { OAuthAppStatus, UserRole } from '@prisma/client';
+import { OAuthAppStatus, Prisma, UserRole } from '@prisma/client';
 import type { Request } from 'express';
 import { PrismaService } from '../../common/services/prisma/prisma.service';
 import { extractRequestMeta } from '../../common/utils/request-meta.util';
@@ -27,13 +28,28 @@ import { OAuthAppService } from './services/oauth-app.service';
 import { OAuthSandboxService } from './services/oauth-sandbox.service';
 import {
   CreateOAuthAppDto,
+  CreditPartnerWalletDto,
   ListPartnerRequestsDto,
+  ListPartnerWalletDto,
   UpdateOAuthAppDto,
+  UpdatePartnerPricesDto,
 } from './dto';
+import { PartnerWalletService } from '../partner-wallet/partner-wallet.service';
+import { parsePartnerPriceOverrides } from '../system-config/partner-prices';
 import { PartnerRequestLogService } from '../partner-activity/partner-request-log.service';
 import { REGISTRABLE_SCOPES } from './oauth.constants';
 
-type AdminRequest = Request & { adminAccount?: { id: string } };
+type AdminRequest = Request & { user?: { userId?: string } };
+
+/**
+ * The signed-in admin's id. AdminAuthGuard leaves it in `user.userId`;
+ * `adminAccount` carries only the role, so reading an id from there gave
+ * undefined — every app's `created_by` and this controller's audit rows were
+ * written without their admin.
+ */
+function adminIdOf(req: AdminRequest): string | undefined {
+  return req.user?.userId;
+}
 
 /**
  * Registering partner applications.
@@ -55,6 +71,7 @@ export class AdminOAuthAppController {
     private readonly logs: LogService,
     private readonly sandbox: OAuthSandboxService,
     private readonly activity: PartnerRequestLogService,
+    private readonly wallet: PartnerWalletService,
   ) {}
 
   /** The scope catalogue, so the admin UI never hardcodes its own copy. */
@@ -96,6 +113,84 @@ export class AdminOAuthAppController {
       kind: query.kind,
     });
     return { ...result, page, limit };
+  }
+
+  /** The app's wallet: balance, prices, 30-day spend and its ledger. */
+  @Get(':id/wallet')
+  @ApiOperation({ summary: "An application's prepaid wallet" })
+  async walletView(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query() query: ListPartnerWalletDto,
+  ) {
+    const app = await this.walletApp(id);
+    return this.wallet.view(app, query.page ?? 1, query.limit ?? 20);
+  }
+
+  /**
+   * Adds (or, as an adjustment, removes) money on the app's wallet by hand:
+   * the partner paid Rabotka off-platform. Audited; returns the wallet as it
+   * now is.
+   */
+  @Post(':id/wallet/credit')
+  @ApiOperation({ summary: "Credit an application's wallet manually" })
+  async creditWallet(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: CreditPartnerWalletDto,
+    @Req() req: AdminRequest,
+  ) {
+    const app = await this.walletApp(id);
+    const adminId = adminIdOf(req);
+    if (!adminId) throw new ForbiddenException();
+    await this.wallet.credit(id, dto, adminId);
+    await this.logs.create({
+      action: 'PARTNER_WALLET_CREDITED',
+      entityType: 'OAuthApp',
+      entityId: id,
+      userId: adminId,
+      metadata: { kind: dto.kind, amount: dto.amount, note: dto.note ?? null },
+      ...extractRequestMeta(req),
+    });
+    return this.wallet.view(app);
+  }
+
+  /** This app's own prices over the global ones. Returns the wallet view. */
+  @Patch(':id/prices')
+  @ApiOperation({ summary: "Set an application's own prices" })
+  async updatePrices(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdatePartnerPricesDto,
+    @Req() req: AdminRequest,
+  ) {
+    await this.walletApp(id);
+    let prices: Record<string, number> | null;
+    try {
+      prices = parsePartnerPriceOverrides(dto.prices);
+    } catch (err) {
+      throw new BadRequestException((err as Error).message);
+    }
+    const app = await this.prisma.oAuthApp.update({
+      where: { id },
+      data: { prices: prices ?? Prisma.DbNull },
+      select: { id: true, is_sandbox: true, prices: true },
+    });
+    await this.logs.create({
+      action: 'PARTNER_PRICES_UPDATED',
+      entityType: 'OAuthApp',
+      entityId: id,
+      userId: adminIdOf(req),
+      metadata: { prices },
+      ...extractRequestMeta(req),
+    });
+    return this.wallet.view(app);
+  }
+
+  private async walletApp(id: string) {
+    const app = await this.prisma.oAuthApp.findFirst({
+      where: { id, deleted_at: null },
+      select: { id: true, is_sandbox: true, prices: true },
+    });
+    if (!app) throw new NotFoundException('Application introuvable.');
+    return app;
   }
 
   private async assertExists(id: string): Promise<void> {
@@ -167,6 +262,8 @@ export class AdminOAuthAppController {
       createdBy: app.creator
         ? `${app.creator.first_name} ${app.creator.last_name}`
         : null,
+      // FCFA, the prepaid wallet. Prices and the ledger: GET :id/wallet.
+      balance: Number(app.balance),
       userCount: app._count.authorizations,
       lastUsedAt: app.authorizations[0]?.last_used_at?.toISOString() ?? null,
       createdAt: app.created_at.toISOString(),
@@ -191,14 +288,14 @@ export class AdminOAuthAppController {
   async create(@Body() dto: CreateOAuthAppDto, @Req() req: AdminRequest) {
     const { app, secret } = await this.apps.create({
       ...dto,
-      createdBy: req.adminAccount?.id,
+      createdBy: adminIdOf(req),
     });
 
     await this.logs.create({
       action: 'OAUTH_APP_CREATED',
       entityType: 'OAuthApp',
       entityId: app.id,
-      userId: req.adminAccount?.id,
+      userId: adminIdOf(req),
       metadata: {
         name: app.name,
         clientId: app.client_id,
@@ -232,7 +329,7 @@ export class AdminOAuthAppController {
       action: 'OAUTH_APP_UPDATED',
       entityType: 'OAuthApp',
       entityId: id,
-      userId: req.adminAccount?.id,
+      userId: adminIdOf(req),
       metadata: { changes: dto },
       ...extractRequestMeta(req),
     });
@@ -251,7 +348,7 @@ export class AdminOAuthAppController {
       action: 'OAUTH_APP_SECRET_ROTATED',
       entityType: 'OAuthApp',
       entityId: id,
-      userId: req.adminAccount?.id,
+      userId: adminIdOf(req),
       ...extractRequestMeta(req),
     });
 
@@ -297,7 +394,7 @@ export class AdminOAuthAppController {
         action: 'OAUTH_APP_SECRET_REVEAL_REFUSED',
         entityType: 'OAuthApp',
         entityId: id,
-        userId: req.adminAccount?.id,
+        userId: adminIdOf(req),
         metadata: { reason: result.status },
         ...extractRequestMeta(req),
       });
@@ -323,7 +420,7 @@ export class AdminOAuthAppController {
       action: 'OAUTH_APP_SANDBOX_SECRET_REVEALED',
       entityType: 'OAuthApp',
       entityId: id,
-      userId: req.adminAccount?.id,
+      userId: adminIdOf(req),
       metadata: { clientId: result.clientId },
       ...extractRequestMeta(req),
     });
@@ -345,7 +442,7 @@ export class AdminOAuthAppController {
       action: 'OAUTH_APP_PREVIOUS_SECRET_REVOKED',
       entityType: 'OAuthApp',
       entityId: id,
-      userId: req.adminAccount?.id,
+      userId: adminIdOf(req),
       ...extractRequestMeta(req),
     });
 
@@ -371,7 +468,7 @@ export class AdminOAuthAppController {
       action: 'OAUTH_APP_SUSPENDED',
       entityType: 'OAuthApp',
       entityId: id,
-      userId: req.adminAccount?.id,
+      userId: adminIdOf(req),
       ...extractRequestMeta(req),
     });
 
@@ -389,7 +486,7 @@ export class AdminOAuthAppController {
       action: 'OAUTH_APP_REACTIVATED',
       entityType: 'OAuthApp',
       entityId: id,
-      userId: req.adminAccount?.id,
+      userId: adminIdOf(req),
       ...extractRequestMeta(req),
     });
 
@@ -433,7 +530,7 @@ export class AdminOAuthAppController {
       action: 'OAUTH_APP_DELETED',
       entityType: 'OAuthApp',
       entityId: id,
-      userId: req.adminAccount?.id,
+      userId: adminIdOf(req),
       ...extractRequestMeta(req),
     });
 

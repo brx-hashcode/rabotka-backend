@@ -26,6 +26,7 @@ export function paymentKindOf(
 ): PaymentKind {
   switch (requestType) {
     case PaymentRequestType.WALLET_TOP_UP:
+    case PaymentRequestType.PARTNER_WALLET_TOP_UP:
       return 'WALLET_TOP_UP';
     case PaymentRequestType.CONTACT_UNLOCK:
       return 'CONTACT_UNLOCK';
@@ -227,6 +228,8 @@ export type NotificationInput =
       interviewId?: string | null;
     }
   | { type: 'CLAIM_COMMENTED'; claimId: string; claimTitle: string }
+  /** A partner app took this worker's contact through the partner API. */
+  | { type: 'PARTNER_CONTACT_SHARED'; appName: string }
   | {
       /**
        * Somebody wrote in the in-app messaging.
@@ -795,6 +798,13 @@ export function renderNotification(
         title: 'Nouveau message',
         body: `${input.senderName} vous a écrit${quoted(input.jobTitle)}.`,
         link: `/discussions/${input.conversationId}`,
+      };
+
+    case 'PARTNER_CONTACT_SHARED':
+      return {
+        title: 'Votre contact a été partagé',
+        body: `${input.appName}, partenaire de Rabotka, a reçu votre numéro pour vous proposer du travail dans votre métier. Il peut vous appeler ou vous écrire.`,
+        link: null,
       };
 
     case 'CLAIM_COMMENTED':

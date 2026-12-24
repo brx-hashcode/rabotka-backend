@@ -4,6 +4,7 @@ import { WhatsAppLoginLinkModule } from '../auth/whatsapp-login-link.module';
 import { LogModule } from '../log/log.module';
 import { OAuthModule } from '../oauth/oauth.module';
 import { PartnerActivityModule } from '../partner-activity/partner-activity.module';
+import { PartnerWalletModule } from '../partner-wallet/partner-wallet.module';
 import { WhatsAppModule } from '../whatsapp/whatsapp.module';
 import { IdentityCheckConsentController } from './identity-check-consent.controller';
 import { IdentityCheckProcessor } from './identity-check.processor';
@@ -21,6 +22,7 @@ import { PartnerIdentityCheckController } from './partner-identity-check.control
     AuthModule,
     OAuthModule,
     PartnerActivityModule,
+    PartnerWalletModule,
     LogModule,
     WhatsAppModule,
     WhatsAppLoginLinkModule,
