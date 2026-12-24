@@ -87,6 +87,7 @@ describe('AuthController', () => {
       makeQrGateway() as any,
       makeWsGateway() as any,
       makeLogService() as any,
+      { resolve: jest.fn().mockResolvedValue(null) } as any,
     );
   });
 
@@ -383,61 +384,137 @@ describe('AuthController', () => {
     });
   });
 
-  describe('confirmQrSession() / refuseQrSession()', () => {
-    it('approves for the signed-in admin and tells the computer', async () => {
-      authService.confirmQrSession = jest
-        .fn()
-        .mockResolvedValue({ success: true });
+  describe('QR approval from a linked phone', () => {
+    const linked = { phoneId: 'p-1', userId: 'u-1' };
+    const phoneReq = { cookies: { admin_phone_link: 'secret' } } as any;
+
+    function setup(resolved: typeof linked | null) {
       const qrGateway = makeQrGateway();
+      const wsGateway = makeWsGateway();
+      const linkedPhones = {
+        resolve: jest.fn().mockResolvedValue(resolved),
+        touch: jest.fn().mockResolvedValue(undefined),
+        list: jest.fn().mockResolvedValue([]),
+        link: jest.fn(),
+        remove: jest.fn(),
+      };
       controller = new AuthController(
         authService as any,
         configService as any,
         qrGateway as any,
-        makeWsGateway() as any,
+        wsGateway as any,
         makeLogService() as any,
+        linkedPhones as any,
       );
-      const req = { user: { userId: 'u-1' } } as any;
-      const result = await controller.confirmQrSession('session-1', req);
+      return { qrGateway, wsGateway, linkedPhones };
+    }
+
+    it("approves for the phone's admin, stamps the phone, tells the computer", async () => {
+      authService.confirmQrSession = jest
+        .fn()
+        .mockResolvedValue({ success: true });
+      const { qrGateway, linkedPhones } = setup(linked);
+      const result = await controller.confirmQrSession('session-1', phoneReq);
       expect(result.success).toBe(true);
+      expect(linkedPhones.resolve).toHaveBeenCalledWith('secret');
       expect(authService.confirmQrSession).toHaveBeenCalledWith(
         'session-1',
         'u-1',
       );
+      expect(linkedPhones.touch).toHaveBeenCalledWith('p-1');
       expect(qrGateway.emitConfirmed).toHaveBeenCalledWith('session-1');
+    });
+
+    it('refuses a phone that is not linked, before touching the session', async () => {
+      authService.confirmQrSession = jest.fn();
+      const { qrGateway } = setup(null);
+      await expect(
+        controller.confirmQrSession('session-1', { cookies: {} } as any),
+      ).rejects.toMatchObject({
+        status: 403,
+        response: expect.objectContaining({ code: 'phone_not_linked' }),
+      });
+      await expect(
+        controller.describeQrSession('session-1', { cookies: {} } as any),
+      ).rejects.toMatchObject({ status: 403 });
+      await expect(
+        controller.refuseQrSession('session-1', { cookies: {} } as any),
+      ).rejects.toMatchObject({ status: 403 });
+      expect(authService.confirmQrSession).not.toHaveBeenCalled();
+      expect(authService.refuseQrSession).not.toHaveBeenCalled();
+      expect(qrGateway.emitConfirmed).not.toHaveBeenCalled();
+      expect(qrGateway.emitRefused).not.toHaveBeenCalled();
     });
 
     it('does not tell the computer when approval fails', async () => {
       authService.confirmQrSession = jest
         .fn()
         .mockRejectedValue(new Error('QR session expired'));
-      const qrGateway = makeQrGateway();
-      controller = new AuthController(
-        authService as any,
-        configService as any,
-        qrGateway as any,
-        makeWsGateway() as any,
-        makeLogService() as any,
-      );
+      const { qrGateway } = setup(linked);
       await expect(
-        controller.confirmQrSession('session-1', {
-          user: { userId: 'u-1' },
-        } as any),
+        controller.confirmQrSession('session-1', phoneReq),
       ).rejects.toThrow();
       expect(qrGateway.emitConfirmed).not.toHaveBeenCalled();
     });
 
-    it('refuses and tells the computer', async () => {
-      const qrGateway = makeQrGateway();
-      controller = new AuthController(
-        authService as any,
-        configService as any,
-        qrGateway as any,
-        makeWsGateway() as any,
-        makeLogService() as any,
-      );
-      await controller.refuseQrSession('session-1');
+    it('refuses from a linked phone and tells the computer', async () => {
+      const { qrGateway, linkedPhones } = setup(linked);
+      await controller.refuseQrSession('session-1', phoneReq);
       expect(authService.refuseQrSession).toHaveBeenCalledWith('session-1');
+      expect(linkedPhones.touch).toHaveBeenCalledWith('p-1');
       expect(qrGateway.emitRefused).toHaveBeenCalledWith('session-1');
+    });
+
+    it('links this phone: sets the 90-day cookie and refreshes open profiles', async () => {
+      const { wsGateway, linkedPhones } = setup(null);
+      linkedPhones.link.mockResolvedValue({ token: 'new-secret', phones: [] });
+      const res = makeRes();
+      const req = {
+        user: { userId: 'u-1' },
+        cookies: {},
+        headers: { 'user-agent': 'Mozilla/5.0 (iPhone)' },
+        ip: '1.2.3.4',
+      } as any;
+      await controller.linkPhone(req, res);
+      expect(linkedPhones.link).toHaveBeenCalledWith(
+        'u-1',
+        expect.objectContaining({ userAgent: 'Mozilla/5.0 (iPhone)' }),
+        undefined,
+      );
+      expect(res.cookie).toHaveBeenCalledWith(
+        'admin_phone_link',
+        'new-secret',
+        expect.objectContaining({
+          httpOnly: true,
+          maxAge: 90 * 24 * 60 * 60 * 1000,
+        }),
+      );
+      expect(wsGateway.emitToAdmin).toHaveBeenCalledWith(
+        'u-1',
+        'phones:changed',
+      );
+    });
+
+    it('removing this phone also drops its cookie', async () => {
+      const { linkedPhones } = setup(null);
+      linkedPhones.remove.mockResolvedValue({
+        phones: [],
+        removedCurrent: true,
+      });
+      const res = makeRes();
+      await controller.removeLinkedPhone(
+        'p-1',
+        {
+          user: { userId: 'u-1' },
+          cookies: { admin_phone_link: 'secret' },
+        } as any,
+        res,
+      );
+      expect(linkedPhones.remove).toHaveBeenCalledWith('u-1', 'p-1', 'secret');
+      expect(res.clearCookie).toHaveBeenCalledWith(
+        'admin_phone_link',
+        expect.objectContaining({ httpOnly: true }),
+      );
     });
   });
 
