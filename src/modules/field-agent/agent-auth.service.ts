@@ -217,13 +217,22 @@ export class AgentAuthService {
     return toAgentSelf(agent);
   }
 
-  /** Sends a code only to an ACTIVE agent; silent for everyone else. */
+  /**
+   * Sends a code only to an ACTIVE agent. The caller is never told otherwise
+   * (no enumeration); the log is, or "the email never came" looks like a mail
+   * failure.
+   */
   private async issueOtp(email: string): Promise<void> {
     const agent = await this.prisma.agent.findUnique({
       where: { email },
       select: { first_name: true, status: true },
     });
-    if (agent?.status !== AgentStatus.ACTIVE) return;
+    if (agent?.status !== AgentStatus.ACTIVE) {
+      this.logger.warn(
+        `Agent login code not sent to ${maskEmail(email)}: ${agent?.status ?? 'unknown'}`,
+      );
+      return;
+    }
 
     const otp = generateOtp();
     await storeOtp(
@@ -283,4 +292,9 @@ export class AgentAuthService {
 
     return { token, refreshToken, agent: await this.getSelf(agentId) };
   }
+}
+
+/** "awa@example.com" → "a***@example.com": enough to recognise, for the logs. */
+function maskEmail(email: string): string {
+  return email.replace(/^(.).*@/, '$1***@');
 }
