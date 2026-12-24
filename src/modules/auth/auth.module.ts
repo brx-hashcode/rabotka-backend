@@ -4,6 +4,7 @@ import { JwtModule } from '@nestjs/jwt';
 import { AuthController } from './auth.controller';
 import { LoginLinkController } from './login-link.controller';
 import { AuthService } from './auth.service';
+import { AdminLinkedPhonesService } from './admin-linked-phones.service';
 import { MailModule } from '../mail/mail.module';
 import { WhatsAppModule } from '../whatsapp/whatsapp.module';
 import { WsNotificationsModule } from '../ws-notifications/ws-notifications.module';
@@ -50,7 +51,14 @@ import { OnboardingAttemptModule } from '../onboarding-attempt/onboarding-attemp
     }),
   ],
   controllers: [AuthController, LoginLinkController],
-  providers: [AuthService, JwtAuthGuard, AdminAuthGuard, RolesGuard, QrGateway],
+  providers: [
+    AuthService,
+    AdminLinkedPhonesService,
+    JwtAuthGuard,
+    AdminAuthGuard,
+    RolesGuard,
+    QrGateway,
+  ],
   exports: [
     AuthService,
     JwtAuthGuard,

@@ -734,8 +734,6 @@ model User {
   role            UserRole  @default(ADMIN)
   is_active       Boolean   @default(true)
   last_login_at   DateTime?
-  phone_paired_at DateTime?
-  phone_name      String?
   totp_secret     String?
   totp_enabled    Boolean   @default(false)
   /// In the KYC verification group: emailed each time a profile is created,
@@ -763,6 +761,7 @@ model User {
   partner_wallet_entries     PartnerWalletEntry[] @relation("PartnerWalletEntryCreatedBy")
   broadcasts_created         Broadcast[]
   redaction_reports_reviewed RedactionReport[]  @relation("RedactionReportReviewer")
+  linked_phones              AdminLinkedPhone[]
 
   @@index([email], name: "idx_user_email")
   @@index([role], name: "idx_user_role")
@@ -5593,3 +5592,28 @@ model InterviewSlot {
   @@map("interview_slots")
 }
 
+/// A phone an admin linked to approve QR sign-ins on a computer. It outlives
+/// the phone's 12-hour admin session (90 days, or until removed in My Profile);
+/// the computer still has to enter its code-app code, so the phone alone
+/// signs no one in.
+model AdminLinkedPhone {
+  id         String @id @default(uuid()) @db.Uuid
+  user_id    String @db.Uuid
+  user       User   @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  /// SHA-256 hex of the cookie secret, never the secret.
+  token_hash String @unique
+
+  /// What the phone looked like when it was linked, for the list in My Profile.
+  browser    String?
+  os         String?
+  ip_address String?
+  country    String?
+  city       String?
+
+  created_at   DateTime  @default(now()) @db.Timestamptz
+  last_used_at DateTime? @db.Timestamptz
+  expires_at   DateTime  @db.Timestamptz
+
+  @@index([user_id], name: "idx_admin_linked_phone_user")
+  @@map("admin_linked_phones")
+}

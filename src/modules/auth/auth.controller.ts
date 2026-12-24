@@ -5,6 +5,7 @@ import {
   Post,
   Patch,
   Delete,
+  ForbiddenException,
   Body,
   Res,
   Req,
@@ -15,6 +16,7 @@ import {
   UnauthorizedException,
   BadRequestException,
   Headers,
+  ParseUUIDPipe,
 } from '@nestjs/common';
 import {
   ApiTags,
@@ -28,6 +30,7 @@ import type { Request, Response } from 'express';
 import { ConfigService } from '@nestjs/config';
 import { AuthService } from './auth.service';
 import { extractRequestMeta } from '../../common/utils/request-meta.util';
+import { qrRequesterFrom } from './qr-requester';
 import { AdminAuthGuard } from './guards/admin-auth.guard';
 import { ProfileAuthGuard } from './guards/profile-auth.guard';
 import type {
@@ -36,7 +39,17 @@ import type {
 } from './guards/jwt-auth.guard';
 import type { ProfileType } from '@prisma/client';
 import { Throttle } from '@nestjs/throttler';
-import { setAuthCookie } from './auth-cookie.util';
+import {
+  clearPhoneLinkCookie,
+  readPhoneLinkCookie,
+  setAuthCookie,
+  setPhoneLinkCookie,
+} from './auth-cookie.util';
+import {
+  AdminLinkedPhonesService,
+  type LinkedPhoneView,
+  type ResolvedPhone,
+} from './admin-linked-phones.service';
 import { LogService } from '../log/log.service';
 import {
   SendOtpDto,
@@ -84,7 +97,25 @@ export class AuthController {
     private readonly qrGateway: QrGateway,
     private readonly wsGateway: WsNotificationsGateway,
     private readonly logService: LogService,
+    private readonly linkedPhones: AdminLinkedPhonesService,
   ) {}
+
+  /**
+   * The admin whose linked phone sent this request. QR approval runs on the
+   * phone's link, not on a session: the link outlives the 12-hour session.
+   */
+  private async linkedPhoneOf(req: Request): Promise<ResolvedPhone> {
+    const phone = await this.linkedPhones.resolve(readPhoneLinkCookie(req));
+    if (!phone) {
+      throw new ForbiddenException({
+        statusCode: HttpStatus.FORBIDDEN,
+        code: 'phone_not_linked',
+        message:
+          'Link this phone in the admin before approving sign-ins with it.',
+      });
+    }
+    return phone;
+  }
 
   /** Delegates to the shared definition so every login path matches. */
   private setAuthCookie(res: Response, token: string): void {
@@ -764,8 +795,6 @@ export class AuthController {
     firstName: string;
     lastName: string;
     role: string;
-    phonePairedAt: string | null;
-    phoneName: string | null;
   }> {
     return this.authService.getAdminById(req.user.userId);
   }
@@ -826,13 +855,13 @@ export class AuthController {
   @Post('admin/qr/init')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Initialize a QR login session' })
-  async initQrSession(): Promise<{
+  async initQrSession(@Req() req: Request): Promise<{
     sessionId: string;
     consumeNonce: string;
     qrUrl: string;
     expiresIn: number;
   }> {
-    return this.authService.initQrSession();
+    return this.authService.initQrSession(qrRequesterFrom(req));
   }
 
   @Public()
@@ -840,88 +869,117 @@ export class AuthController {
   @ApiOperation({ summary: 'Poll QR session status' })
   async pollQrSession(
     @Param('sessionId') sessionId: string,
-  ): Promise<{ status: 'pending' | 'confirmed' | 'expired' }> {
+  ): Promise<{ status: 'pending' | 'confirmed' | 'refused' | 'expired' }> {
     return this.authService.pollQrSession(sessionId);
+  }
+
+  @Public()
+  @Get('admin/qr/request/:sessionId')
+  @ApiOperation({
+    summary:
+      'What the approving phone shows: who opened this QR sign-in (linked-phone cookie; 403 phone_not_linked otherwise)',
+  })
+  async describeQrSession(
+    @Param('sessionId', ParseUUIDPipe) sessionId: string,
+    @Req() req: Request,
+  ): ReturnType<AuthService['describeQrSession']> {
+    await this.linkedPhoneOf(req);
+    return this.authService.describeQrSession(sessionId);
   }
 
   @Public()
   @Post('admin/qr/confirm')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
-    summary: 'Confirm QR session from phone using phone pairing cookie',
+    summary: 'Approve a QR sign-in from a linked phone (linked-phone cookie)',
   })
   async confirmQrSession(
-    @Body('sessionId') sessionId: string,
+    @Body('sessionId', ParseUUIDPipe) sessionId: string,
     @Req() req: Request,
   ): Promise<{ success: boolean }> {
-    const phoneToken = (req.cookies as Record<string, string>)[
-      'admin_phone_token'
-    ];
-    if (!phoneToken) {
-      throw new UnauthorizedException(
-        'Phone not paired — no phone token cookie found',
-      );
-    }
+    const phone = await this.linkedPhoneOf(req);
     const result = await this.authService.confirmQrSession(
       sessionId,
-      phoneToken,
+      phone.userId,
     );
+    await this.linkedPhones.touch(phone.phoneId);
     this.qrGateway.emitConfirmed(sessionId);
     return result;
   }
 
-  @Delete('admin/phone/pair')
-  @HttpCode(HttpStatus.OK)
-  @UseGuards(AdminAuthGuard)
-  @ApiCookieAuth()
-  @ApiOperation({ summary: 'Clear phone pairing without generating a new OTP' })
-  async unpairPhone(
-    @Req() req: AdminAuthenticatedRequest,
-    @Res({ passthrough: true }) res: Response,
-  ): Promise<{ success: boolean }> {
-    await this.authService.unpairPhone(req.user.userId);
-    // Expire the phone token cookie on the server response so the
-    // desktop browser's copy is also cleared if it holds one.
-    res.clearCookie('admin_phone_token', { path: '/' });
-    this.wsGateway.emitToAdmin(req.user.userId, 'phone:paired');
-    return { success: true };
-  }
-
-  @Post('admin/phone/pair/generate')
-  @HttpCode(HttpStatus.OK)
-  @UseGuards(AdminAuthGuard)
-  @ApiOperation({
-    summary: 'Generate OTP for phone pairing (displayed on desktop)',
-  })
-  @ApiCookieAuth()
-  async generatePhonePairingOtp(
-    @Req() req: AdminAuthenticatedRequest,
-    @Body('phoneName') phoneName: string,
-  ): Promise<{ otp: string; expiresIn: number; userId: string }> {
-    return this.authService.generatePhonePairingOtp(req.user.userId, phoneName);
-  }
-
   @Public()
-  @Post('admin/phone/pair/verify')
+  @Post('admin/qr/refuse')
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Verify phone pairing OTP from phone (public)' })
-  async verifyPhonePairingOtp(
-    @Body('userId') userId: string,
-    @Body('otp') otp: string,
-    @Res({ passthrough: true }) res: Response,
+  @ApiOperation({
+    summary: 'Refuse a QR sign-in from a linked phone (linked-phone cookie)',
+  })
+  async refuseQrSession(
+    @Body('sessionId', ParseUUIDPipe) sessionId: string,
+    @Req() req: Request,
   ): Promise<{ success: boolean }> {
-    const { token } = await this.authService.verifyPhonePairingOtp(userId, otp);
-    const isProduction =
-      this.configService.get<string>('NODE_ENV') === 'production';
-    res.cookie('admin_phone_token', token, {
-      httpOnly: true,
-      secure: isProduction,
-      sameSite: isProduction ? 'none' : 'lax',
-      maxAge: 7 * 24 * 60 * 60 * 1000,
-      path: '/',
-    });
-    this.wsGateway.emitToAdmin(userId, 'phone:paired');
-    return { success: true };
+    const phone = await this.linkedPhoneOf(req);
+    const result = await this.authService.refuseQrSession(sessionId);
+    await this.linkedPhones.touch(phone.phoneId);
+    this.qrGateway.emitRefused(sessionId);
+    return result;
+  }
+
+  @Get('admin/phones')
+  @UseGuards(AdminAuthGuard)
+  @ApiCookieAuth()
+  @ApiOperation({ summary: 'Phones linked to approve QR sign-ins' })
+  async listLinkedPhones(
+    @Req() req: AdminAuthenticatedRequest,
+  ): Promise<{ phones: LinkedPhoneView[] }> {
+    return {
+      phones: await this.linkedPhones.list(
+        req.user.userId,
+        readPhoneLinkCookie(req),
+      ),
+    };
+  }
+
+  @Post('admin/phones/link')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(AdminAuthGuard)
+  @ApiCookieAuth()
+  @ApiOperation({
+    summary:
+      'Link the phone making this request (90 days); needs two-step sign-in',
+  })
+  async linkPhone(
+    @Req() req: AdminAuthenticatedRequest,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<{ phones: LinkedPhoneView[] }> {
+    const userId = req.user.userId;
+    const { token, phones } = await this.linkedPhones.link(
+      userId,
+      qrRequesterFrom(req),
+      readPhoneLinkCookie(req),
+    );
+    setPhoneLinkCookie(res, this.configService, token);
+    this.wsGateway.emitToAdmin(userId, 'phones:changed');
+    return { phones };
+  }
+
+  @Delete('admin/phones/:phoneId')
+  @UseGuards(AdminAuthGuard)
+  @ApiCookieAuth()
+  @ApiOperation({ summary: 'Unlink a phone; it can no longer approve' })
+  async removeLinkedPhone(
+    @Param('phoneId', ParseUUIDPipe) phoneId: string,
+    @Req() req: AdminAuthenticatedRequest,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<{ phones: LinkedPhoneView[] }> {
+    const userId = req.user.userId;
+    const { phones, removedCurrent } = await this.linkedPhones.remove(
+      userId,
+      phoneId,
+      readPhoneLinkCookie(req),
+    );
+    if (removedCurrent) clearPhoneLinkCookie(res, this.configService);
+    this.wsGateway.emitToAdmin(userId, 'phones:changed');
+    return { phones };
   }
 
   @Public()

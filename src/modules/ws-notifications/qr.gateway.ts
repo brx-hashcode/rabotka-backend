@@ -45,4 +45,9 @@ export class QrGateway implements OnGatewayConnection, OnGatewayDisconnect {
   emitConfirmed(sessionId: string): void {
     this.server.to(`qr:${sessionId}`).emit('qr:confirmed');
   }
+
+  /** The phone refused: the computer shows it instead of waiting out the timer. */
+  emitRefused(sessionId: string): void {
+    this.server.to(`qr:${sessionId}`).emit('qr:refused');
+  }
 }
