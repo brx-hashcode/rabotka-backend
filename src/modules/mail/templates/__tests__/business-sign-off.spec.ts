@@ -39,20 +39,16 @@ describe('business e-mails sign off', () => {
     ),
   ];
 
-  it('closes with the team’s thanks, after the button and before the small print', () => {
+  it('closes with the team’s name, after the button and before the small print', () => {
     for (const html of each('fr')) {
-      expect(html).toContain(
-        "Merci de votre confiance,<br /><strong>L'équipe Rabotka Business</strong>",
-      );
-      expect(html.indexOf('Merci de votre confiance')).toBeGreaterThan(
+      expect(html).toContain("<p>L'équipe Rabotka Business</p>");
+      expect(html.indexOf("L'équipe Rabotka Business")).toBeGreaterThan(
         html.indexOf('margin:24px 0;'),
       );
     }
     for (const html of each('en')) {
-      expect(html).toContain(
-        'Thank you for your trust,<br /><strong>The Rabotka Business team</strong>',
-      );
-      expect(html).not.toContain('Merci');
+      expect(html).toContain('<p>The Rabotka Business team</p>');
+      expect(html).not.toContain('équipe');
     }
   });
 });

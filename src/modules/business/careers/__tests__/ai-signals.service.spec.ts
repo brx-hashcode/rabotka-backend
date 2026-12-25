@@ -97,6 +97,10 @@ describe('AiSignalsService', () => {
     expect(where.checked_at).toBeNull();
     expect(where.created_at.gte).toEqual(new Date('2026-11-26T10:00:00Z'));
     expect(where.external_application.status).toBe('PENDING');
+    // A closed or filled offer costs no model call.
+    expect(where.external_application.job_offer.status).toEqual({
+      in: ['ACTIVE', 'PARTIALLY_FILLED'],
+    });
     expect(
       where.external_application.job_offer.employer.business.subscriptions.some
         .status,

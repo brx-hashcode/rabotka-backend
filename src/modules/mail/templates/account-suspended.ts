@@ -11,30 +11,26 @@ export function accountSuspendedEmail(
     : '';
   const account =
     audience === 'business' ? 'votre compte Rabotka Business' : 'votre compte';
-  // A business reaches support from its space or by replying; the others
-  // mostly through WhatsApp, which the shared wording leaves open.
+  // A business writes to the footer's address (replies may reach nobody); the
+  // others mostly use WhatsApp, which the shared wording leaves open.
   const contact =
     audience === 'business'
-      ? 'répondez à cet e-mail ou contactez notre équipe depuis votre espace.'
-      : 'veuillez contacter notre équipe support.';
+      ? "écrivez-nous à l'adresse ci-dessous."
+      : 'contactez notre équipe.';
 
   return `
     <p>Bonjour ${escapeHtml(name)},</p>
 
     <p>
-      Nous vous informons que ${account} a été <strong>suspendu</strong>.
+      Nous avons suspendu ${account}.
     </p>
 
     ${reasonBlock}
 
     <p>
-      Si vous pensez qu'il s'agit d'une erreur ou souhaitez obtenir plus d'informations,
-      ${contact}
+      Si vous pensez qu'il s'agit d'une erreur, ${contact}
     </p>
 
-    <p>
-      Cordialement,<br />
-      <strong>${signOff(audience)}</strong>
-    </p>
+    <p>${signOff(audience)}</p>
   `;
 }

@@ -280,8 +280,8 @@ export function emailFooter(
   const fine = [
     p(
       en
-        ? `This email was meant for ${RECIPIENT_TOKEN}. You are receiving it because you use ${product === 'business' ? 'Rabotka Business' : 'Rabotka'}.`
-        : `Cet e-mail était destiné à ${RECIPIENT_TOKEN}. Vous le recevez parce que vous utilisez ${product === 'business' ? 'Rabotka Business' : 'Rabotka'}.`,
+        ? `This email was sent to ${RECIPIENT_TOKEN}.`
+        : `Cet e-mail a été envoyé à ${RECIPIENT_TOKEN}.`,
       small,
       '0 0 10px',
     ),

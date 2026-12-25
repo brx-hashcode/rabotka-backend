@@ -271,7 +271,7 @@ export function interviewReportEmail(
       for the job <strong>${escapeHtml(i.jobTitle)}</strong> (${escapeHtml(i.when)}).</p>
     ${reportEmailSections(r, 'en')}
     <p style="margin-top:20px;"><a href="${escapeHtml(i.url)}">Open in Rabotka Business</a></p>
-    <p style="color:#6b7280;font-size:13px;">Written by AI from your team’s notes, then reviewed by them.</p>
+    <p style="color:#6b7280;font-size:13px;">Written by AI from your team’s notes and reviewed by them.</p>
     <p>The Rabotka Business team</p>
   `;
   }
@@ -281,7 +281,7 @@ export function interviewReportEmail(
       pour le poste <strong>${escapeHtml(i.jobTitle)}</strong> (${escapeHtml(i.when)}).</p>
     ${reportEmailSections(r)}
     <p style="margin-top:20px;"><a href="${escapeHtml(i.url)}">Ouvrir dans Rabotka Business</a></p>
-    <p style="color:#6b7280;font-size:13px;">Rédigé par IA à partir des notes de votre équipe, puis relu par elle.</p>
+    <p style="color:#6b7280;font-size:13px;">Rédigé par IA à partir des notes de votre équipe, et relu par elle.</p>
     <p>L’équipe Rabotka Business</p>
   `;
 }
@@ -301,7 +301,7 @@ export function interviewReportReadyEmail(
       for the job <strong>${escapeHtml(i.jobTitle)}</strong> (${escapeHtml(i.when)}) is ready.</p>
     ${reportEmailSections(r, 'en')}
     <p style="margin-top:20px;"><a href="${escapeHtml(i.url)}">Review the report</a></p>
-    <p style="color:#6b7280;font-size:13px;">Written by AI from the video call transcript and your notes: review it before sending it to your team.</p>
+    <p style="color:#6b7280;font-size:13px;">Written by AI from the video call transcript and your notes. Please review it before sending it to your team.</p>
     <p>The Rabotka Business team</p>
   `;
   }
@@ -311,7 +311,7 @@ export function interviewReportReadyEmail(
       pour le poste <strong>${escapeHtml(i.jobTitle)}</strong> (${escapeHtml(i.when)}) est prêt.</p>
     ${reportEmailSections(r)}
     <p style="margin-top:20px;"><a href="${escapeHtml(i.url)}">Relire le compte rendu</a></p>
-    <p style="color:#6b7280;font-size:13px;">Rédigé par IA à partir de la transcription de la visio et de vos notes : relisez-le avant de l’envoyer à votre équipe.</p>
+    <p style="color:#6b7280;font-size:13px;">Rédigé par IA à partir de la transcription de la visio et de vos notes. Relisez-le avant de l’envoyer à votre équipe.</p>
     <p>L’équipe Rabotka Business</p>
   `;
 }
@@ -324,24 +324,24 @@ export const interviewReportSubject = {
     language: MailLanguage = 'fr',
   ) =>
     language === 'en'
-      ? `Interview report — ${candidateName} (${jobTitle})`
-      : `Compte rendu d’entretien — ${candidateName} (${jobTitle})`,
+      ? `Interview report: ${candidateName} (${jobTitle})`
+      : `Compte rendu d’entretien : ${candidateName} (${jobTitle})`,
   reportPreview: (candidateName: string, language: MailLanguage = 'fr') =>
     language === 'en'
-      ? `Report — ${candidateName}`
-      : `Compte rendu — ${candidateName}`,
+      ? `Report: ${candidateName}`
+      : `Compte rendu : ${candidateName}`,
   ready: (
     candidateName: string,
     jobTitle: string,
     language: MailLanguage = 'fr',
   ) =>
     language === 'en'
-      ? `Your report is ready — ${candidateName} (${jobTitle})`
-      : `Votre compte rendu est prêt — ${candidateName} (${jobTitle})`,
+      ? `Your report is ready: ${candidateName} (${jobTitle})`
+      : `Votre compte rendu est prêt : ${candidateName} (${jobTitle})`,
   readyPreview: (candidateName: string, language: MailLanguage = 'fr') =>
     language === 'en'
-      ? `Your report is ready — ${candidateName}`
-      : `Votre compte rendu est prêt — ${candidateName}`,
+      ? `Your report is ready: ${candidateName}`
+      : `Votre compte rendu est prêt : ${candidateName}`,
 };
 
 // ── The PDF: in the style of the other Rabotka documents ─────────────────

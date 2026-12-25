@@ -32,6 +32,7 @@ export {
 export { adminUpdatedEmail } from './admin-updated';
 export {
   businessCreditsAddedEmail,
+  businessCvQuotaEmail,
   businessSubscriptionActiveEmail,
   businessSubscriptionCancelledEmail,
   businessSubscriptionExpiredEmail,

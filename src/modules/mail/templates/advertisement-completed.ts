@@ -209,7 +209,7 @@ export function advertisementCompletedEmail(params: {
   <tr>
     <td style="padding:24px 32px 8px;font-size:14.5px;color:#2a322e;line-height:1.65;">
       <p style="margin:0 0 12px;">Bonjour,</p>
-      <p style="margin:0 0 12px;">Votre campagne <strong style="color:#0e1411;">${escapeHtml(adTitle)}</strong> est désormais clôturée. Vous trouverez ci&#8209;dessous une lecture synthétique de ses performances. Le détail complet &mdash; chronologie quotidienne, journaux de livraison par destinataire, et résumé par indicateur &mdash; est disponible dans le fichier Excel joint.</p>
+      <p style="margin:0 0 12px;">Votre campagne <strong style="color:#0e1411;">${escapeHtml(adTitle)}</strong> est terminée. Voici ses résultats. Le détail par jour et par destinataire est dans le fichier Excel joint.</p>
     </td>
   </tr>
 
@@ -219,7 +219,7 @@ export function advertisementCompletedEmail(params: {
       <table width="100%" cellpadding="0" cellspacing="0">
         <tr>
           <td style="font-size:12px;font-weight:600;letter-spacing:0.14em;text-transform:uppercase;color:#0e1411;">PERFORMANCE</td>
-          <td style="text-align:right;font-family:'Courier New',Courier,monospace;font-size:11px;color:#9aa39d;">5 indicateurs &middot; vue d&rsquo;ensemble</td>
+          <td style="text-align:right;font-family:'Courier New',Courier,monospace;font-size:11px;color:#9aa39d;">Vue d&rsquo;ensemble</td>
         </tr>
       </table>
     </td>
@@ -233,12 +233,12 @@ export function advertisementCompletedEmail(params: {
           <td style="padding:22px 24px 22px 0;width:50%;vertical-align:top;">
             <div style="font-size:10.5px;letter-spacing:0.14em;text-transform:uppercase;color:#0f7a36;font-weight:600;margin-bottom:6px;">TAUX D&rsquo;OUVERTURE</div>
             <div style="font-family:Georgia,'Times New Roman',serif;font-size:56px;line-height:1;letter-spacing:-0.02em;color:#0f7a36;">${openRatePct.replace(' %', '')}<span style="font-size:22px;color:#6b7570;margin-left:2px;vertical-align:middle;"> %</span></div>
-            <div style="font-size:12px;color:#6b7570;margin-top:6px;">${totalOpened} ouverture${totalOpened !== 1 ? 's' : ''} sur ${totalSent} envois &middot; benchmark secteur 21,3 %</div>
+            <div style="font-size:12px;color:#6b7570;margin-top:6px;">${totalOpened} ouverture${totalOpened !== 1 ? 's' : ''} sur ${totalSent} envois</div>
           </td>
           <td style="padding:22px 0 22px 24px;width:50%;vertical-align:top;border-left:1px solid #e6e8e4;">
             <div style="font-size:10.5px;letter-spacing:0.14em;text-transform:uppercase;color:#6b7570;font-weight:500;margin-bottom:6px;">TAUX DE CLIC (CTR)</div>
             <div style="font-family:Georgia,'Times New Roman',serif;font-size:56px;line-height:1;letter-spacing:-0.02em;color:#0e1411;">${ctrPct.replace(' %', '')}<span style="font-size:22px;color:#6b7570;margin-left:2px;vertical-align:middle;"> %</span></div>
-            <div style="font-size:12px;color:#6b7570;margin-top:6px;">${clickedDeliveries} destinataire${clickedDeliveries !== 1 ? 's' : ''} ayant cliqué sur ${totalSent} envois &middot; benchmark secteur 2,6 %</div>
+            <div style="font-size:12px;color:#6b7570;margin-top:6px;">${clickedDeliveries} destinataire${clickedDeliveries !== 1 ? 's' : ''} ayant cliqué sur ${totalSent} envois</div>
           </td>
         </tr>
       </table>
@@ -339,7 +339,7 @@ export function advertisementCompletedEmail(params: {
           <td style="padding:14px 16px;width:56px;vertical-align:middle;">${xlsIconSvg}</td>
           <td style="padding:14px 8px;vertical-align:middle;">
             <div style="font-weight:600;font-size:13.5px;color:#0e1411;margin-bottom:3px;word-break:break-all;">${escapeHtml(xlsxFilename)}</div>
-            <div style="font-size:12px;color:#6b7570;line-height:1.5;">Chronologie quotidienne &middot; journal de livraison par destinataire &middot; résumé des indicateurs.</div>
+            <div style="font-size:12px;color:#6b7570;line-height:1.5;">Détail par jour et par destinataire.</div>
           </td>
         </tr>
       </table>
@@ -349,10 +349,9 @@ export function advertisementCompletedEmail(params: {
   <!-- Sign off -->
   <tr>
     <td style="padding:4px 32px 32px;font-size:13.5px;color:#2a322e;line-height:1.65;">
-      <p style="margin:0 0 10px;">Pour toute question sur la lecture du rapport ou la prochaine campagne, votre interlocuteur reste disponible &mdash; il suffit de répondre à ce courriel.</p>
-      <p style="margin:0 0 16px;">Merci pour votre confiance,</p>
+      <p style="margin:0 0 10px;">Si vous avez une question sur ce rapport, contactez-nous.</p>
+      
       <div style="font-family:Georgia,'Times New Roman',serif;font-size:22px;font-style:italic;color:#0e1411;line-height:1;">L&rsquo;équipe Rabotka</div>
-      <div style="font-size:11.5px;color:#6b7570;margin-top:4px;letter-spacing:0.02em;">Performance &amp; reporting</div>
     </td>
   </tr>
 
@@ -362,12 +361,10 @@ export function advertisementCompletedEmail(params: {
       <table width="100%" cellpadding="0" cellspacing="0">
         <tr>
           <td style="font-size:12px;color:#6b7570;">
-            ${logoSvg.replace('margin-right:8px;', 'margin-right:6px;')}Rabotka SAS &middot; noreply@rabotka.africa
+            ${logoSvg.replace('margin-right:8px;', 'margin-right:6px;')}Rabotka
           </td>
           <td style="text-align:right;">
-            <a href="#" style="font-size:12px;color:#6b7570;text-decoration:none;margin-left:16px;">Tableau de bord</a>
-            <a href="#" style="font-size:12px;color:#6b7570;text-decoration:none;margin-left:16px;">Préférences</a>
-            <a href="#" style="font-size:12px;color:#6b7570;text-decoration:none;margin-left:16px;">Aide</a>
+            <a href="https://www.rabotka.work" style="font-size:12px;color:#6b7570;text-decoration:none;">www.rabotka.work</a>
           </td>
         </tr>
       </table>
@@ -377,9 +374,7 @@ export function advertisementCompletedEmail(params: {
   <!-- Legalese -->
   <tr>
     <td style="padding:14px 32px 22px;text-align:center;font-size:10.5px;color:#9aa39d;line-height:1.6;">
-      Vous recevez ce message car vous êtes l&rsquo;administrateur d&rsquo;une campagne Rabotka.
-      <a href="#" style="color:#6b7570;text-decoration:underline;">Se désabonner des rapports</a> &middot;
-      <a href="#" style="color:#6b7570;text-decoration:underline;">Mentions légales</a>
+      Vous recevez cet e-mail car vous gérez cette campagne.
     </td>
   </tr>
 
@@ -390,7 +385,7 @@ export function advertisementCompletedEmail(params: {
 `;
 
   return wrapEmailHtml(body, {
-    previewText: `Votre campagne « ${adTitle} » est terminée — consultez votre rapport de performance`,
+    previewText: `Votre campagne « ${adTitle} » est terminée. Voici son rapport.`,
     rawLayout: true,
   });
 }

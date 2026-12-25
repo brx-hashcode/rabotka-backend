@@ -82,7 +82,7 @@ describe('sendWelcomeEmail', () => {
           active: true,
         });
 
-        expect(html).toContain('Votre compte est déjà actif');
+        expect(html).toContain('Vous pouvez déjà postuler');
         expect(html).toContain('« vérifié »');
         expect(html).not.toContain('sera activé');
       },

@@ -65,6 +65,8 @@ export const REFERENCE_QUEUE = 'reference-queue';
 export const PRACTICAL_TEST_QUEUE = 'practical-test-queue';
 /** « Rédaction à vérifier »: careers-page applications read for signs of AI writing. */
 export const AI_SIGNALS_QUEUE = 'ai-signals-queue';
+/** Careers-page CVs scored without a model (basic-cv.service.ts). */
+export const BASIC_CV_QUEUE = 'basic-cv-queue';
 /** « Mes profils » search: CVs into the business_candidates vectors, and out again once forgotten. */
 export const CANDIDATE_SEARCH_QUEUE = 'candidate-search-queue';
 /** « Trouver des profils »: workers into the Typesense index, and out again once gone. */

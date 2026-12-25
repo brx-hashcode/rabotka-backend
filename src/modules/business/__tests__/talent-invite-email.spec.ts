@@ -27,7 +27,7 @@ describe('talent invite email', () => {
     const m = mail({ scheduledAt: new Date('2026-11-07T13:00:00Z') });
     expect(startLine(m, NOW)).toBe('Commence aujourd’hui à 14:00');
     expect(talentInviteSubject(m, NOW)).toBe(
-      'Urgent : Love Life vous invite à postuler — Serveuse',
+      'Urgent : Love Life vous invite à postuler · Serveuse',
     );
     expect(talentInviteEmail(m, NOW)).toContain('Mission urgente');
   });
@@ -74,7 +74,7 @@ describe('talent invite email', () => {
     expect(html).toContain('Reference:');
     expect(html).not.toMatch(/Bonjour|vous|Référence/);
     expect(talentInviteSubject(m, NOW)).toBe(
-      'Love Life invites you to apply — Serveuse',
+      'Love Life invites you to apply · Serveuse',
     );
     expect(startLine({ ...m, employmentType: 'CDI' }, NOW)).toBe(
       'From 24 November 2026',

@@ -41,7 +41,7 @@ export function visioHtml(
   visioInAdmin?: boolean,
 ): string {
   if (visioUrl) {
-    return `<p><strong>Visio :</strong> ce lien est personnel, il vous fait entrer dans la réunion sous votre nom (dès 15 minutes avant le début).</p>
+    return `<p><strong>Visio :</strong> ouverte 15 minutes avant le début. Ce lien est personnel, merci de ne pas le partager.</p>
     ${emailButton(visioUrl, 'Rejoindre la visio')}`;
   }
   if (visioInAdmin) {
@@ -72,7 +72,7 @@ export function eventCreatedEmail({
 
   return `
     <p>Bonjour <strong>${escapeHtml(name)}</strong>,</p>
-    <p>Vous avez été invité(e) à participer à l'événement suivant :</p>
+    <p>Voici votre invitation à l'événement suivant.</p>
 
     <p><strong>${escapeHtml(title)}</strong></p>
     <p><strong>Date :</strong> ${escapeHtml(date)}</p>
@@ -84,7 +84,7 @@ export function eventCreatedEmail({
 
     ${googleCalendarUrl ? emailButton(googleCalendarUrl, 'Ajouter à Google Calendar') : ''}
 
-    <p>Si vous avez des questions, n'hésitez pas à nous contacter.</p>
-    <p>Cordialement,<br /><strong>L'équipe Rabotka</strong></p>
+    
+    <p>L'équipe Rabotka</p>
   `;
 }

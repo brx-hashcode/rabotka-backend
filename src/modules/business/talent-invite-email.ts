@@ -59,10 +59,10 @@ export function talentInviteSubject(
 ): string {
   if (i.language === 'en') {
     const urgent = isUrgentMission(i, now) ? 'Urgent: ' : '';
-    return `${urgent}${i.businessName} invites you to apply — ${i.jobTitle}`;
+    return `${urgent}${i.businessName} invites you to apply · ${i.jobTitle}`;
   }
   const urgent = isUrgentMission(i, now) ? 'Urgent : ' : '';
-  return `${urgent}${i.businessName} vous invite à postuler — ${i.jobTitle}`;
+  return `${urgent}${i.businessName} vous invite à postuler · ${i.jobTitle}`;
 }
 
 /** YYYY-MM-DD in Brazzaville, to tell « aujourd'hui » and « demain ». */
@@ -168,16 +168,15 @@ export function talentInviteEmail(
     ${details(i, now)}
     ${
       isUrgentMission(i, now)
-        ? '<p><strong>Mission urgente :</strong> elle commence bientôt, répondez dès que possible.</p>'
+        ? '<p><strong>Mission urgente.</strong> Elle commence bientôt, répondez dès que possible.</p>'
         : ''
     }
     ${
       url
-        ? `<p>Consultez l’offre et postulez en quelques minutes :</p>
-    ${emailButton(url, 'Voir l’offre et postuler')}`
+        ? emailButton(url, 'Voir l’offre et postuler')
         : `<p>Retrouvez-la sur Rabotka avec sa référence, ou dans vos notifications.</p>`
     }
-    <p>Cordialement,<br />${signOff('worker')}</p>
+    <p>${signOff('worker')}</p>
   `;
 }
 
@@ -195,15 +194,14 @@ function english(i: TalentInviteMail, now: Date): string {
     ${details(i, now)}
     ${
       isUrgentMission(i, now)
-        ? '<p><strong>Urgent mission:</strong> it starts soon, please reply as soon as possible.</p>'
+        ? '<p><strong>Urgent mission.</strong> It starts soon, please reply as soon as possible.</p>'
         : ''
     }
     ${
       url
-        ? `<p>View the job and apply in a few minutes:</p>
-    ${emailButton(url, 'View the job and apply')}`
+        ? emailButton(url, 'View the job and apply')
         : `<p>Find it on Rabotka with its reference, or in your notifications.</p>`
     }
-    <p>Kind regards,<br />The Rabotka team</p>
+    <p>The Rabotka team</p>
   `;
 }

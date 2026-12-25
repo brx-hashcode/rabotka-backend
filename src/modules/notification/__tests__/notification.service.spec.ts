@@ -23,7 +23,11 @@ describe('NotificationService', () => {
         { provide: MailService, useValue: mockMailService },
         {
           provide: LayoutService,
-          useValue: { wrap: jest.fn().mockImplementation((html: string) => Promise.resolve(html)) },
+          useValue: {
+            wrap: jest
+              .fn()
+              .mockImplementation((html: string) => Promise.resolve(html)),
+          },
         },
         {
           provide: CalendarLinkService,
@@ -49,7 +53,7 @@ describe('NotificationService', () => {
       expect(mockMailService.sendMail).toHaveBeenCalledWith(
         expect.objectContaining({
           to: 'admin@example.com',
-          subject: 'Bienvenue sur Rabotka – Votre compte administrateur',
+          subject: 'Votre compte administrateur Rabotka',
         }),
       );
     });
@@ -62,7 +66,7 @@ describe('NotificationService', () => {
       expect(mockMailService.sendMail).toHaveBeenCalledWith(
         expect.objectContaining({
           to: 'admin@example.com',
-          subject: 'Rabotka – Vos informations ont été mises à jour',
+          subject: 'Votre compte administrateur a été modifié',
         }),
       );
     });

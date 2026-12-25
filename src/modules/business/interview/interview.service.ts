@@ -588,8 +588,8 @@ export class InterviewService {
       (language) => ({
         subject:
           language === 'en'
-            ? `${updated.candidate_name} — ${answer === 'CONFIRMED' ? 'interview confirmed' : answer === 'DECLINED' ? 'interview declined' : 'another time requested'}`
-            : `${updated.candidate_name} — ${answer === 'CONFIRMED' ? 'entretien confirmé' : answer === 'DECLINED' ? 'entretien décliné' : 'autre moment demandé'}`,
+            ? `${updated.candidate_name} ${answer === 'CONFIRMED' ? 'confirmed the interview' : answer === 'DECLINED' ? 'declined the interview' : 'asks for another time'}`
+            : `${updated.candidate_name} ${answer === 'CONFIRMED' ? 'a confirmé l’entretien' : answer === 'DECLINED' ? 'a décliné l’entretien' : 'demande un autre moment'}`,
         content: interviewAnsweredEmail(
           { ...this.mailOf(updated), language },
           answer,
@@ -640,8 +640,8 @@ export class InterviewService {
         (language) => ({
           subject:
             language === 'en'
-              ? `Reminder: interview with ${interview.candidate_name} tomorrow`
-              : `Rappel : entretien avec ${interview.candidate_name} demain`,
+              ? `Interview with ${interview.candidate_name} tomorrow`
+              : `Entretien avec ${interview.candidate_name} demain`,
           content: interviewReminderEmail({ ...mail, language }, 'business'),
         }),
         interview.offer_id,

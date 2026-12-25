@@ -427,6 +427,14 @@ export const DEFAULT_SYSTEM_CONFIGS: ConfigDefault[] = [
     isSecret: false,
   },
   {
+    key: 'business.rules_weight_skills',
+    value: '40',
+    category: ConfigCategory.FEES,
+    label:
+      'Entreprises – Score Rabotka : poids des compétences et des mots de l’offre dans un CV lu sans IA, page carrières (0 à 100)',
+    isSecret: false,
+  },
+  {
     key: 'business.rules_half_life_km',
     value: '15',
     category: ConfigCategory.FEES,

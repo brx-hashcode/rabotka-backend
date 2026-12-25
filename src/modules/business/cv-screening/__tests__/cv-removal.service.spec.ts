@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client';
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { memberMayCall } from '../../team/team-access';
 import { CvRemovalService } from '../cv-removal.service';
@@ -112,6 +113,8 @@ describe('CvRemovalService', () => {
     ).toEqual({
       cv_removed_at: expect.any(Date),
       cv_expires_at: expect.any(Date),
+      // It had no score without AI: nothing to keep.
+      cv_basic: Prisma.DbNull,
     });
   });
 

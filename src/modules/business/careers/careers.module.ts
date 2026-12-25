@@ -37,6 +37,8 @@ import {
 } from './practical-test.controller';
 import { AiSignalsScheduler } from './ai-signals.scheduler';
 import { AiSignalsService } from './ai-signals.service';
+import { BasicCvScheduler } from './basic-cv.scheduler';
+import { BasicCvService } from './basic-cv.service';
 import { PracticalTestListener } from './practical-test.listener';
 import { PracticalTestScheduler } from './practical-test.scheduler';
 import { PracticalTestService } from './practical-test.service';
@@ -115,6 +117,8 @@ import { ReferrersService } from './referrers.service';
     PracticalTestListener,
     AiSignalsService,
     AiSignalsScheduler,
+    BasicCvService,
+    BasicCvScheduler,
     ReferrersService,
   ],
   // For rabotka-admin's view of a business (AdminBusinessService).

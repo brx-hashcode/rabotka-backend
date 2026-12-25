@@ -44,9 +44,6 @@ export function broadcastEmail(p: {
 
     ${cta}
 
-    <p>
-      Cordialement,<br />
-      <strong>${signOff(audience)}</strong>
-    </p>
+    <p>${signOff(audience)}</p>
   `;
 }

@@ -13,21 +13,19 @@ export function agentWithdrawalPaidEmail(params: {
     <p>Bonjour ${escapeHtml(params.firstName)},</p>
 
     <p>
-      Votre retrait de <strong>${escapeHtml(fcfa(params.amount))}</strong> a
-      été envoyé par Mobile Money au ${escapeHtml(params.momoPhone)}.
+      Nous avons envoyé votre retrait de
+      <strong>${escapeHtml(fcfa(params.amount))}</strong> par Mobile Money au
+      ${escapeHtml(params.momoPhone)}.
     </p>
 
     <p>Référence de la transaction : <strong>${escapeHtml(params.reference)}</strong></p>
 
     <p>
-      Si vous ne recevez pas l'argent dans les prochaines heures, contactez
-      l'équipe Rabotka en indiquant cette référence.
+      Si vous n'avez rien reçu dans quelques heures, contactez-nous avec cette
+      référence.
     </p>
 
-    <p>
-      Merci,<br />
-      <strong>L'équipe Rabotka</strong>
-    </p>
+    <p>L'équipe Rabotka</p>
   `;
 }
 
@@ -41,20 +39,17 @@ export function agentWithdrawalRejectedEmail(params: {
     <p>Bonjour ${escapeHtml(params.firstName)},</p>
 
     <p>
-      Votre demande de retrait de
-      <strong>${escapeHtml(fcfa(params.amount))}</strong> n'a pas été acceptée.
+      Nous n'avons pas pu accepter votre demande de retrait de
+      <strong>${escapeHtml(fcfa(params.amount))}</strong>.
     </p>
 
     <p>Motif : ${escapeHtml(params.reason)}</p>
 
     <p>
-      Le montant est de nouveau disponible dans votre solde : vous pouvez faire
-      une nouvelle demande depuis l'application agent.
+      Le montant est de nouveau dans votre solde. Vous pouvez faire une
+      nouvelle demande dans l'application agent.
     </p>
 
-    <p>
-      Cordialement,<br />
-      <strong>L'équipe Rabotka</strong>
-    </p>
+    <p>L'équipe Rabotka</p>
   `;
 }

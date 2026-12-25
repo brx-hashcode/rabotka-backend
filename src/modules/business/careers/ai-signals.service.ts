@@ -10,8 +10,9 @@ import { StorageService } from '../../../common/services/storage/storage.service
 import { stripContacts } from '../../profile-cv/strip-contacts';
 import { LlmService } from '../../rag/llm/llm.service';
 import { SystemConfigService } from '../../system-config/system-config.service';
-import { type CvFileType, extractCvText } from '../cv-screening/cv-files';
 import { writtenIn } from '../output-language';
+import { RECRUITING } from './retain-seat';
+import { storedCvText } from './stored-cv-text';
 import {
   READ_MIN_CHARS,
   READING_REMINDER,
@@ -67,6 +68,8 @@ export class AiSignalsService {
           status: ExternalApplicationStatus.PENDING,
           job_offer: {
             deleted_at: null,
+            // Closed or filled: nobody left to choose, so no model call.
+            status: { in: RECRUITING },
             // Only for a business with a plan running: a model call each.
             employer: {
               business: {
@@ -150,7 +153,7 @@ export class AiSignalsService {
       }))
       .filter((x) => x.text.length >= READ_MIN_CHARS);
     if (a.cv_storage_key && !a.cv_removed_at) {
-      const cv = plain(await this.cvText(a));
+      const cv = plain(await storedCvText(this.storage, a));
       // A scan has no text: nothing to judge.
       if (cv.length >= READ_MIN_CHARS) {
         texts.push({ id: 'cv', label: null, question: null, text: cv });
@@ -228,21 +231,6 @@ export class AiSignalsService {
       ).output.content,
     );
     return parseReading(second, texts);
-  }
-
-  private async cvText(a: {
-    cv_storage_key: string | null;
-    cv_storage_bucket: string | null;
-    cv_mime_type: string | null;
-  }): Promise<string> {
-    const { body } = await this.storage.download(a.cv_storage_key as string, {
-      bucket: a.cv_storage_bucket ?? undefined,
-    });
-    const chunks: Buffer[] = [];
-    for await (const chunk of body as AsyncIterable<Buffer | string>) {
-      chunks.push(Buffer.from(chunk));
-    }
-    return extractCvText(Buffer.concat(chunks), a.cv_mime_type as CvFileType);
   }
 }
 

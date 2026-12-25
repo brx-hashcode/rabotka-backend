@@ -258,6 +258,7 @@ describe('CvScreeningService', () => {
     it('measures against an offer of the business only', async () => {
       const { service, prisma } = make();
       prisma.jobOffer.findFirst.mockResolvedValue({
+        status: 'ACTIVE',
         id: 'o1',
         title: 'Vendeur',
         description: 'Vendre.',
@@ -278,6 +279,58 @@ describe('CvScreeningService', () => {
       expect(data.offer_id).toBe('o1');
       expect(data.job_text).toContain('Type : CDI');
       expect(data.job_text).toContain('Lieu : Pointe-Noire, Congo');
+    });
+
+    describe('an offer’s status', () => {
+      const offer = (status: string) => ({
+        id: 'o1',
+        status,
+        title: 'Vendeur',
+        description: 'Vendre.',
+        employment_type: 'CDI',
+        city: null,
+        country_name: null,
+        is_remote: false,
+        note: null,
+        category: null,
+      });
+
+      it.each(['FILLED', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED', 'EXPIRED'])(
+        'takes no new CV once %s: nothing charged, nothing stored',
+        async (status) => {
+          const { service, prisma, subscriptions, storage, queue } = make();
+          prisma.jobOffer.findFirst.mockResolvedValue(offer(status));
+          prisma.cvScreening.findFirst = jest.fn().mockResolvedValue({
+            id: 's1',
+            external: false,
+            offer_id: 'o1',
+            purged_at: null,
+            expires_at: new Date(Date.now() + 86_400_000),
+            _count: { resumes: 1 },
+          });
+
+          await expect(
+            service.create('p1', [file('a.pdf')], { offerId: 'o1' }),
+          ).rejects.toThrow('ne recrute plus');
+          await expect(
+            service.addFiles('p1', 's1', [file('b.pdf')]),
+          ).rejects.toThrow('ne recrute plus');
+
+          expect(subscriptions.consumeCv).not.toHaveBeenCalled();
+          expect(storage.upload).not.toHaveBeenCalled();
+          expect(queue.addJob).not.toHaveBeenCalled();
+        },
+      );
+
+      it.each(['ACTIVE', 'PARTIALLY_FILLED', 'PENDING_APPROVAL'])(
+        'reads CVs while %s',
+        async (status) => {
+          const { service, prisma, queue } = make();
+          prisma.jobOffer.findFirst.mockResolvedValue(offer(status));
+          await service.create('p1', [file('a.pdf')], { offerId: 'o1' });
+          expect(queue.addJob).toHaveBeenCalledTimes(1);
+        },
+      );
     });
 
     it('says a trial gets it with a paid plan', async () => {
@@ -812,6 +865,7 @@ describe('CvScreeningService', () => {
   it('adds an offer’s candidates to its one screening, even a purged one', async () => {
     const { service, prisma } = make();
     prisma.jobOffer.findFirst.mockResolvedValue({
+      status: 'ACTIVE',
       id: 'o1',
       title: 'Caissier',
       description: JOB.jobText,

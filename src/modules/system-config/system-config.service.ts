@@ -802,6 +802,7 @@ export class SystemConfigService implements OnModuleInit {
       saturation,
       answers,
       test,
+      skills,
     ] = await Promise.all([
       this.get('business.rules_weight_trade', String(d.weights.trade)),
       this.get(
@@ -820,6 +821,7 @@ export class SystemConfigService implements OnModuleInit {
       ),
       this.get('business.rules_weight_answers', String(d.weights.answers)),
       this.get('business.rules_weight_test', String(d.weights.test)),
+      this.get('business.rules_weight_skills', String(d.weights.skills)),
     ]);
     const bounded = (v: string, min: number, max: number, fallback: number) => {
       const n = Number(v);
@@ -833,6 +835,7 @@ export class SystemConfigService implements OnModuleInit {
         reliability: bounded(reliability, 0, 100, d.weights.reliability),
         answers: bounded(answers, 0, 100, d.weights.answers),
         test: bounded(test, 0, 100, d.weights.test),
+        skills: bounded(skills, 0, 100, d.weights.skills),
       },
       halfLifeKm: bounded(halfLife, 1, 500, d.halfLifeKm),
       missionsSaturation: bounded(saturation, 1, 50, d.missionsSaturation),

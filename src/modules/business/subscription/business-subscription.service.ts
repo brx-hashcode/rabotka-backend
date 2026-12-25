@@ -27,9 +27,10 @@ import {
 import { SystemConfigService } from '../../system-config/system-config.service';
 import { MailService } from '../../mail/mail.service';
 import { LayoutService } from '../../mail/layout.service';
-import { appUrlFor } from '../../mail/audience';
+import { appUrlFor, businessDashboardUrl } from '../../mail/audience';
 import {
   businessCreditsAddedEmail,
+  businessCvQuotaEmail,
   businessSubscriptionActiveEmail,
   businessSubscriptionCancelledEmail,
   businessSubscriptionExpiredEmail,
@@ -58,6 +59,7 @@ import { DomainEventBus } from '../../../common/events/domain/domain-event-bus.s
 import type { DomainEvent } from '../../../common/events/domain/domain-event.catalog';
 import { businessEmailRecipients } from '../team/business-recipients';
 import { RUNNING, runningAt } from './applicant-access';
+import { cvNoticeStep, cvQuotaLevel } from './cv-quota-notice';
 import {
   creditBalance,
   creditExpiry,
@@ -104,11 +106,11 @@ const RECONCILE_GRACE_MS = 5 * 60 * 1000;
 const RECONCILE_ALERT_WINDOW_MS = 60 * 60 * 1000;
 
 /** When a period's counters start again: next month of it, or its end. */
-function countersEnd(sub: { starts_at: Date; ends_at: Date }): Date {
-  return (
-    counterWindow(sub.starts_at, sub.ends_at, new Date()).resetsAt ??
-    sub.ends_at
-  );
+function countersEnd(
+  sub: { starts_at: Date; ends_at: Date },
+  now = new Date(),
+): Date {
+  return counterWindow(sub.starts_at, sub.ends_at, now).resetsAt ?? sub.ends_at;
 }
 
 /** « 5 décembre 2026 », for the limit messages. */
@@ -2177,6 +2179,121 @@ export class BusinessSubscriptionService implements OnModuleInit {
       );
     }
     return { reminded, expired };
+  }
+
+  /**
+   * Tells a business, by e-mail and in the app, when few of its CVs to analyse
+   * are left and when none are: candidates go on applying, but the CVs that
+   * come after are not analysed. Once per level (cvNoticeStep). Nothing on an
+   * unlimited plan, nor when the plan has no analysis. Returns how many were told.
+   */
+  async noticeCvQuotas(
+    /** Candidates of a business (its profile) left without analysis. */
+    countWaiting: (profileId: string, maxFileBytes: number) => Promise<number>,
+    now = new Date(),
+  ): Promise<number> {
+    const candidates = await this.prisma.businessSubscription.findMany({
+      where: {
+        ...runningAt(now),
+        OR: [
+          { cv_screened: { gt: 0 } },
+          { cv_from_credits: { gt: 0 } },
+          { cv_notice_level: { gt: 0 } },
+        ],
+        plan: { cv_screenings_per_period: { not: null } },
+      },
+      select: { business_id: true },
+      distinct: ['business_id'],
+    });
+    let told = 0;
+    for (const { business_id: businessId } of candidates) {
+      try {
+        if (await this.noticeCvQuota(businessId, countWaiting, now)) told++;
+      } catch (err) {
+        this.logger.warn(`CV quota notice failed for ${businessId}`, err);
+      }
+    }
+    return told;
+  }
+
+  private async noticeCvQuota(
+    businessId: string,
+    countWaiting: (profileId: string, maxFileBytes: number) => Promise<number>,
+    now: Date,
+  ): Promise<boolean> {
+    // Its counters started again first, when a new month has begun.
+    const sub = await this.current(businessId, this.prisma, now);
+    const quota = sub?.plan.cv_screenings_per_period ?? null;
+    if (!sub || quota === null) return false;
+    if ((await this.trialLocks(sub)).has('cvAnalysis')) return false;
+    const [balance, lastCredit] = await Promise.all([
+      creditBalance(this.prisma, businessId, now),
+      this.prisma.businessCredit.findFirst({
+        where: { business_id: businessId, kind: BusinessCreditKind.CV },
+        orderBy: { created_at: 'desc' },
+        select: { created_at: true },
+      }),
+    ]);
+    const left = Math.max(0, quota - sub.cv_screened) + balance.CV;
+    const level = cvQuotaLevel(sub.cv_screened + sub.cv_from_credits, left);
+    const step = cvNoticeStep(
+      level,
+      { level: sub.cv_notice_level, at: sub.cv_notice_at },
+      sub.counters_from ?? sub.starts_at,
+      lastCredit?.created_at ?? null,
+    );
+    if (!step) return false;
+    // Claimed first: two sweeps at once never tell twice.
+    const { count } = await this.prisma.businessSubscription.updateMany({
+      where: {
+        id: sub.id,
+        cv_notice_level: sub.cv_notice_level,
+        cv_notice_at: sub.cv_notice_at,
+      },
+      data: { cv_notice_level: level, cv_notice_at: now },
+    });
+    if (count === 0 || step === 'record') return false;
+
+    const business = await this.prisma.business.findUnique({
+      where: { id: businessId },
+      select: { profile_id: true },
+    });
+    if (!business) return false;
+    const waiting =
+      left === 0
+        ? await countWaiting(
+            business.profile_id,
+            sub.plan.cv_file_max_mb * 1024 * 1024,
+          )
+        : 0;
+    // A pack is not sold during the trial: a plan is the way to more.
+    const pack =
+      sub.billing_period !== BusinessBillingPeriod.TRIAL &&
+      (await this.packSold(BusinessCreditKind.CV));
+    const until = countersEnd(sub, now);
+    await this.tell(
+      businessId,
+      {
+        type: 'BUSINESS_CV_QUOTA',
+        left,
+        waiting,
+        until: until.toISOString(),
+        pack,
+      },
+      (language) => businessSubscriptionSubject.cvQuota(left, language),
+      (name, _businessName, language) =>
+        businessCvQuotaEmail(name, {
+          language,
+          left,
+          waiting,
+          until,
+          renews:
+            counterWindow(sub.starts_at, sub.ends_at, now).resetsAt !== null,
+          pack,
+          url: `${businessDashboardUrl()}/subscription?${pack ? 'tab=packs' : 'period=plans'}`,
+        }),
+    );
+    return true;
   }
 
   // ── Messages ─────────────────────────────────────────────────────────

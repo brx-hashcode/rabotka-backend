@@ -344,6 +344,16 @@ export type NotificationInput =
     }
   | { type: 'BUSINESS_SUBSCRIPTION_EXPIRED'; planName: string; trial: boolean }
   | {
+      /** Few of the period's CVs to analyse are left, or none (`left` 0). */
+      type: 'BUSINESS_CV_QUOTA';
+      left: number;
+      /** Candidates without analysis, once none are left. */
+      waiting: number;
+      until: string;
+      /** A pack of CVs is on sale for this business. */
+      pack: boolean;
+    }
+  | {
       type: 'BUSINESS_SUBSCRIPTION_GRANTED';
       /** The period granted, brought into view on « Abonnement ». */
       subscriptionId?: string;
@@ -995,6 +1005,29 @@ export function renderNotification(
           : `Votre abonnement ${input.planName} est terminé. Renouvelez-le pour retrouver vos avantages.`,
         link: subscriptionLink('plans'),
       };
+
+    case 'BUSINESS_CV_QUOTA': {
+      const more = input.pack
+        ? 'Achetez un pack ou changez de formule pour continuer.'
+        : 'Changez de formule pour continuer.';
+      const waiting =
+        input.waiting > 0
+          ? ` ${input.waiting} candidat${input.waiting > 1 ? 's attendent' : ' attend'} la leur.`
+          : '';
+      return {
+        title:
+          input.left > 0
+            ? 'Analyses de CV bientôt épuisées'
+            : 'Analyses de CV épuisées',
+        body:
+          input.left > 0
+            ? `Il vous reste ${input.left} analyse${input.left > 1 ? 's' : ''} de CV jusqu’au ${shortDate(input.until)}. ${more}`
+            : `Vous avez utilisé toutes vos analyses de CV jusqu’au ${shortDate(input.until)}.${waiting} ${more}`,
+        link: input.pack
+          ? '/app/subscription?tab=packs'
+          : subscriptionLink('plans'),
+      };
+    }
 
     case 'TEST_RECEIVED':
       return {

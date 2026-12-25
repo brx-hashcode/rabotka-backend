@@ -17,8 +17,8 @@ export function jobOfferExpiringEmail(
       se ferment le <strong>${escapeHtml(endsAt)}</strong>.
     </p>
     <p>
-      Ensuite, l'offre ne reçoit plus de candidatures et quitte les recherches.
-      Vous gardez celles déjà reçues et clôturez l'offre quand vous le décidez.
+      Après cette date, l'offre ne recevra plus de candidatures. Vous gardez
+      celles déjà reçues.
     </p>
     ${emailButton(url, "Voir l'offre")}
   `;
@@ -43,8 +43,7 @@ export function jobOfferExpiredEmail(
   return `
     <p>Bonjour ${escapeHtml(firstName)},</p>
     <p>
-      Votre offre <strong>${escapeHtml(jobTitle)}</strong> est arrivée à
-      échéance sans recrutement. Elle n'est plus en ligne.
+      Votre offre <strong>${escapeHtml(jobTitle)}</strong> est terminée et n'est plus en ligne. Aucun candidat n'a été retenu.
     </p>
     <p>Vous pouvez la republier avec une nouvelle date.</p>
     ${emailButton(url, "Voir l'offre")}
