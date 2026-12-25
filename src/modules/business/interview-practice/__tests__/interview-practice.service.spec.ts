@@ -42,10 +42,15 @@ const QUESTIONS = ['Q1 ?', 'Q2 ?', 'Q3 ?', 'Q4 ?', 'Q5 ?'];
 
 function setup(
   opts: {
-    sessions?: { created_at: Date; status: InterviewPracticeStatus }[];
+    sessions?: {
+      created_at: Date;
+      status: InterviewPracticeStatus;
+      questions?: { text: string }[];
+    }[];
     bought?: number;
     prices?: Record<string, number>;
     practiceQuestions?: number;
+    paidQuestions?: number;
   } = {},
 ) {
   const prisma: any = {
@@ -97,7 +102,11 @@ function setup(
       .mockResolvedValue(opts.prices ?? { CG: 1000 }),
     getPracticeQuestions: jest
       .fn()
-      .mockResolvedValue(opts.practiceQuestions ?? 5),
+      .mockImplementation((paid: boolean) =>
+        Promise.resolve(
+          paid ? (opts.paidQuestions ?? 8) : (opts.practiceQuestions ?? 5),
+        ),
+      ),
   };
   const payments = {
     localPricesFor: jest.fn().mockResolvedValue({
@@ -242,6 +251,46 @@ describe('InterviewPracticeService', () => {
       expect(
         prisma.interviewPractice.create.mock.calls[0][0].data.questions,
       ).toHaveLength(7);
+    });
+
+    it('gives a paid session its own count, and none of the earlier questions', async () => {
+      const eight = Array.from({ length: 8 }, (_, i) => `N${i + 1} ?`);
+      const { service, prisma, llm } = setup({
+        bought: 1,
+        sessions: [
+          {
+            created_at: new Date(Date.now() - 30 * 3600_000),
+            status: InterviewPracticeStatus.DONE,
+            questions: [{ text: 'Comment tenez-vous une caisse ?' }],
+          },
+        ],
+      });
+      llm.invoke.mockResolvedValue({
+        output: new AIMessage(JSON.stringify({ questions: eight })),
+      });
+      prisma.interviewPractice.findFirst.mockResolvedValue({
+        id: 'practice-1',
+        status: InterviewPracticeStatus.IN_PROGRESS,
+        language: 'fr',
+        created_at: new Date(),
+        finished_at: null,
+        questions: eight.map((text) => ({ text })),
+        answers: [],
+        debrief: null,
+        debrief_attempts: 0,
+      });
+
+      await service.start(interview());
+
+      const [system, human] = llm.invoke.mock.calls[0][0] as {
+        content: string;
+      }[];
+      expect(system.content).toContain('exactement 8 questions');
+      expect(system.content).toContain('n’en repose aucune');
+      expect(human.content).toContain('- Comment tenez-vous une caisse ?');
+      expect(
+        prisma.interviewPractice.create.mock.calls[0][0].data.questions,
+      ).toHaveLength(8);
     });
 
     it('asks to pay once the free session is used', async () => {

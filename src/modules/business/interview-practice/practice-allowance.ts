@@ -32,6 +32,11 @@ export type PracticeAllowance = {
    * daily cap).
    */
   left: number | null;
+  /**
+   * The next session is one paid for (or to pay for): the free one is spent
+   * and the country has a price. It has its own number of questions.
+   */
+  paid: boolean;
   canStart: boolean;
   block: PracticeBlock | null;
   /** When the daily cap lets the next one start. */
@@ -98,13 +103,11 @@ export function practiceAllowance(input: {
   const open = practiceOpen(interview, now);
   const used = sessions.length;
   const bought = purchases.length;
+  const spent = spentCredits(sessions, purchases);
   const left =
     price === null
       ? null
-      : Math.max(
-          0,
-          PRACTICE_FREE_SESSIONS + bought - spentCredits(sessions, purchases),
-        );
+      : Math.max(0, PRACTICE_FREE_SESSIONS + bought - spent);
 
   const recent = sessions
     .filter((at) => now.getTime() - at.getTime() < DAY_MS)
@@ -125,6 +128,7 @@ export function practiceAllowance(input: {
     used,
     bought,
     left,
+    paid: price !== null && spent >= PRACTICE_FREE_SESSIONS,
     canStart: block === null,
     block,
     nextAt: block === 'DAILY_CAP' ? nextAt : null,

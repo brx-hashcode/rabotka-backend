@@ -7,6 +7,8 @@ import { INTERVIEW_PRACTICE_PRICES_KEY } from '../../src/modules/system-config/i
 import {
   PRACTICE_QUESTIONS_DEFAULT,
   PRACTICE_QUESTIONS_KEY,
+  PRACTICE_QUESTIONS_PAID_DEFAULT,
+  PRACTICE_QUESTIONS_PAID_KEY,
 } from '../../src/modules/system-config/practice-questions';
 import { CONTACT_FEES_KEY } from '../../src/modules/system-config/contact-fees';
 import {
@@ -236,7 +238,15 @@ export const DEFAULT_SYSTEM_CONFIGS: ConfigDefault[] = [
     value: String(PRACTICE_QUESTIONS_DEFAULT),
     category: ConfigCategory.FEES,
     label:
-      'Entraînement à l’entretien : nombre de questions par séance (3 à 10)',
+      'Entraînement à l’entretien : nombre de questions par séance gratuite (3 à 10)',
+    isSecret: false,
+  },
+  {
+    key: PRACTICE_QUESTIONS_PAID_KEY,
+    value: String(PRACTICE_QUESTIONS_PAID_DEFAULT),
+    category: ConfigCategory.FEES,
+    label:
+      'Entraînement à l’entretien : nombre de questions par séance payée (3 à 10)',
     isSecret: false,
   },
   {

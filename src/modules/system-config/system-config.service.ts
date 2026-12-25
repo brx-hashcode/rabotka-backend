@@ -56,6 +56,8 @@ import {
   PRACTICE_QUESTIONS_KEY,
   PRACTICE_QUESTIONS_MAX,
   PRACTICE_QUESTIONS_MIN,
+  PRACTICE_QUESTIONS_PAID_DEFAULT,
+  PRACTICE_QUESTIONS_PAID_KEY,
 } from './practice-questions';
 
 const CACHE_PREFIX = `${REDIS_KEY_PREFIX}syscfg:`;
@@ -443,7 +445,7 @@ export class SystemConfigService implements OnModuleInit {
       }
     }
     if (
-      key === PRACTICE_QUESTIONS_KEY &&
+      (key === PRACTICE_QUESTIONS_KEY || key === PRACTICE_QUESTIONS_PAID_KEY) &&
       parsePracticeQuestions(value) === null
     ) {
       throw new BadRequestException(
@@ -1489,13 +1491,13 @@ export class SystemConfigService implements OnModuleInit {
     };
   }
 
-  /** Questions in one practice session (business.practice_questions). */
-  async getPracticeQuestions(): Promise<number> {
-    const raw = await this.get(
-      PRACTICE_QUESTIONS_KEY,
-      String(PRACTICE_QUESTIONS_DEFAULT),
-    );
-    return parsePracticeQuestions(raw) ?? PRACTICE_QUESTIONS_DEFAULT;
+  /** Questions in one practice session, free or paid for (practice-questions.ts). */
+  async getPracticeQuestions(paid: boolean): Promise<number> {
+    const [key, fallback] = paid
+      ? [PRACTICE_QUESTIONS_PAID_KEY, PRACTICE_QUESTIONS_PAID_DEFAULT]
+      : [PRACTICE_QUESTIONS_KEY, PRACTICE_QUESTIONS_DEFAULT];
+    const raw = await this.get(key, String(fallback));
+    return parsePracticeQuestions(raw) ?? fallback;
   }
 
   /**
