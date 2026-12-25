@@ -135,6 +135,9 @@ describe('SystemConfigService', () => {
         await expect(
           service.set('business.practice_questions', value, 'admin-1'),
         ).rejects.toThrow(/entre 3 et 10/);
+        await expect(
+          service.set('business.practice_questions_paid', value, 'admin-1'),
+        ).rejects.toThrow(/entre 3 et 10/);
         expect(mockPrisma.systemConfig.update).not.toHaveBeenCalled();
       },
     );
@@ -145,6 +148,9 @@ describe('SystemConfigService', () => {
         mockPrisma.systemConfig.update.mockResolvedValue({});
         await expect(
           service.set('business.practice_questions', value, 'admin-1'),
+        ).resolves.toBeUndefined();
+        await expect(
+          service.set('business.practice_questions_paid', value, 'admin-1'),
         ).resolves.toBeUndefined();
       },
     );

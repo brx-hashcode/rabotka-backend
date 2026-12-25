@@ -48,6 +48,19 @@ describe('practice allowance', () => {
     ).toMatchObject({ block: 'PAY' });
   });
 
+  it('tells a paid session from the free one', () => {
+    expect(allow().paid).toBe(false);
+    // Bought before the free one was used: the free one still comes first.
+    expect(allow({ purchases: [hoursAgo(2)] }).paid).toBe(false);
+    // To pay for, then paid for.
+    expect(allow({ sessions: [hoursAgo(30)] }).paid).toBe(true);
+    expect(
+      allow({ sessions: [hoursAgo(30)], purchases: [hoursAgo(2)] }).paid,
+    ).toBe(true);
+    // No price in the country: always free.
+    expect(allow({ price: null, sessions: [hoursAgo(30)] }).paid).toBe(false);
+  });
+
   it('never lets a session started while practice was free eat a purchase', () => {
     // Two sessions before the country had a price, then one bought.
     expect(

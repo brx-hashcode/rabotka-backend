@@ -74,6 +74,8 @@ const REACTION_TIMEOUT_MS = 5_000;
 const REACTION_AUDIO_SECONDS = 10 * 60;
 /** Tries at writing a debrief before giving up. */
 export const DEBRIEF_ATTEMPTS = 3;
+/** Earlier sessions whose questions the AI is told not to ask again. */
+const SESSIONS_REMEMBERED = 5;
 /** An unpaid link is reused for this long rather than a new one made per tap. */
 const PAY_LINK_REUSE_MS = 30 * 60_000;
 
@@ -108,7 +110,7 @@ type Price = { xaf: number; amount: number; currency: string; label: string };
 
 /**
  * « S'entraîner à l'entretien »: a candidate practises their interview with
- * the AI, a few questions said aloud (business.practice_questions), answers
+ * the AI, a few questions said aloud (system-config/practice-questions.ts), answers
  * recorded then transcribed, and a debrief. One free session per
  * invitation; more are bought at the offer's country's price (free where
  * none is set), always capped per day.
@@ -198,7 +200,8 @@ export class InterviewPracticeService implements OnModuleInit {
     return {
       ...allowance,
       language: this.language(interview),
-      questions: await this.systemConfig.getPracticeQuestions(),
+      // Of the next session: one paid for has its own number.
+      questions: await this.systemConfig.getPracticeQuestions(allowance.paid),
       maxSeconds: PRACTICE_MAX_SECONDS,
       price: price && {
         amount: price.amount,
@@ -331,9 +334,13 @@ export class InterviewPracticeService implements OnModuleInit {
       select: { id: true },
     }));
     // Read now: the session keeps this count even if the setting changes.
-    const count = await this.systemConfig.getPracticeQuestions();
+    const count = await this.systemConfig.getPracticeQuestions(before.paid);
     const questions = await this.writeQuestions(
-      { ...this.brief(interview, language), introduced },
+      {
+        ...this.brief(interview, language),
+        introduced,
+        asked: await this.askedBefore(interview.id),
+      },
       count,
     );
 
@@ -358,6 +365,19 @@ export class InterviewPracticeService implements OnModuleInit {
     // The questions said aloud ahead, one after the other: none waits for its voice.
     void this.speakAhead(id, questions);
     return this.view(interview, id);
+  }
+
+  /** The questions of the invitation's latest sessions. */
+  private async askedBefore(interviewId: string): Promise<string[]> {
+    const sessions = await this.prisma.interviewPractice.findMany({
+      where: { interview_id: interviewId },
+      select: { questions: true },
+      orderBy: { created_at: 'desc' },
+      take: SESSIONS_REMEMBERED,
+    });
+    return sessions
+      .flatMap((s) => this.questionsOf(s.questions))
+      .filter(Boolean);
   }
 
   private async speakAhead(practiceId: string, questions: string[]) {

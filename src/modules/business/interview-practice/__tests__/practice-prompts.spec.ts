@@ -168,6 +168,18 @@ describe('practice reactions', () => {
     expect(again).not.toContain('« Présentez-vous »');
   });
 
+  it('lists the questions already asked, only when there are some', () => {
+    const [none, offer] = questionMessages(brief, 1);
+    expect(contentText(none.content)).not.toContain('n’en repose aucune');
+    expect(contentText(offer.content)).not.toContain('déjà posées');
+    const [system, human] = questionMessages(
+      { ...brief, language: 'en', asked: ['Why this job?'] },
+      1,
+    );
+    expect(contentText(system.content)).toContain('ask none of them again');
+    expect(contentText(human.content)).toContain('- Why this job?');
+  });
+
   it('asks the session’s count, one interview family per slot', () => {
     const system = contentText(questionMessages(brief, 3, 7)[0].content);
     expect(system).toContain('exactement 7 questions');
