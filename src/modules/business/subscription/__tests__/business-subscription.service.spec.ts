@@ -949,7 +949,7 @@ describe('BusinessSubscriptionService', () => {
 
     it('places one business’s periods one at a time (an advisory lock)', async () => {
       const { service, prisma } = setup(null, cheap);
-      await service.grantByAdmin('b1', 'ess', 'MONTHLY' as any, 'admin');
+      await service.grantByAdmin('b1', 'ess', 'MONTHLY', 'admin');
       expect(prisma.$executeRaw).toHaveBeenCalledTimes(1);
       expect(prisma.$executeRaw.mock.calls[0][0].join('?')).toContain(
         'pg_advisory_xact_lock',
@@ -1066,7 +1066,7 @@ describe('BusinessSubscriptionService', () => {
         }),
       );
       const html = layoutHtml(mail);
-      expect(html).toContain('prendra le relais');
+      expect(html).toContain('commencera le');
       expect(html).not.toContain('paiement');
       expect(html).not.toContain('facture');
     });

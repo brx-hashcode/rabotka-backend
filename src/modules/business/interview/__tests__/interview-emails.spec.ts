@@ -47,10 +47,10 @@ describe('interview e-mails', () => {
       interviewInviteEmail({ ...base, language: 'fr' }, 'https://x.test/e/1'),
     );
     expect(interviewSubject.cancelled('Caissier')).toBe(
-      'Entretien annulé — Caissier',
+      'Entretien annulé : Caissier',
     );
     expect(modeLine({ mode: 'PHONE', location: null })).toBe(
-      'Par téléphone : le recruteur vous appelle',
+      'Par téléphone, le recruteur vous appellera',
     );
   });
 
@@ -71,7 +71,7 @@ describe('interview e-mails', () => {
       [base.startsAt],
     );
     expect(many).toContain('is offering you new time slots');
-    expect(many).toContain('In person, Peace Avenue');
+    expect(many).toContain('in person, Peace Avenue');
     expect(many).not.toMatch(FRENCH);
   });
 
@@ -82,7 +82,7 @@ describe('interview e-mails', () => {
       [interviewReminderEmail(en, 'candidate'), 'is tomorrow'],
       [
         interviewGuestEmail(en, 'Paul', 'https://x.test/g', 'ZuaFood'),
-        'invites you to join the video call interview',
+        'invites you to the video interview',
       ],
     ];
     for (const [html, sentence] of cases) {
@@ -97,13 +97,13 @@ describe('interview e-mails', () => {
 
   it('translates the subjects and the calendar entry', () => {
     expect(interviewSubject.invite('Cashier', false, 'en')).toBe(
-      'Interview invitation — Cashier',
+      'Interview invitation: Cashier',
     );
     expect(interviewSubject.reminder('Cashier', 'en')).toBe(
-      'Reminder: interview tomorrow — Cashier',
+      'Interview tomorrow: Cashier',
     );
     expect(interviewSubject.icsSummary('Cashier', 'ZuaFood', 'en')).toBe(
-      'Interview — Cashier (ZuaFood)',
+      'Interview: Cashier (ZuaFood)',
     );
   });
 

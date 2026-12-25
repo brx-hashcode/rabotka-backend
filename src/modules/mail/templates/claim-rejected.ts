@@ -3,8 +3,8 @@ import { escapeHtml } from './layout';
 export function claimRejectedEmail(name: string, title: string): string {
   return `
     <p>Bonjour ${escapeHtml(name)},</p>
-    <p>Nous vous informons que votre réclamation <strong>"${escapeHtml(title)}"</strong> a été <strong>rejetée</strong>.</p>
-    <p>Si vous estimez que cette décision est incorrecte ou si vous avez besoin de plus d'informations, veuillez nous contacter directement.</p>
-    <p>Cordialement,<br /><strong>L'équipe Rabotka</strong></p>
+    <p>Nous n'avons pas pu donner suite à votre réclamation <strong>« ${escapeHtml(title)} »</strong>.</p>
+    <p>Si vous n'êtes pas d'accord avec cette décision, contactez-nous.</p>
+    <p>L'équipe Rabotka</p>
   `;
 }

@@ -42,8 +42,8 @@ export function practiceReceiptEmail(
     <p>${en ? 'Hello' : 'Bonjour'} <strong>${escapeHtml(r.name)}</strong>,</p>
     <p>${
       en
-        ? `Your payment is <strong>confirmed</strong>: one more practice session for your interview « ${escapeHtml(r.jobTitle)} » at ${escapeHtml(r.businessName)} is ready. Go back to your invitation to start it.`
-        : `Votre paiement est <strong>confirmé</strong> : une nouvelle séance d’entraînement pour votre entretien « ${escapeHtml(r.jobTitle)} » chez ${escapeHtml(r.businessName)} vous attend. Retournez sur votre invitation pour la commencer.`
+        ? `Thank you, we have received your payment. Your practice session for the interview “${escapeHtml(r.jobTitle)}” at ${escapeHtml(r.businessName)} is ready. Open your interview invitation to start it.`
+        : `Merci, nous avons bien reçu votre paiement. Votre séance d’entraînement pour l’entretien « ${escapeHtml(r.jobTitle)} » chez ${escapeHtml(r.businessName)} est prête. Ouvrez votre invitation à l’entretien pour la commencer.`
     }</p>
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;width:100%;margin:16px 0;">
       ${row(en ? 'Amount' : 'Montant', formatOfferMoney(r.amount, r.currency))}
@@ -52,9 +52,9 @@ export function practiceReceiptEmail(
     </table>
     <p>${
       en
-        ? 'Keep this message: it is your proof of payment.'
-        : 'Conservez ce message : il fait foi de paiement.'
+        ? 'This message is your proof of payment.'
+        : 'Ce message est votre preuve de paiement.'
     }</p>
-    <p>${en ? 'Best regards,' : 'Cordialement,'}<br /><strong>${en ? 'The Rabotka team' : 'L’équipe Rabotka'}</strong></p>
+    <p>${en ? 'The Rabotka team' : 'L’équipe Rabotka'}</p>
   `;
 }

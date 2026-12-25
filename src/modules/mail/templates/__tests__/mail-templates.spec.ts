@@ -175,12 +175,12 @@ describe('Mail Templates', () => {
   describe('paymentRejectedEmail', () => {
     it('generates payment rejected email with reason', () => {
       const html = paymentRejectedEmail('Fonds insuffisants');
-      expect(html).toContain('rejet');
+      expect(html).toContain("n'avons pas pu valider votre paiement");
     });
 
     it('generates payment rejected email without reason', () => {
       const html = paymentRejectedEmail();
-      expect(html).toContain('rejet');
+      expect(html).toContain("n'avons pas pu valider votre paiement");
     });
   });
 

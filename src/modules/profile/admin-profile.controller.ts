@@ -1296,7 +1296,7 @@ export class AdminProfileController {
     if (dto.decision === VerifyDecision.VERIFIED) {
       await this.mail.sendMail({
         to: result.email,
-        subject: 'Votre vérification KYC a été approuvée',
+        subject: 'Votre identité est vérifiée',
         html: await this.layout.wrap(kycApprovedEmail(fullName)),
       });
 
@@ -1343,7 +1343,7 @@ export class AdminProfileController {
       });
       await this.mail.sendMail({
         to: result.email,
-        subject: 'Votre vérification KYC a été rejetée',
+        subject: "Nous n'avons pas pu vérifier votre identité",
         html: await this.layout.wrap(kycRejectedEmail(fullName, dto.reason)),
       });
 

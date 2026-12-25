@@ -68,7 +68,7 @@ export function modeLine(
     if (i.mode === 'PHONE')
       return i.location
         ? `By phone (${i.location})`
-        : 'By phone: the recruiter will call you';
+        : 'By phone, the recruiter will call you';
     return i.location ? `Video call: ${i.location}` : 'Video call';
   }
   if (i.mode === 'IN_PERSON')
@@ -76,9 +76,12 @@ export function modeLine(
   if (i.mode === 'PHONE')
     return i.location
       ? `Par téléphone (${i.location})`
-      : 'Par téléphone : le recruteur vous appelle';
+      : 'Par téléphone, le recruteur vous appellera';
   return i.location ? `En visio : ${i.location}` : 'En visio';
 }
+
+/** « En visio » inside a sentence: « en visio ». */
+const lowerFirst = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 
 function details(i: InterviewMail): string {
   const en = i.language === 'en';
@@ -148,7 +151,7 @@ export function interviewInviteEmail(
     <p>Bonjour ${escapeHtml(i.candidateName)},</p>
     <p>
       <strong>${escapeHtml(i.businessName)}</strong> ${changed ? 'vous propose de nouveaux créneaux' : 'vous propose un entretien'}
-      pour le poste « ${escapeHtml(i.jobTitle)} » (${i.durationMinutes} min, ${escapeHtml(modeLine(i).replace(/ : https?:\/\/\S+$/, ''))}).
+      pour le poste « ${escapeHtml(i.jobTitle)} » (${i.durationMinutes} min, ${escapeHtml(lowerFirst(modeLine(i).replace(/ : https?:\/\/\S+$/, '')))}).
       Choisissez le moment qui vous convient :
     </p>
     <ul style="margin:12px 0;padding-left:20px;font-size:15px;">${list}</ul>
@@ -164,7 +167,7 @@ export function interviewInviteEmail(
     </p>
     ${details(i)}
     ${note(i.message)}
-    <p>Merci de confirmer votre présence, ou de proposer un autre moment :</p>
+    <p>Merci de confirmer votre présence ou de proposer un autre moment.</p>
     ${answerLinks(url, 'Je confirme ma présence', 'Proposer un autre moment')}
     ${AGENDA_NOTE_FR}
     <p>Cordialement,<br /><strong>${escapeHtml(i.businessName)}</strong>, via Rabotka</p>
@@ -187,7 +190,7 @@ function inviteEnglish(
     <p>Hello ${escapeHtml(i.candidateName)},</p>
     <p>
       <strong>${escapeHtml(i.businessName)}</strong> ${changed ? 'is offering you new time slots' : 'is offering you an interview'}
-      for the job “${escapeHtml(i.jobTitle)}” (${i.durationMinutes} min, ${escapeHtml(modeLine(i, 'en').replace(/: https?:\/\/\S+$/, ''))}).
+      for the job “${escapeHtml(i.jobTitle)}” (${i.durationMinutes} min, ${escapeHtml(lowerFirst(modeLine(i, 'en').replace(/: https?:\/\/\S+$/, '')))}).
       Choose the time that suits you:
     </p>
     <ul style="margin:12px 0;padding-left:20px;font-size:15px;">${list}</ul>
@@ -203,7 +206,7 @@ function inviteEnglish(
     </p>
     ${details(i)}
     ${note(i.message)}
-    <p>Please confirm that you will attend, or suggest another time:</p>
+    <p>Please confirm that you will attend, or suggest another time.</p>
     ${answerLinks(url, 'I confirm I will attend', 'Suggest another time')}
     ${AGENDA_NOTE_EN}
     ${signed(i)}
@@ -241,24 +244,24 @@ export function interviewReminderEmail(
     return to === 'candidate'
       ? `
     <p>Hello ${escapeHtml(i.candidateName)},</p>
-    <p>A quick reminder: your interview with <strong>${escapeHtml(i.businessName)}</strong> is tomorrow.</p>
+    <p>Your interview with <strong>${escapeHtml(i.businessName)}</strong> is tomorrow.</p>
     ${details(i)}
     ${signed(i)}`
       : `
     <p>Hello,</p>
-    <p>Reminder: interview with <strong>${escapeHtml(i.candidateName)}</strong> tomorrow.</p>
+    <p>You are interviewing <strong>${escapeHtml(i.candidateName)}</strong> tomorrow.</p>
     ${details(i)}
     <p>The Rabotka Business team</p>`;
   }
   return to === 'candidate'
     ? `
     <p>Bonjour ${escapeHtml(i.candidateName)},</p>
-    <p>Petit rappel : votre entretien avec <strong>${escapeHtml(i.businessName)}</strong> a lieu demain.</p>
+    <p>Votre entretien avec <strong>${escapeHtml(i.businessName)}</strong> a lieu demain.</p>
     ${details(i)}
     <p>Cordialement,<br /><strong>${escapeHtml(i.businessName)}</strong>, via Rabotka</p>`
     : `
     <p>Bonjour,</p>
-    <p>Rappel : entretien avec <strong>${escapeHtml(i.candidateName)}</strong> demain.</p>
+    <p>Votre entretien avec <strong>${escapeHtml(i.candidateName)}</strong> a lieu demain.</p>
     ${details(i)}
     <p>L’équipe Rabotka Business</p>`;
 }
@@ -306,7 +309,7 @@ export function interviewChosenEmail(i: InterviewMail): string {
     return `
     <p>Hello ${escapeHtml(i.candidateName)},</p>
     <p>
-      Noted: your interview with <strong>${escapeHtml(i.businessName)}</strong>
+      Your interview with <strong>${escapeHtml(i.businessName)}</strong>
       is confirmed.
     </p>
     ${details(i)}
@@ -318,7 +321,7 @@ export function interviewChosenEmail(i: InterviewMail): string {
   return `
     <p>Bonjour ${escapeHtml(i.candidateName)},</p>
     <p>
-      C’est noté : votre entretien avec <strong>${escapeHtml(i.businessName)}</strong>
+      Votre entretien avec <strong>${escapeHtml(i.businessName)}</strong>
       est confirmé.
     </p>
     ${details(i)}
@@ -338,7 +341,7 @@ export function interviewGuestEmail(
   if (i.language === 'en') {
     return `
     <p>Hello ${escapeHtml(guestName)},</p>
-    <p>${escapeHtml(invitedBy)} invites you to join the video call interview with <strong>${escapeHtml(i.candidateName)}</strong>, for the following job.</p>
+    <p>${escapeHtml(invitedBy)} invites you to the video interview with <strong>${escapeHtml(i.candidateName)}</strong>.</p>
     <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:16px 0;width:100%;border-radius:16px;background:#f3f5f7;">
       <tr><td style="padding:16px 20px;font-size:15px;line-height:1.6;">
         <strong>${escapeHtml(i.jobTitle)}</strong><br />
@@ -346,12 +349,12 @@ export function interviewGuestEmail(
       </td></tr>
     </table>
     ${emailButton(url, 'Join the video call')}
-    <p style="color:#6b7280;font-size:13px;">This link is personal: you join under your own name, without an account. It opens the day before the interview.</p>
+    <p style="color:#6b7280;font-size:13px;">This link is personal, please do not share it. It works from the day before the interview.</p>
     `;
   }
   return `
     <p>Bonjour ${escapeHtml(guestName)},</p>
-    <p>${escapeHtml(invitedBy)} vous invite à rejoindre l’entretien en visio avec <strong>${escapeHtml(i.candidateName)}</strong>, pour le poste suivant.</p>
+    <p>${escapeHtml(invitedBy)} vous invite à rejoindre l’entretien en visio avec <strong>${escapeHtml(i.candidateName)}</strong>.</p>
     <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:16px 0;width:100%;border-radius:16px;background:#f3f5f7;">
       <tr><td style="padding:16px 20px;font-size:15px;line-height:1.6;">
         <strong>${escapeHtml(i.jobTitle)}</strong><br />
@@ -359,7 +362,7 @@ export function interviewGuestEmail(
       </td></tr>
     </table>
     ${emailButton(url, 'Rejoindre la visio')}
-    <p style="color:#6b7280;font-size:13px;">Ce lien est personnel : vous entrez sous votre nom, sans compte. Il s’ouvre la veille de l’entretien.</p>
+    <p style="color:#6b7280;font-size:13px;">Ce lien est personnel, merci de ne pas le partager. Il fonctionne à partir de la veille de l’entretien.</p>
     `;
 }
 
@@ -386,24 +389,24 @@ export const interviewSubject = {
     language: MailLanguage = 'fr',
   ) =>
     language === 'en'
-      ? `${changed ? 'Interview changed' : 'Interview invitation'} — ${jobTitle}`
-      : `${changed ? 'Entretien modifié' : 'Invitation à un entretien'} — ${jobTitle}`,
+      ? `${changed ? 'Interview changed' : 'Interview invitation'}: ${jobTitle}`
+      : `${changed ? 'Entretien modifié' : 'Invitation à un entretien'} : ${jobTitle}`,
   cancelled: (jobTitle: string, language: MailLanguage = 'fr') =>
     language === 'en'
-      ? `Interview cancelled — ${jobTitle}`
-      : `Entretien annulé — ${jobTitle}`,
+      ? `Interview cancelled: ${jobTitle}`
+      : `Entretien annulé : ${jobTitle}`,
   chosen: (jobTitle: string, language: MailLanguage = 'fr') =>
     language === 'en'
-      ? `Interview confirmed — ${jobTitle}`
-      : `Entretien confirmé — ${jobTitle}`,
+      ? `Interview confirmed: ${jobTitle}`
+      : `Entretien confirmé : ${jobTitle}`,
   reminder: (jobTitle: string, language: MailLanguage = 'fr') =>
     language === 'en'
-      ? `Reminder: interview tomorrow — ${jobTitle}`
-      : `Rappel : entretien demain — ${jobTitle}`,
+      ? `Interview tomorrow: ${jobTitle}`
+      : `Entretien demain : ${jobTitle}`,
   guest: (jobTitle: string, language: MailLanguage = 'fr') =>
     language === 'en'
-      ? `Video call interview — ${jobTitle}`
-      : `Entretien en visio — ${jobTitle}`,
+      ? `Video call interview: ${jobTitle}`
+      : `Entretien en visio : ${jobTitle}`,
   guestPreview: (invitedBy: string, language: MailLanguage = 'fr') =>
     language === 'en'
       ? `${invitedBy} invites you to a video call interview`
@@ -415,8 +418,8 @@ export const interviewSubject = {
     language: MailLanguage = 'fr',
   ) =>
     language === 'en'
-      ? `Interview — ${jobTitle} (${businessName})`
-      : `Entretien — ${jobTitle} (${businessName})`,
+      ? `Interview: ${jobTitle} (${businessName})`
+      : `Entretien : ${jobTitle} (${businessName})`,
   icsDescription: (businessName: string, language: MailLanguage = 'fr') =>
     language === 'en'
       ? `Interview with ${businessName}.`

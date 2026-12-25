@@ -742,7 +742,7 @@ export class AdminAgentService {
         to: email,
         subject: 'Votre compte agent Rabotka',
         html: await this.layout.wrap(agentCreatedEmail(firstName), {
-          previewText: 'Votre compte agent Rabotka a été créé',
+          previewText: 'Votre compte agent Rabotka est créé',
         }),
       });
     } catch (err) {

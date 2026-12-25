@@ -53,7 +53,7 @@ describe('business subscription emails', () => {
         url,
         language: en,
       }),
-      'your free trial of the <strong>Pro</strong> plan starts today, until <strong>5 December 2026</strong>',
+      'Your free trial of the <strong>Pro</strong> plan starts today and runs until <strong>5 December 2026</strong>',
     );
     expectEnglish(
       businessSubscriptionActiveEmail('Awa', {
@@ -64,7 +64,7 @@ describe('business subscription emails', () => {
         url,
         language: en,
       }),
-      'Your payment is confirmed',
+      'we have received your payment. Your',
     );
     expectEnglish(
       businessCreditsAddedEmail('Awa', {
@@ -73,7 +73,7 @@ describe('business subscription emails', () => {
         url,
         language: en,
       }),
-      'Your payment is confirmed: your pack is added',
+      'Your pack adds <strong>5 jobs to publish</strong> to your plan',
     );
     for (const left of [0, 4]) {
       expectEnglish(
@@ -85,7 +85,9 @@ describe('business subscription emails', () => {
           url,
           language: en,
         }),
-        left === 0 ? '2 candidates are' : '4 CV analyses',
+        left === 0
+          ? '<strong>2 candidates</strong> are waiting'
+          : '4 CV analyses',
       );
     }
     expectEnglish(
@@ -116,7 +118,7 @@ describe('business subscription emails', () => {
         url,
         language: en,
       }),
-      'The Rabotka team has given you the',
+      'We are offering you the',
     );
     expectEnglish(
       businessSubscriptionCancelledEmail('Awa', {
@@ -178,7 +180,7 @@ describe('business review emails', () => {
     );
     expectEnglish(
       businessRejectedEmail('Awa', 'Akieni', 'Illegible', url, 'en'),
-      'we could not validate the file',
+      'We could not verify <strong>Akieni</strong>',
     );
     expectEnglish(
       businessDocumentRejectedEmail(
@@ -189,7 +191,7 @@ describe('business review emails', () => {
         url,
         'en',
       ),
-      'was not accepted',
+      'We could not accept the document',
     );
     expect(businessApprovedEmail('Awa', 'Akieni', url)).toContain(
       'est vérifiée',
@@ -236,10 +238,10 @@ describe('interview report emails', () => {
     );
     expect(interviewReportEmail(report, info)).toContain('Points de vigilance');
     expect(interviewReportSubject.ready('Awa', 'Waiter')).toBe(
-      'Votre compte rendu est prêt — Awa (Waiter)',
+      'Votre compte rendu est prêt : Awa (Waiter)',
     );
     expect(interviewReportSubject.report('Awa', 'Waiter', 'en')).toBe(
-      'Interview report — Awa (Waiter)',
+      'Interview report: Awa (Waiter)',
     );
   });
 });

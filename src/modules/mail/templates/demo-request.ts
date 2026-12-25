@@ -83,8 +83,8 @@ export function demoRequestReceivedEmail(params: {
     <p>Bonjour,</p>
 
     <p>
-      Merci pour votre intérêt pour Rabotka Business. Votre demande de démo
-      est bien reçue.
+      Merci pour votre demande de démo de Rabotka Business. Nous l'avons bien
+      reçue.
     </p>
 
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:24px 0;border-collapse:separate;background:#f1f4f8;border-radius:12px;">
@@ -101,14 +101,14 @@ export function demoRequestReceivedEmail(params: {
     <p style="margin:24px 0 8px;font-weight:600;">Et maintenant ?</p>
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
       ${step(1, `Un membre de notre équipe vous contacte <strong>${DEMO_REQUEST_DELAY}</strong>, par téléphone ou par e-mail.`)}
-      ${step(2, 'Ensemble, vous fixez un créneau de 30 minutes, en visio ou au téléphone.')}
-      ${step(3, 'Nous vous montrons Rabotka sur vos vrais recrutements : vos offres, vos candidats, vos entretiens.')}
+      ${step(2, 'Vous choisissez ensemble un créneau de 30 minutes, en visio ou au téléphone.')}
+      ${step(3, 'Nous vous montrons Rabotka Business à partir de vos propres recrutements.')}
     </table>
 
-    <p style="margin-top:24px;">En attendant, découvrez ce que Rabotka Business fait pour vous :</p>
+    
 
     ${emailButton(`${params.siteUrl}/features`, 'Voir les fonctionnalités')}
 
-    <p>À très bientôt,<br /><strong>L’équipe Rabotka Business</strong></p>
+    <p>À bientôt,<br />L’équipe Rabotka Business</p>
   `;
 }

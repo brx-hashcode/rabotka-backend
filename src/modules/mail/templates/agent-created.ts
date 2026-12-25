@@ -5,12 +5,11 @@ export function agentCreatedEmail(firstName: string): string {
   return `
     <p>Bonjour ${escapeHtml(firstName)},</p>
 
-    <p>Votre compte agent Rabotka a été créé.</p>
+    <p>Votre compte agent Rabotka est créé.</p>
 
     <p>
-      Pour vous connecter à l'application agent, saisissez cette adresse
-      e-mail : vous recevrez un code de connexion à usage unique.
-      Aucun mot de passe n'est nécessaire.
+      Connectez-vous à l'application agent avec cette adresse e-mail. Vous y
+      recevrez un code.
     </p>
 
     <p>
@@ -18,8 +17,7 @@ export function agentCreatedEmail(firstName: string): string {
     </p>
 
     <p>
-      Bienvenue,<br />
-      <strong>L'équipe Rabotka</strong>
+      Bienvenue,<br />L'équipe Rabotka
     </p>
   `;
 }

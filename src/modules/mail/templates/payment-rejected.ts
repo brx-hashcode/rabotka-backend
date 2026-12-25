@@ -7,20 +7,16 @@ export function paymentRejectedEmail(reason?: string): string {
 
   return `
     <p>
-      Nous avons examiné votre demande de paiement et nous avons le regret de vous informer
-      qu'elle a été <strong>rejetée</strong>.
+      Nous n'avons pas pu valider votre paiement.
     </p>
 
     ${reasonBlock}
 
     <p>
-      Si vous pensez qu'il s'agit d'une erreur ou souhaitez soumettre une nouvelle demande,
-      veuillez contacter notre équipe support ou réessayer via l'application.
+      Vous pouvez réessayer dans l'application. Si vous pensez qu'il s'agit
+      d'une erreur, contactez-nous.
     </p>
 
-    <p>
-      Merci de votre compréhension,<br />
-      <strong>L'équipe Rabotka</strong>
-    </p>
+    <p>L'équipe Rabotka</p>
   `;
 }

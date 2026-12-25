@@ -44,27 +44,21 @@ export function referralRewardedEmail(
     <p>Bonjour ${escapeHtml(name)},</p>
 
     <p>
-      Bonne nouvelle : <strong>${escapeHtml(refereeName)}</strong>, que vous
-      avez parrainé, vient d'utiliser Rabotka pour la première fois 🎉
+      <strong>${escapeHtml(refereeName)}</strong> a utilisé Rabotka pour la
+      première fois grâce à votre parrainage.
     </p>
 
     <p>
-      🎁 Un crédit de
+      Un crédit de
       <strong>${escapeHtml(creditedMoney ?? `${creditedAmount.toLocaleString('fr-FR')} FCFA`)}</strong>
-      a été ajouté à votre portefeuille. Vous pouvez l'utiliser dès maintenant
-      pour débloquer un contact.
+      a été ajouté à votre portefeuille. Vous pouvez l'utiliser pour obtenir
+      un contact.
     </p>
 
     ${emailButton(appUrl, audience === 'business' ? 'Accéder à mon espace' : 'Ouvrir Rabotka')}
 
-    <p>
-      Continuez à partager votre code de parrainage avec les personnes de
-      confiance autour de vous.
-    </p>
+    
 
-    <p>
-      Merci de votre confiance,<br />
-      <strong>${signOff(audience)}</strong>
-    </p>
+    <p>${signOff(audience)}</p>
   `;
 }

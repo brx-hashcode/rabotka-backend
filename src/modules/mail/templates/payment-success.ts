@@ -74,7 +74,7 @@ export function paymentReceiptEmail(
     <p>Bonjour <strong>${escapeHtml(name)}</strong>,</p>
 
     <p>
-      Votre paiement est <strong>confirmé</strong>.
+      Merci, nous avons bien reçu votre paiement.
       ${
         r.invoiceAttached
           ? 'Votre facture est jointe à ce message.'
@@ -102,13 +102,11 @@ export function paymentReceiptEmail(
     </table>
 
     <p>
-      Conservez ce message : il fait foi de paiement. Vos factures restent
-      aussi disponibles ${where}.
+      Ce message est votre preuve de paiement.${
+        r.invoiceAttached ? ` Vos factures sont aussi ${where}.` : ''
+      }
     </p>
 
-    <p>
-      Cordialement,<br />
-      <strong>${signOff(audience)}</strong>
-    </p>
+    <p>${signOff(audience)}</p>
   `;
 }
