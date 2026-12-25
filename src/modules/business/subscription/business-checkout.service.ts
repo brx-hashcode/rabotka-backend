@@ -10,7 +10,7 @@ import {
 } from '@prisma/client';
 import { PrismaService } from '../../../common/services/prisma/prisma.service';
 import { PaymentRequestService } from '../../payment-request/payment-request.service';
-import { appUrlFor } from '../../mail/audience';
+import { businessDashboardUrl } from '../../mail/audience';
 import {
   BusinessSubscriptionService,
   PERIOD_LABEL,
@@ -77,7 +77,7 @@ export class BusinessCheckoutService {
         businessPlan: { planId: plan.id, period },
         urlFor: (t) => {
           token = t;
-          return `${appUrlFor('business')}/payer/${t}`;
+          return `${businessDashboardUrl()}/pay/${t}`;
         },
       },
     );
@@ -118,7 +118,7 @@ export class BusinessCheckoutService {
         creditPack: { kind, quantity },
         urlFor: (t) => {
           token = t;
-          return `${appUrlFor('business')}/payer/${t}`;
+          return `${businessDashboardUrl()}/pay/${t}`;
         },
       },
     );

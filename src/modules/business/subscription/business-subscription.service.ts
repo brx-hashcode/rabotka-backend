@@ -27,7 +27,7 @@ import {
 import { SystemConfigService } from '../../system-config/system-config.service';
 import { MailService } from '../../mail/mail.service';
 import { LayoutService } from '../../mail/layout.service';
-import { appUrlFor, businessDashboardUrl } from '../../mail/audience';
+import { businessDashboardUrl } from '../../mail/audience';
 import {
   businessCreditsAddedEmail,
   businessCvQuotaEmail,
@@ -2299,7 +2299,7 @@ export class BusinessSubscriptionService implements OnModuleInit {
   // ── Messages ─────────────────────────────────────────────────────────
 
   private subscriptionUrl(): string {
-    return `${appUrlFor('business')}/abonnement`;
+    return `${businessDashboardUrl()}/subscription`;
   }
 
   /**
