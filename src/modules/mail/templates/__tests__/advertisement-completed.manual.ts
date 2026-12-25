@@ -66,7 +66,7 @@ const checks: [string, boolean][] = [
   ['Contains XLSX attachment', html.includes('XLSX')],
   // sign-off uses HTML entity &rsquo; for the apostrophe
   ['Contains sign-off', html.includes('quipe Rabotka')],
-  ['Contains footer', html.includes('noreply@rabotka')],
+  ['Contains footer', html.includes('www.rabotka.work')],
 ];
 
 let allPassed = true;

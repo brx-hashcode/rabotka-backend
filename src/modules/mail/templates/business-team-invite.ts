@@ -56,13 +56,12 @@ function french(args: InviteArgs): string {
           : `L’équipe de <strong>${escapeHtml(args.businessName)}</strong> vous
       invite à la rejoindre`
       } sur Rabotka Business,
-      en tant que <strong>${BUSINESS_ROLE_LABEL[args.role]}</strong> : vous
+      en tant que <strong>${BUSINESS_ROLE_LABEL[args.role]}</strong>. Vous
       pourrez ${ROLE_SCOPE[args.role]}.
     </p>
     ${emailButton(args.signInUrl, 'Rejoindre l’équipe')}
     <p>
-      Connectez-vous avec cette adresse e-mail : un code de connexion vous est
-      envoyé à chaque fois, aucun mot de passe à retenir.
+      Connectez-vous avec cette adresse e-mail. Vous y recevrez un code.
     </p>
   `;
 }
@@ -78,13 +77,12 @@ function english(args: InviteArgs): string {
           : `The team of <strong>${escapeHtml(args.businessName)}</strong>
       invites you to join it`
       } on Rabotka Business,
-      as <strong>${ROLE_LABEL_EN[args.role]}</strong>: you will be able to
+      as <strong>${ROLE_LABEL_EN[args.role]}</strong>. You will be able to
       ${ROLE_SCOPE_EN[args.role]}.
     </p>
     ${emailButton(args.signInUrl, 'Join the team')}
     <p>
-      Sign in with this email address: a sign-in code is sent to you each
-      time, no password to remember.
+      Sign in with this email address. You will receive a code there.
     </p>
   `;
 }

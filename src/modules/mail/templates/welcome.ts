@@ -34,11 +34,11 @@ export const WELCOME_EMAIL_PREVIEW_NO_DOCUMENTS =
 
 /** The preview line for an account open at once. */
 export const WELCOME_EMAIL_PREVIEW_ACTIVE =
-  'Votre compte est actif : vous pouvez commencer dès maintenant.';
+  'Votre compte est actif. Vous pouvez postuler ou publier une mission.';
 
-/** Shown by the client on the same event, so both channels read alike. */
+/** The preview line while the documents are checked. */
 export const WELCOME_EMAIL_PREVIEW =
-  "Votre profil est créé. Plus qu'une vérification avant l'activation.";
+  'Votre profil est créé. Nous vérifions vos documents.';
 
 /**
  * Sent the moment a profile is created (`profile.controller.ts`).
@@ -68,7 +68,7 @@ export function sendWelcomeEmail(
     creditedBalance > 0
       ? `
     <p>
-      🎁 Un crédit de bienvenue de
+      Un crédit de bienvenue de
       <strong>${escapeHtml(money(creditedBalance))}</strong>
       a été ajouté à votre portefeuille.
     </p>`
@@ -77,38 +77,36 @@ export function sendWelcomeEmail(
   return `
     <p>Bonjour ${escapeHtml(name)},</p>
 
-    <p>Votre profil a été créé avec succès 🎉</p>
+    <p>Bienvenue sur Rabotka. Votre profil est créé.</p>
 
 ${
   active
     ? documentsSent
       ? `
     <p>
-      Votre compte est déjà actif : vous pouvez postuler aux offres ou publier
-      une mission dès maintenant. Un agent Rabotka vérifie les documents que
-      vous avez transmis ; une fois validés, votre profil portera le badge
-      « vérifié ».
+      Vous pouvez déjà postuler aux offres ou publier une mission. Un agent
+      Rabotka vérifie vos documents. Une fois validés, votre profil portera
+      le badge « vérifié ».
     </p>`
       : `
     <p>
-      Votre compte est déjà actif : vous pouvez postuler aux offres ou publier
-      une mission dès maintenant. Envoyez votre pièce d'identité et un selfie
-      depuis l'application, rubrique
-      <strong>Profil › Vérification d'identité</strong>, pour obtenir le badge
-      « vérifié ».
+      Vous pouvez déjà postuler aux offres ou publier une mission. Pour
+      obtenir le badge « vérifié », envoyez votre pièce d'identité et un
+      selfie dans l'application, rubrique
+      <strong>Profil › Vérification d'identité</strong>.
     </p>`
     : documentsSent
       ? `
     <p>
       Une fois vos informations vérifiées, votre compte sera activé.
-      Un agent Rabotka examine actuellement les documents que vous avez transmis.
+      Un agent Rabotka examine les documents que vous avez envoyés.
     </p>`
       : `
     <p>
-      Pour postuler ou publier une mission, il reste une étape : envoyer votre
-      pièce d'identité et un selfie depuis l'application, rubrique
-      <strong>Profil › Vérification d'identité</strong>. Un agent Rabotka les
-      vérifie ensuite, et votre compte est activé.
+      Pour postuler ou publier une mission, envoyez votre pièce d'identité et
+      un selfie dans l'application, rubrique
+      <strong>Profil › Vérification d'identité</strong>. Votre compte sera
+      activé après vérification.
     </p>`
 }
 ${creditBlock}
@@ -120,14 +118,9 @@ ${
     <p>Vous recevrez un message sur WhatsApp dès que votre compte sera activé.</p>`
 }
 
-    <p>
-      Pour toute question, notre équipe reste à votre disposition.
-    </p>
+    
 
-    <p>
-      Merci de votre confiance,<br />
-      <strong>L'équipe Rabotka</strong>
-    </p>
+    <p>L'équipe Rabotka</p>
   `;
 }
 
@@ -150,22 +143,17 @@ export function businessWelcomeEmail(
     <p>Bonjour ${escapeHtml(name)},</p>
 
     <p>
-      Le compte de <strong>${escapeHtml(businessName)}</strong> est créé sur
-      Rabotka Business.
+      Bienvenue sur Rabotka Business. Le compte de
+      <strong>${escapeHtml(businessName)}</strong> est créé.
     </p>
 
     <p>
-      Notre équipe vérifie maintenant les documents de votre organisation. Vous
-      recevrez le résultat par e-mail et dans votre espace. Si un document doit
-      être remplacé, vous pourrez le faire directement depuis la rubrique
-      « Mon organisation ».
+      Nous vérifions les documents de votre organisation et vous écrirons dès
+      que ce sera fait.
     </p>
 
     ${emailButton(organisationUrl, 'Accéder à mon espace')}
 
-    <p>
-      Merci de votre confiance,<br />
-      <strong>L'équipe Rabotka Business</strong>
-    </p>
+    <p>L'équipe Rabotka Business</p>
   `;
 }

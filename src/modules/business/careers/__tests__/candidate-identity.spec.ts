@@ -396,7 +396,7 @@ describe('helpers', () => {
       url: 'https://business.rabotka.work/careers/status/x',
       expiresAt: new Date('2026-12-15T09:00:00Z'),
     });
-    expect(html).toContain('jamais vos documents');
+    expect(html).toContain('ne reçoit pas vos documents');
     expect(html).toContain('15 décembre');
   });
 });

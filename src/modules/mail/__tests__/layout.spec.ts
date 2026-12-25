@@ -4,10 +4,7 @@ import {
   emailButton,
   wrapEmailHtml,
 } from '../templates/layout';
-import {
-  RABOTKA_LOGO_CID,
-  rabotkaLogoBuffer,
-} from '../templates/logo-asset';
+import { RABOTKA_LOGO_CID, rabotkaLogoBuffer } from '../templates/logo-asset';
 
 describe('wrapEmailHtml', () => {
   it('references the logo as an inline attachment, not an external URL', () => {
@@ -94,9 +91,7 @@ describe('wrapEmailHtml', () => {
       expect(html).toContain('href="mailto:contact@rabotka.work"');
       expect(html).toContain('href="https://www.rabotka.work/terms"');
       expect(html).toContain('href="https://www.rabotka.work/privacy"');
-      expect(html).toContain(
-        `&copy; ${new Date().getFullYear()} Rabotka SARL`,
-      );
+      expect(html).toContain(`&copy; ${new Date().getFullYear()} Rabotka SARL`);
     });
 
     it('draws an icon per network set, embedded, linking to it', () => {
@@ -142,7 +137,9 @@ describe('wrapEmailHtml', () => {
     });
 
     it('shows it under « Besoin d’aide ? », dialable', () => {
-      const html = wrapEmailHtml('<p>hi</p>', { footer: { phone: '+242055183391' } });
+      const html = wrapEmailHtml('<p>hi</p>', {
+        footer: { phone: '+242055183391' },
+      });
       expect(html).toContain('Besoin d’aide ?');
       expect(html).toContain('href="tel:+242055183391"');
       expect(html).toContain('+242 05 518 33 91');
@@ -157,13 +154,17 @@ describe('wrapEmailHtml', () => {
 
   it('leaves a place for the recipient, filled in when the email is queued', () => {
     expect(wrapEmailHtml('<p>hi</p>', { footer: {} })).toContain(
-      'Cet e-mail était destiné à {{rk:recipient}}.',
+      'Cet e-mail a été envoyé à {{rk:recipient}}.',
     );
   });
 
   it('signs in one line: copyright, legal name, RCCM, address', () => {
     const html = wrapEmailHtml('<p>hi</p>', {
-      footer: { legalName: 'Rabotka SARL', rccm: 'CG-1', address: 'Brazzaville' },
+      footer: {
+        legalName: 'Rabotka SARL',
+        rccm: 'CG-1',
+        address: 'Brazzaville',
+      },
     });
     expect(html).toContain(
       `&copy; ${new Date().getFullYear()} Rabotka SARL&nbsp;&middot;&nbsp;RCCM CG-1&nbsp;&middot;&nbsp;Brazzaville. Tous droits réservés.`,

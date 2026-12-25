@@ -4,21 +4,18 @@ export function adminCreatedEmail(name: string): string {
   return `
     <p>Bonjour ${escapeHtml(name)},</p>
 
-    <p>Votre compte administrateur a été créé avec succès sur la plateforme Rabotka.</p>
+    <p>Votre compte administrateur Rabotka est créé.</p>
 
     <p>
-      Vous pouvez dès maintenant vous connecter au panneau d'administration
-      en utilisant votre adresse e-mail.
+      Connectez-vous à l'administration avec cette adresse e-mail.
     </p>
 
     <p>
-      Si vous n'êtes pas à l'origine de cette création ou si vous avez des questions,
-      veuillez contacter votre super administrateur.
+      Si vous n'attendiez pas cet e-mail, contactez votre super administrateur.
     </p>
 
     <p>
-      Bienvenue dans l'équipe,<br />
-      <strong>L'équipe Rabotka</strong>
+      Bienvenue,<br />L'équipe Rabotka
     </p>
   `;
 }

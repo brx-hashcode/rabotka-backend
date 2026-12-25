@@ -36,11 +36,11 @@ export function eventUpdatedEmail({
 
   return `
     <p>Bonjour <strong>${escapeHtml(name)}</strong>,</p>
-    <p>L'événement suivant a été mis à jour :</p>
+    <p>Cet événement a été modifié.</p>
 
     <p><strong>${escapeHtml(title)}</strong></p>
-    <p><strong>Nouvelle date :</strong> ${escapeHtml(date)}</p>
-    <p><strong>Nouvel horaire :</strong> ${escapeHtml(start)} – ${escapeHtml(end)}</p>
+    <p><strong>Date :</strong> ${escapeHtml(date)}</p>
+    <p><strong>Horaire :</strong> ${escapeHtml(start)} – ${escapeHtml(end)}</p>
     ${repeats ? `<p><strong>Répétition :</strong> ${escapeHtml(repeats)}</p>` : ''}
     ${location ? `<p><strong>Lieu :</strong> ${escapeHtml(location)}</p>` : ''}
     ${visioHtml(visioUrl, visioInAdmin)}
@@ -48,7 +48,7 @@ export function eventUpdatedEmail({
 
     ${googleCalendarUrl ? emailButton(googleCalendarUrl, 'Mettre à jour dans Google Calendar') : ''}
 
-    <p>Merci de bien vouloir mettre à jour votre agenda.</p>
-    <p>Cordialement,<br /><strong>L'équipe Rabotka</strong></p>
+    
+    <p>L'équipe Rabotka</p>
   `;
 }

@@ -4,16 +4,13 @@ export function adminUpdatedEmail(name: string): string {
   return `
     <p>Bonjour ${escapeHtml(name)},</p>
 
-    <p>Les informations de votre compte administrateur ont été mises à jour.</p>
+    <p>Les informations de votre compte administrateur ont été modifiées.</p>
 
     <p>
-      Si vous n'avez pas effectué cette modification ou si vous pensez qu'il s'agit
-      d'une erreur, veuillez contacter votre super administrateur immédiatement.
+      Si vous n'êtes pas à l'origine de ce changement, contactez tout de suite
+      votre super administrateur.
     </p>
 
-    <p>
-      Cordialement,<br />
-      <strong>L'équipe Rabotka</strong>
-    </p>
+    <p>L'équipe Rabotka</p>
   `;
 }

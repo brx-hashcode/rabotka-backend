@@ -47,7 +47,7 @@ export function applicationReceivedEmail(
       Your application for <strong>${escapeHtml(jobTitle)}</strong> has been
       sent to <strong>${escapeHtml(businessName)}</strong>.
     </p>
-    <p>The recruiter will get back to you directly if your profile is hired.</p>
+    <p>The recruiter will contact you if your application is selected.</p>
     ${statusUrl ? emailButton(statusUrl, 'Follow my application') : ''}
     ${
       pool
@@ -72,7 +72,7 @@ export function applicationReceivedEmail(
       Votre candidature pour <strong>${escapeHtml(jobTitle)}</strong> a bien
       été envoyée à <strong>${escapeHtml(businessName)}</strong>.
     </p>
-    <p>Le recruteur revient vers vous directement si votre profil est retenu.</p>
+    <p>Le recruteur vous contactera si votre candidature est retenue.</p>
     ${statusUrl ? emailButton(statusUrl, 'Suivre ma candidature') : ''}
     ${
       pool
@@ -98,22 +98,22 @@ export function applicationRefusedEmail(
     return `
     <p>Hello ${escapeHtml(firstName)},</p>
     <p>
-      ${escapeHtml(businessName)} has reviewed your application for
-      <strong>${escapeHtml(jobTitle)}</strong> and will not take it further.
+      Thank you for applying for <strong>${escapeHtml(jobTitle)}</strong>.
+      ${escapeHtml(businessName)} has not selected your application.
     </p>
     ${message ? `<p>${escapeHtml(message)}</p>` : ''}
-    <p>Thank you for your interest, and all the best.</p>
+    <p>We wish you all the best.</p>
     ${statusLine(statusUrl, 'en')}
   `;
   }
   return `
     <p>Bonjour ${escapeHtml(firstName)},</p>
     <p>
-      ${escapeHtml(businessName)} a étudié votre candidature pour
-      <strong>${escapeHtml(jobTitle)}</strong> et ne donne pas suite.
+      Merci d'avoir postulé au poste <strong>${escapeHtml(jobTitle)}</strong>.
+      ${escapeHtml(businessName)} n'a pas retenu votre candidature.
     </p>
     ${message ? `<p>${escapeHtml(message)}</p>` : ''}
-    <p>Merci de votre intérêt, et bonne continuation.</p>
+    <p>Nous vous souhaitons une bonne continuation.</p>
     ${statusLine(statusUrl, 'fr')}
   `;
 }
@@ -131,10 +131,9 @@ export function applicationClosedEmail(
     <p>Hello ${escapeHtml(firstName)},</p>
     <p>
       The job <strong>${escapeHtml(jobTitle)}</strong> at
-      ${escapeHtml(businessName)} is now closed. Your application could
-      therefore not go through.
+      ${escapeHtml(businessName)} is now closed, so your application will not go any further.
     </p>
-    <p>Thank you for your interest, and all the best.</p>
+    <p>Thank you for applying.</p>
     ${statusLine(statusUrl, 'en')}
   `;
   }
@@ -142,10 +141,9 @@ export function applicationClosedEmail(
     <p>Bonjour ${escapeHtml(firstName)},</p>
     <p>
       L'offre <strong>${escapeHtml(jobTitle)}</strong> de
-      ${escapeHtml(businessName)} est maintenant fermée. Votre candidature
-      n'a donc pas pu aboutir.
+      ${escapeHtml(businessName)} est maintenant fermée. Votre candidature n'ira donc pas plus loin.
     </p>
-    <p>Merci de votre intérêt, et bonne continuation.</p>
+    <p>Merci d'avoir postulé.</p>
     ${statusLine(statusUrl, 'fr')}
   `;
 }
@@ -161,20 +159,20 @@ export function applicationRetainedEmail(
     return `
     <p>Hello ${escapeHtml(firstName)},</p>
     <p>
-      Good news: ${escapeHtml(businessName)} has hired you for
+      ${escapeHtml(businessName)} has selected your application for
       <strong>${escapeHtml(jobTitle)}</strong>.
     </p>
-    <p>The recruiter will contact you directly for the next steps.</p>
+    <p>The recruiter will contact you about the next steps.</p>
     ${statusLine(statusUrl, 'en')}
   `;
   }
   return `
     <p>Bonjour ${escapeHtml(firstName)},</p>
     <p>
-      Bonne nouvelle : ${escapeHtml(businessName)} a retenu votre candidature
+      ${escapeHtml(businessName)} a retenu votre candidature
       pour <strong>${escapeHtml(jobTitle)}</strong>.
     </p>
-    <p>Le recruteur vous contacte directement pour la suite.</p>
+    <p>Le recruteur vous contactera pour la suite.</p>
     ${statusLine(statusUrl, 'fr')}
   `;
 }
@@ -191,11 +189,11 @@ export function applicationRetainCancelledEmail(
     return `
     <p>Hello ${escapeHtml(firstName)},</p>
     <p>
-      ${escapeHtml(businessName)} is reversing its decision for
-      <strong>${escapeHtml(jobTitle)}</strong>: you are no longer hired for
-      now, but your application is still under review.
+      ${escapeHtml(businessName)} has changed its decision for
+      <strong>${escapeHtml(jobTitle)}</strong>. Your application is no longer
+      selected for now, but it is still under review.
     </p>
-    <p>The recruiter will contact you again if it goes ahead.</p>
+    <p>The recruiter will contact you if the decision changes.</p>
     ${statusLine(statusUrl, 'en')}
   `;
   }
@@ -203,10 +201,10 @@ export function applicationRetainCancelledEmail(
     <p>Bonjour ${escapeHtml(firstName)},</p>
     <p>
       ${escapeHtml(businessName)} revient sur sa décision pour
-      <strong>${escapeHtml(jobTitle)}</strong> : votre candidature n'est plus
+      <strong>${escapeHtml(jobTitle)}</strong>. Votre candidature n'est plus
       retenue pour le moment, mais elle reste à l'étude.
     </p>
-    <p>Le recruteur vous recontacte s'il donne suite.</p>
+    <p>Le recruteur vous recontactera si sa décision change.</p>
     ${statusLine(statusUrl, 'fr')}
   `;
 }
@@ -226,10 +224,7 @@ export function newExternalApplicationEmail(
       <strong>${escapeHtml(jobTitle)}</strong> from your careers page.
     </p>
     ${emailButton(url, 'See the application')}
-    <p>
-      Thank you for your trust,<br />
-      <strong>The Rabotka Business team</strong>
-    </p>
+    <p>The Rabotka Business team</p>
   `;
   }
   return `
@@ -239,10 +234,7 @@ export function newExternalApplicationEmail(
       <strong>${escapeHtml(jobTitle)}</strong> depuis votre page carrières.
     </p>
     ${emailButton(url, 'Voir la candidature')}
-    <p>
-      Merci de votre confiance,<br />
-      <strong>L'équipe Rabotka Business</strong>
-    </p>
+    <p>L'équipe Rabotka Business</p>
   `;
 }
 
@@ -274,7 +266,7 @@ export function businessMessageEmail(args: {
     ${
       args.replyTo
         ? `${emailButton(`mailto:${args.replyTo}`, `Reply to ${args.businessName}`)}
-    <p style="color:#6b7570;font-size:14px;">Or write to ${escapeHtml(args.replyTo)}.</p>`
+    <p style="color:#6b7570;font-size:14px;">You can also write to ${escapeHtml(args.replyTo)}.</p>`
         : ''
     }
   `;
@@ -289,7 +281,7 @@ export function businessMessageEmail(args: {
     ${
       args.replyTo
         ? `${emailButton(`mailto:${args.replyTo}`, `Répondre à ${args.businessName}`)}
-    <p style="color:#6b7570;font-size:14px;">Ou écrivez à ${escapeHtml(args.replyTo)}.</p>`
+    <p style="color:#6b7570;font-size:14px;">Vous pouvez aussi écrire à ${escapeHtml(args.replyTo)}.</p>`
         : ''
     }
   `;
@@ -310,21 +302,21 @@ export function poolInviteEmail(args: {
     return `
     <p>Hello ${escapeHtml(args.firstName)},</p>
     <p>
-      ${escapeHtml(args.businessName)} thought of you for its job
-      <strong>${escapeHtml(args.jobTitle)}</strong> and invites you to apply.
+      ${escapeHtml(args.businessName)} invites you to apply for its job
+      <strong>${escapeHtml(args.jobTitle)}</strong>.
     </p>
     ${emailButton(args.url, 'View the job and apply')}
-    <p style="color:#6b7570;font-size:14px;">Applying only takes a few minutes, without creating an account.</p>
+    
   `;
   }
   return `
     <p>Bonjour ${escapeHtml(args.firstName)},</p>
     <p>
-      ${escapeHtml(args.businessName)} a pensé à vous pour son offre
-      <strong>${escapeHtml(args.jobTitle)}</strong> et vous invite à postuler.
+      ${escapeHtml(args.businessName)} vous invite à postuler à son offre
+      <strong>${escapeHtml(args.jobTitle)}</strong>.
     </p>
     ${emailButton(args.url, 'Voir l’offre et postuler')}
-    <p style="color:#6b7570;font-size:14px;">Postuler ne prend que quelques minutes, sans créer de compte.</p>
+    
   `;
 }
 
@@ -351,15 +343,15 @@ export function identityRequestEmail(args: {
     <p>
       ${escapeHtml(args.businessName)} is considering your application for
       <strong>${escapeHtml(args.jobTitle)}</strong> and asks you to confirm
-      your identity with Rabotka.
+      your identity.
     </p>
     <p>
-      Open your application, enter your WhatsApp number, then approve the
-      request you receive on WhatsApp. ${escapeHtml(args.businessName)} only
-      learns whether your identity is verified, never your documents.
+      You need a Rabotka account that is already verified. Enter your WhatsApp
+      number, then approve the request you receive there.
+      ${escapeHtml(args.businessName)} does not receive your documents.
     </p>
     ${emailButton(args.url, 'Confirm my identity')}
-    <p style="color:#6b7570;font-size:14px;">Until ${escapeHtml(day)}. This takes a Rabotka account whose identity is verified.</p>
+    <p style="color:#6b7570;font-size:14px;">You have until ${escapeHtml(day)}.</p>
   `;
   }
   return `
@@ -367,15 +359,15 @@ export function identityRequestEmail(args: {
     <p>
       ${escapeHtml(args.businessName)} étudie votre candidature pour
       <strong>${escapeHtml(args.jobTitle)}</strong> et vous demande de
-      confirmer votre identité avec Rabotka.
+      confirmer votre identité.
     </p>
     <p>
-      Ouvrez votre candidature, indiquez votre numéro WhatsApp, puis acceptez
-      la demande reçue sur WhatsApp. ${escapeHtml(args.businessName)} saura
-      seulement si votre identité est vérifiée, jamais vos documents.
+      Il vous faut un compte Rabotka déjà vérifié. Indiquez votre numéro
+      WhatsApp, puis acceptez la demande que vous y recevrez.
+      ${escapeHtml(args.businessName)} ne reçoit pas vos documents.
     </p>
     ${emailButton(args.url, 'Confirmer mon identité')}
-    <p style="color:#6b7570;font-size:14px;">Jusqu’au ${escapeHtml(day)}. Il faut un compte Rabotka dont l’identité est vérifiée.</p>
+    <p style="color:#6b7570;font-size:14px;">Vous avez jusqu’au ${escapeHtml(day)}.</p>
   `;
 }
 
@@ -404,9 +396,9 @@ export function offerLetterEmail(args: {
       <strong>${escapeHtml(args.position)}</strong>
       (${escapeHtml(args.contract)}${args.pay ? `, ${escapeHtml(args.pay)}` : ''}).
     </p>
-    <p>Read the full offer, then accept or decline it from your application page.</p>
+    
     ${emailButton(args.url, 'See the offer')}
-    <p style="color:#6b7570;font-size:14px;">You can answer until ${escapeHtml(day)}.</p>
+    <p style="color:#6b7570;font-size:14px;">You can accept or decline it until ${escapeHtml(day)}.</p>
   `;
   }
   return `
@@ -416,9 +408,9 @@ export function offerLetterEmail(args: {
       <strong>${escapeHtml(args.position)}</strong>
       (${escapeHtml(args.contract)}${args.pay ? `, ${escapeHtml(args.pay)}` : ''}).
     </p>
-    <p>Lisez la proposition complète, puis acceptez-la ou refusez-la depuis le suivi de votre candidature.</p>
+    
     ${emailButton(args.url, 'Voir la proposition')}
-    <p style="color:#6b7570;font-size:14px;">Vous pouvez répondre jusqu’au ${escapeHtml(day)}.</p>
+    <p style="color:#6b7570;font-size:14px;">Vous pouvez l’accepter ou la refuser jusqu’au ${escapeHtml(day)}.</p>
   `;
 }
 
@@ -437,10 +429,9 @@ export function referencesAskedEmail(args: {
     <p>Hello ${escapeHtml(args.firstName)},</p>
     <p>
       ${escapeHtml(args.businessName)} would like ${many ? `${args.count} references` : 'a reference'}
-      for your application for <strong>${escapeHtml(args.jobTitle)}</strong>:
-      ${many ? 'people' : 'someone'} you worked with who can speak about your work.
+      for your application for <strong>${escapeHtml(args.jobTitle)}</strong>.
     </p>
-    <p>Add their name and e-mail address from your application page. They get a short form; what they write goes to the recruiter only.</p>
+    <p>Give the name and e-mail address of ${many ? `${args.count} people` : 'someone'} you have worked with.</p>
     ${emailButton(args.url, 'Add my references')}
   `;
   }
@@ -448,10 +439,9 @@ export function referencesAskedEmail(args: {
     <p>Bonjour ${escapeHtml(args.firstName)},</p>
     <p>
       ${escapeHtml(args.businessName)} aimerait ${many ? `${args.count} références` : 'une référence'}
-      pour votre candidature au poste <strong>${escapeHtml(args.jobTitle)}</strong> :
-      ${many ? 'des personnes' : 'une personne'} avec qui vous avez travaillé et qui peu${many ? 'vent' : 't'} parler de votre travail.
+      pour votre candidature au poste <strong>${escapeHtml(args.jobTitle)}</strong>.
     </p>
-    <p>Indiquez leur nom et leur adresse e-mail depuis le suivi de votre candidature. Elles reçoivent un court formulaire ; leurs réponses vont au recruteur seulement.</p>
+    <p>Indiquez le nom et l’adresse e-mail ${many ? `de ${args.count} personnes` : 'd’une personne'} avec qui vous avez travaillé.</p>
     ${emailButton(args.url, 'Indiquer mes références')}
   `;
 }
@@ -478,23 +468,23 @@ export function refereeEmail(args: {
     return `
     <p>Hello ${escapeHtml(args.refereeName)},</p>
     <p>
-      ${args.reminder ? 'A reminder: ' : ''}${candidate} named you as a reference for their application
+      ${candidate} named you as a reference for their application
       for <strong>${escapeHtml(args.jobTitle)}</strong> at ${escapeHtml(args.businessName)}.
     </p>
-    <p>A few short questions, no account needed. Your answers go to the recruiter only, never to ${escapeHtml(args.candidateName)}.</p>
+    <p>${args.reminder ? 'We have not received your answer yet. ' : ''}Could you answer a few questions about your work together?</p>
     ${emailButton(args.url, 'Answer')}
-    <p style="color:#6b7570;font-size:14px;">You can answer until ${escapeHtml(day)}. If you don't know this person, say so from the same page.</p>
+    <p style="color:#6b7570;font-size:14px;">You have until ${escapeHtml(day)}. If you don't know this person, you can say so on the same page.</p>
   `;
   }
   return `
     <p>Bonjour ${escapeHtml(args.refereeName)},</p>
     <p>
-      ${args.reminder ? 'Un petit rappel : ' : ''}${candidate} vous a indiqué comme référence pour sa candidature
+      ${candidate} vous a indiqué comme référence pour sa candidature
       au poste <strong>${escapeHtml(args.jobTitle)}</strong> chez ${escapeHtml(args.businessName)}.
     </p>
-    <p>Quelques questions courtes, sans compte. Vos réponses vont au recruteur seulement, jamais à ${escapeHtml(args.candidateName)}.</p>
+    <p>${args.reminder ? 'Nous n’avons pas encore reçu votre réponse. ' : ''}Pouvez-vous répondre à quelques questions sur votre travail ensemble ?</p>
     ${emailButton(args.url, 'Répondre')}
-    <p style="color:#6b7570;font-size:14px;">Vous pouvez répondre jusqu’au ${escapeHtml(day)}. Si vous ne connaissez pas cette personne, dites-le depuis la même page.</p>
+    <p style="color:#6b7570;font-size:14px;">Vous avez jusqu’au ${escapeHtml(day)}. Si vous ne connaissez pas cette personne, vous pouvez le signaler sur la même page.</p>
   `;
 }
 
@@ -520,23 +510,21 @@ export function practicalTestEmail(args: {
     return `
     <p>Hello ${escapeHtml(args.firstName)},</p>
     <p>
-      ${escapeHtml(args.businessName)} invites you to take a short test for your application
-      for <strong>${escapeHtml(args.jobTitle)}</strong>: ${args.questions} question${args.questions > 1 ? 's' : ''}${limit ? `, ${limit} minutes once you start` : ''}.
+      Following your application for <strong>${escapeHtml(args.jobTitle)}</strong>,
+      ${escapeHtml(args.businessName)} invites you to take a test of ${args.questions} question${args.questions > 1 ? 's' : ''}.${limit ? ` You will have ${limit} minute${limit > 1 ? 's' : ''} to answer.` : ''}
     </p>
-    <p>Take it from your application page${limit ? ' when you have the time to do it in one go' : ''}. Stay on the page until you finish: leaving it a second time ends the test.</p>
     ${emailButton(args.url, 'Take the test')}
-    <p style="color:#6b7570;font-size:14px;">You can take it until ${escapeHtml(day)}.</p>
+    <p style="color:#6b7570;font-size:14px;">You have until ${escapeHtml(day)}. Please note: if you leave the page twice, the test ends.</p>
   `;
   }
   return `
     <p>Bonjour ${escapeHtml(args.firstName)},</p>
     <p>
-      ${escapeHtml(args.businessName)} vous propose un court test pour votre candidature
-      au poste <strong>${escapeHtml(args.jobTitle)}</strong> : ${args.questions} question${args.questions > 1 ? 's' : ''}${limit ? `, ${limit} minutes une fois commencé` : ''}.
+      Suite à votre candidature au poste <strong>${escapeHtml(args.jobTitle)}</strong>,
+      ${escapeHtml(args.businessName)} vous invite à passer un test ${args.questions > 1 ? `de ${args.questions} questions` : 'd’une question'}.${limit ? ` Vous aurez ${limit} minute${limit > 1 ? 's' : ''} pour y répondre.` : ''}
     </p>
-    <p>Passez-le depuis le suivi de votre candidature${limit ? ', quand vous avez le temps de le faire d’une traite' : ''}. Restez sur la page jusqu’à la fin : la quitter une deuxième fois termine le test.</p>
     ${emailButton(args.url, 'Passer le test')}
-    <p style="color:#6b7570;font-size:14px;">Vous pouvez le passer jusqu’au ${escapeHtml(day)}.</p>
+    <p style="color:#6b7570;font-size:14px;">Vous avez jusqu’au ${escapeHtml(day)}. Attention : si vous quittez la page deux fois, le test s’arrête.</p>
   `;
 }
 
@@ -565,16 +553,16 @@ export const externalApplicationSubject = {
       : `${businessName} vous demande des références`,
   practicalTest: (businessName: string, language: MailLanguage = 'fr') =>
     language === 'en'
-      ? `${businessName} invites you to a test`
-      : `${businessName} vous propose un test`,
+      ? `${businessName} invites you to take a test`
+      : `${businessName} vous invite à passer un test`,
   referee: (
     candidateName: string,
     reminder: boolean,
     language: MailLanguage = 'fr',
   ) =>
     language === 'en'
-      ? `${reminder ? 'Reminder: ' : ''}a reference for ${candidateName}`
-      : `${reminder ? 'Rappel : ' : ''}une référence pour ${candidateName}`,
+      ? `${reminder ? 'Reminder: a' : 'A'} reference for ${candidateName}`
+      : `${reminder ? 'Rappel : une' : 'Une'} référence pour ${candidateName}`,
   offerLetter: (businessName: string, language: MailLanguage = 'fr') =>
     language === 'en'
       ? `${businessName} offers you a job`

@@ -108,19 +108,15 @@ export function sendOtpEmail(
     </p>
 
     <p>
-      For security reasons, this code is valid for
-      <strong>5 minutes</strong>. Do not share it with anyone: our team will
-      never ask you for it.
+      This code is valid for <strong>5 minutes</strong>. Do not share it with
+      anyone. Our team will never ask you for it.
     </p>
 
     <p>
-      If you did not request this code, you can ignore this email.
+      If you did not request this code, ignore this email.
     </p>
 
-    <p>
-      Kind regards,<br />
-      <strong>${copy.signOff}</strong>
-    </p>
+    <p>${copy.signOff}</p>
   `;
   }
   // The name is whatever the profile typed, and this mail can go to an address
@@ -139,18 +135,14 @@ export function sendOtpEmail(
     </p>
 
     <p>
-      Pour des raisons de sécurité, ce code est valable pendant
-      <strong>5 minutes</strong>. Ne le communiquez à personne : notre équipe
-      ne vous le demandera jamais.
+      Ce code est valable <strong>5 minutes</strong>. Ne le communiquez à
+      personne. Notre équipe ne vous le demandera jamais.
     </p>
 
     <p>
-      Si vous n'avez pas demandé ce code, vous pouvez ignorer cet e-mail.
+      Si vous n'avez pas demandé ce code, ignorez cet e-mail.
     </p>
 
-    <p>
-      Cordialement,<br />
-      <strong>${copy.signOff}</strong>
-    </p>
+    <p>${copy.signOff}</p>
   `;
 }

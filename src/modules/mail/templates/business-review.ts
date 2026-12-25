@@ -16,41 +16,27 @@ export function businessApprovedEmail(
     <p>Hello ${escapeHtml(name)},</p>
 
     <p>
-      Good news: <strong>${escapeHtml(businessName)}</strong> is verified.
-      Your Rabotka Business account is now <strong>active</strong>.
-    </p>
-
-    <p>
-      You can publish your jobs and find profiles from your workspace.
+      <strong>${escapeHtml(businessName)}</strong> is verified. You can now
+      publish your jobs and search for profiles on Rabotka Business.
     </p>
 
     ${emailButton(dashboardUrl, 'Go to my workspace')}
 
-    <p>
-      Thank you for your trust,<br />
-      <strong>The Rabotka Business team</strong>
-    </p>
+    <p>The Rabotka Business team</p>
   `;
   }
   return `
     <p>Bonjour ${escapeHtml(name)},</p>
 
     <p>
-      Bonne nouvelle : <strong>${escapeHtml(businessName)}</strong> est vérifiée.
-      Votre compte Rabotka Business est désormais <strong>actif</strong>.
-    </p>
-
-    <p>
-      Vous pouvez publier vos offres et trouver des profils depuis votre
-      espace.
+      <strong>${escapeHtml(businessName)}</strong> est vérifiée. Vous pouvez
+      maintenant publier vos offres et chercher des profils sur Rabotka
+      Business.
     </p>
 
     ${emailButton(dashboardUrl, 'Accéder à mon espace')}
 
-    <p>
-      Merci de votre confiance,<br />
-      <strong>L'équipe Rabotka Business</strong>
-    </p>
+    <p>L'équipe Rabotka Business</p>
   `;
 }
 
@@ -70,24 +56,19 @@ export function businessRejectedEmail(
     <p>Hello ${escapeHtml(name)},</p>
 
     <p>
-      After review, we could not validate the file of
-      <strong>${escapeHtml(businessName)}</strong>.
+      We could not verify <strong>${escapeHtml(businessName)}</strong>.
     </p>
 
     ${reason ? `<p><strong>Reason:</strong> ${escapeHtml(reason)}</p>` : ''}
 
     <p>
-      Correct your information or send new documents from your workspace, in
-      the “My organisation” section: the verification resumes as soon as we
-      receive them.
+      Correct your information or send new documents in the “My organisation”
+      section. We will then check your file again.
     </p>
 
     ${emailButton(organisationUrl, 'Correct my file')}
 
-    <p>
-      Thank you for your understanding,<br />
-      <strong>The Rabotka Business team</strong>
-    </p>
+    <p>The Rabotka Business team</p>
   `;
   }
 
@@ -95,24 +76,19 @@ export function businessRejectedEmail(
     <p>Bonjour ${escapeHtml(name)},</p>
 
     <p>
-      Après examen, nous n'avons pas pu valider le dossier de
-      <strong>${escapeHtml(businessName)}</strong>.
+      Nous n'avons pas pu vérifier <strong>${escapeHtml(businessName)}</strong>.
     </p>
 
     ${reasonBlock}
 
     <p>
-      Corrigez vos informations ou envoyez de nouveaux documents depuis votre
-      espace, rubrique « Mon organisation » : la vérification reprendra dès
-      leur réception.
+      Corrigez vos informations ou envoyez de nouveaux documents dans la
+      rubrique « Mon organisation ». Nous vérifierons de nouveau votre dossier.
     </p>
 
     ${emailButton(organisationUrl, 'Corriger mon dossier')}
 
-    <p>
-      Merci de votre compréhension,<br />
-      <strong>L'équipe Rabotka Business</strong>
-    </p>
+    <p>L'équipe Rabotka Business</p>
   `;
 }
 
@@ -134,23 +110,20 @@ export function businessDocumentRejectedEmail(
     <p>Hello ${escapeHtml(name)},</p>
 
     <p>
-      The document <strong>${escapeHtml(documentLabel)}</strong> sent for
-      <strong>${escapeHtml(businessName)}</strong> was not accepted.
+      We could not accept the document
+      <strong>${escapeHtml(documentLabel)}</strong> sent for
+      <strong>${escapeHtml(businessName)}</strong>.
     </p>
 
     ${reason ? `<p><strong>Reason:</strong> ${escapeHtml(reason)}</p>` : ''}
 
     <p>
-      Send a new version from your workspace, in the “My organisation”
-      section: it will be checked as soon as we receive it.
+      Please send a new version in the “My organisation” section.
     </p>
 
     ${emailButton(organisationUrl, 'Replace the document')}
 
-    <p>
-      Thank you,<br />
-      <strong>The Rabotka Business team</strong>
-    </p>
+    <p>The Rabotka Business team</p>
   `;
   }
 
@@ -158,23 +131,21 @@ export function businessDocumentRejectedEmail(
     <p>Bonjour ${escapeHtml(name)},</p>
 
     <p>
-      Le document <strong>${escapeHtml(documentLabel)}</strong> envoyé pour
-      <strong>${escapeHtml(businessName)}</strong> n'a pas été accepté.
+      Nous n'avons pas pu accepter le document
+      <strong>${escapeHtml(documentLabel)}</strong> envoyé pour
+      <strong>${escapeHtml(businessName)}</strong>.
     </p>
 
     ${reasonBlock}
 
     <p>
-      Envoyez-en une nouvelle version depuis votre espace, rubrique
-      « Mon organisation » : elle sera vérifiée dès réception.
+      Merci d'en envoyer une nouvelle version dans la rubrique
+      « Mon organisation ».
     </p>
 
     ${emailButton(organisationUrl, 'Remplacer le document')}
 
-    <p>
-      Merci,<br />
-      <strong>L'équipe Rabotka Business</strong>
-    </p>
+    <p>L'équipe Rabotka Business</p>
   `;
 }
 

@@ -870,7 +870,7 @@ export class ReminderProcessor {
     if (offer.employer?.is_business) {
       await this.emailBusiness(
         offer.employer_id,
-        `Votre offre a expiré : ${offer.title}`,
+        `Votre offre est terminée : ${offer.title}`,
         (name) =>
           jobOfferExpiredEmail(name, offer.title, this.offerUrl(offer.id)),
       );

@@ -509,7 +509,7 @@ describe('InterviewService', () => {
       );
       await service.cancel('p1', 'i1');
       const sent = mail.sendMail.mock.calls[0][0];
-      expect(sent.subject).toBe('Interview cancelled — Caissier');
+      expect(sent.subject).toBe('Interview cancelled: Caissier');
       expect(sent.html).toContain('has cancelled the interview');
       expect(sent.attachments[0].filename).toBe('interview.ics');
       expect(sent.attachments[0].content).toContain('SUMMARY:Interview');

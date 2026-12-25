@@ -2287,6 +2287,8 @@ export class BusinessSubscriptionService implements OnModuleInit {
           left,
           waiting,
           until,
+          renews:
+            counterWindow(sub.starts_at, sub.ends_at, now).resetsAt !== null,
           pack,
           url: `${businessDashboardUrl()}/subscription?${pack ? 'tab=packs' : 'period=plans'}`,
         }),

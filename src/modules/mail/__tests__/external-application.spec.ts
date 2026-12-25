@@ -43,7 +43,7 @@ describe('emails to a careers-page applicant', () => {
       ],
       [
         applicationRefusedEmail('Awa', 'KAMOA', 'Cashier', null, 'en'),
-        'will not take it further',
+        'has not selected your application',
       ],
       [
         applicationClosedEmail('Awa', 'KAMOA', 'Cashier', 'en'),
@@ -51,11 +51,11 @@ describe('emails to a careers-page applicant', () => {
       ],
       [
         applicationRetainedEmail('Awa', 'KAMOA', 'Cashier', 'en'),
-        'has hired you',
+        'has selected your application',
       ],
       [
         applicationRetainCancelledEmail('Awa', 'KAMOA', 'Cashier', 'en'),
-        'is reversing its decision',
+        'has changed its decision',
       ],
       [
         businessMessageEmail({

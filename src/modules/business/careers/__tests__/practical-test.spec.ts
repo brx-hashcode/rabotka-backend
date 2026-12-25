@@ -353,7 +353,9 @@ describe('PracticalTestService — sending', () => {
     const sent = mail.sendMail.mock.calls[0][0];
     expect(sent.to).toBe('ada+test@example.com');
     expect(sent.html).toMatch(/\/careers\/status\/[^"]+\/test/);
-    expect(sent.html).toContain('3 questions, 20 minutes');
+    expect(sent.html).toContain(
+      'un test de 3 questions. Vous aurez 20 minutes',
+    );
   });
 
   it('refuses an imported CV, an offer with no test, and a test being taken', async () => {

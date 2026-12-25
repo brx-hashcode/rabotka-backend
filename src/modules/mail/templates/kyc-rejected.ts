@@ -9,21 +9,17 @@ export function kycRejectedEmail(name: string, reason?: string): string {
     <p>Bonjour ${escapeHtml(name)},</p>
 
     <p>
-      Après examen de votre dossier, nous avons le regret de vous informer que votre
-      vérification d'identité a été <strong>rejetée</strong>.
+      Nous n'avons pas pu vérifier votre identité.
     </p>
 
     ${reasonBlock}
 
     <p>
-      Corrigez ce qui est indiqué ci-dessus et envoyez de nouveaux documents
-      depuis l'application, rubrique <strong>Profil › Vérification d'identité</strong>.
-      Votre dossier sera réexaminé dès réception.
+      ${reason ? 'Corrigez ce point, puis envoyez' : 'Envoyez'} de nouveaux documents dans l'application,
+      rubrique <strong>Profil › Vérification d'identité</strong>. Nous les
+      examinerons.
     </p>
 
-    <p>
-      Merci de votre compréhension,<br />
-      <strong>L'équipe Rabotka</strong>
-    </p>
+    <p>L'équipe Rabotka</p>
   `;
 }

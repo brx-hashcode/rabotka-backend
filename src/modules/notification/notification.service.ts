@@ -67,9 +67,9 @@ export class NotificationService {
   async notifyAdminCreated(to: string, name: string): Promise<void> {
     await this.mail.sendMail({
       to,
-      subject: 'Bienvenue sur Rabotka – Votre compte administrateur',
+      subject: 'Votre compte administrateur Rabotka',
       html: await this.layout.wrap(adminCreatedEmail(name), {
-        previewText: 'Votre compte administrateur Rabotka a été créé.',
+        previewText: 'Votre compte administrateur Rabotka est créé.',
       }),
     });
   }
@@ -77,9 +77,9 @@ export class NotificationService {
   async notifyAdminUpdated(to: string, name: string): Promise<void> {
     await this.mail.sendMail({
       to,
-      subject: 'Rabotka – Vos informations ont été mises à jour',
+      subject: 'Votre compte administrateur a été modifié',
       html: await this.layout.wrap(adminUpdatedEmail(name), {
-        previewText: 'Les informations de votre compte ont été mises à jour.',
+        previewText: 'Les informations de votre compte ont été modifiées.',
       }),
     });
   }
@@ -101,7 +101,7 @@ export class NotificationService {
   ): Promise<void> {
     await this.mail.sendMail({
       to,
-      subject: 'Rabotka – Votre réclamation a été créée',
+      subject: 'Nous avons reçu votre réclamation',
       html: await this.layout.wrap(claimCreatedEmail(name, title)),
     });
   }
@@ -113,7 +113,7 @@ export class NotificationService {
   ): Promise<void> {
     await this.mail.sendMail({
       to,
-      subject: 'Rabotka – Votre réclamation est en cours de traitement',
+      subject: 'Votre réclamation est en cours de traitement',
       html: await this.layout.wrap(claimInProgressEmail(name, title)),
     });
   }
@@ -125,7 +125,7 @@ export class NotificationService {
   ): Promise<void> {
     await this.mail.sendMail({
       to,
-      subject: 'Rabotka – Votre réclamation a été résolue',
+      subject: 'Votre réclamation est résolue',
       html: await this.layout.wrap(claimCompletedEmail(name, title)),
     });
   }
@@ -137,7 +137,7 @@ export class NotificationService {
   ): Promise<void> {
     await this.mail.sendMail({
       to,
-      subject: 'Rabotka – Votre réclamation a été rejetée',
+      subject: 'Réponse à votre réclamation',
       html: await this.layout.wrap(claimRejectedEmail(name, title)),
     });
   }
@@ -149,7 +149,7 @@ export class NotificationService {
   ): Promise<void> {
     await this.mail.sendMail({
       to,
-      subject: 'Rabotka – Une réclamation vous a été assignée',
+      subject: 'Une réclamation vous est assignée',
       html: await this.layout.wrap(claimAssignedEmail(adminName, title)),
     });
   }
@@ -174,7 +174,7 @@ export class NotificationService {
   ): Promise<void> {
     await this.mail.sendMail({
       to,
-      subject: "Rabotka – Vous avez été retiré d'une réclamation",
+      subject: 'Une réclamation ne vous est plus assignée',
       html: await this.layout.wrap(claimUnassignedEmail(adminName, title)),
     });
   }
@@ -184,7 +184,7 @@ export class NotificationService {
 
     await this.mail.sendMail({
       to,
-      subject: `Rabotka – Nouvel événement : ${title}`,
+      subject: `Nouvel événement : ${title}`,
       html: await this.layout.wrap(
         eventCreatedEmail({ ...params, ...this.eventLinks(params) }),
         { previewText: `Nouvel événement : ${title}` },
@@ -198,10 +198,10 @@ export class NotificationService {
 
     await this.mail.sendMail({
       to,
-      subject: `Rabotka – Mise à jour de l'événement : ${title}`,
+      subject: `Événement modifié : ${title}`,
       html: await this.layout.wrap(
         eventUpdatedEmail({ ...params, ...this.eventLinks(params) }),
-        { previewText: `Mise à jour : ${title}` },
+        { previewText: `Événement modifié : ${title}` },
       ),
       // SEQUENCE 1 so a client that already holds the invitation treats this as
       // a revision of it rather than ignoring it as stale.
@@ -263,9 +263,9 @@ export class NotificationService {
 
     await this.mail.sendMail({
       to: params.to,
-      subject: `Rabotka - Nouvelle annonce : ${params.title}`,
+      subject: params.title,
       html: await this.layout.wrap(advertisementCreatedEmail(params), {
-        previewText: `Nouvelle annonce : ${params.title}`,
+        previewText: params.title,
       }),
       ...(attachment ? { attachments: [attachment] } : {}),
     });
@@ -291,7 +291,7 @@ export class NotificationService {
 
     await this.mail.sendMail({
       to: params.to,
-      subject: `Rabotka – Rapport de campagne : ${params.adTitle}`,
+      subject: `Rapport de campagne : ${params.adTitle}`,
       html: advertisementCompletedEmail({
         ...params,
         timeline: params.timeline,

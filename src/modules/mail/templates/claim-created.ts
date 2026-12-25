@@ -3,8 +3,8 @@ import { escapeHtml } from './layout';
 export function claimCreatedEmail(name: string, title: string): string {
   return `
     <p>Bonjour ${escapeHtml(name)},</p>
-    <p>Votre réclamation <strong>"${escapeHtml(title)}"</strong> a été <strong>créée avec succès</strong>.</p>
-    <p>Notre équipe va l'examiner dans les plus brefs délais et vous tiendra informé(e) de son évolution.</p>
-    <p>Merci de votre confiance,<br /><strong>L'équipe Rabotka</strong></p>
+    <p>Nous avons bien reçu votre réclamation <strong>« ${escapeHtml(title)} »</strong>.</p>
+    <p>Nous revenons vers vous après l'avoir étudiée.</p>
+    <p>L'équipe Rabotka</p>
   `;
 }

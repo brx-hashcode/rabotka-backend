@@ -29,8 +29,8 @@ export function alertConfirmSubject(
   language: MailLanguage,
 ): string {
   return language === 'en'
-    ? `Confirm: new jobs at ${businessName}`
-    : `Confirmez : les nouvelles offres de ${businessName}`;
+    ? `Confirm your address for new jobs at ${businessName}`
+    : `Confirmez votre adresse pour les nouvelles offres de ${businessName}`;
 }
 
 export function alertConfirmEmail(args: {
@@ -48,15 +48,12 @@ export function alertConfirmEmail(args: {
     return `
     <p>Hello,</p>
     <p>
-      You asked to receive the new jobs${which} at <strong>${name}</strong>
-      by e-mail. Confirm with the button below: nothing is sent before.
+      Confirm your address to receive the new jobs${which} at
+      <strong>${name}</strong>.
     </p>
     ${emailButton(args.confirmUrl, 'Confirm')}
-    <p style="${MUTED}">
-      At most one e-mail a day, only when there is something new. Every
-      e-mail has a link to stop them.
-    </p>
-    <p style="${MUTED}">If you did not ask for this, ignore this e-mail: you will receive nothing.</p>
+    
+    <p style="${MUTED}">If you did not ask for this, ignore this e-mail.</p>
   `;
   }
   const which = args.categoryName
@@ -65,16 +62,12 @@ export function alertConfirmEmail(args: {
   return `
     <p>Bonjour,</p>
     <p>
-      Vous avez demandé à recevoir par e-mail les nouvelles offres${which} de
-      <strong>${name}</strong>. Confirmez avec le bouton ci-dessous : rien
-      n’est envoyé avant.
+      Confirmez votre adresse pour recevoir les nouvelles offres${which} de
+      <strong>${name}</strong>.
     </p>
     ${emailButton(args.confirmUrl, 'Confirmer')}
-    <p style="${MUTED}">
-      Un e-mail par jour au plus, seulement quand il y a du nouveau. Chaque
-      e-mail contient un lien pour ne plus les recevoir.
-    </p>
-    <p style="${MUTED}">Si vous n’avez rien demandé, ignorez ce message : vous ne recevrez rien.</p>
+    
+    <p style="${MUTED}">Si vous n’avez rien demandé, ignorez cet e-mail.</p>
   `;
 }
 

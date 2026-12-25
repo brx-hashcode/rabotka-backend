@@ -5,17 +5,9 @@ import { emailButton, escapeHtml, type MailLanguage } from './layout';
  * sent with the layout's « Business » label, signed by Rabotka Business.
  */
 
-const SIGN_OFF = `
-    <p>
-      Merci de votre confiance,<br />
-      <strong>L'équipe Rabotka Business</strong>
-    </p>`;
+const SIGN_OFF = "<p>L'équipe Rabotka Business</p>";
 
-const SIGN_OFF_EN = `
-    <p>
-      Thank you for your trust,<br />
-      <strong>The Rabotka Business team</strong>
-    </p>`;
+const SIGN_OFF_EN = '<p>The Rabotka Business team</p>';
 
 function frDate(date: Date): string {
   return date.toLocaleDateString('fr-FR', {
@@ -51,17 +43,17 @@ export function businessTrialStartedEmail(
     <p>Hello ${escapeHtml(name)},</p>
 
     <p>
-      <strong>${escapeHtml(p.businessName)}</strong> is verified: your free
+      <strong>${escapeHtml(p.businessName)}</strong> is verified. Your free
       trial of the <strong>${escapeHtml(p.planName)}</strong> plan starts
-      today, until <strong>${enDate(p.endsAt)}</strong>.
+      today and runs until <strong>${enDate(p.endsAt)}</strong>.
     </p>
 
     <p>
-      Publish your jobs and start hiring right away. You can choose your plan
-      at any time from your workspace, in the “Subscription” section.
+      You can now publish your jobs. To continue after the trial, choose a
+      plan in the “Subscription” section.
     </p>
 
-    ${emailButton(p.url, 'Discover my subscription')}
+    ${emailButton(p.url, 'View my subscription')}
     ${SIGN_OFF_EN}
   `;
   }
@@ -69,17 +61,17 @@ export function businessTrialStartedEmail(
     <p>Bonjour ${escapeHtml(name)},</p>
 
     <p>
-      <strong>${escapeHtml(p.businessName)}</strong> est vérifiée : votre essai
+      <strong>${escapeHtml(p.businessName)}</strong> est vérifiée. Votre essai
       gratuit de la formule <strong>${escapeHtml(p.planName)}</strong> commence
-      aujourd'hui, jusqu'au <strong>${frDate(p.endsAt)}</strong>.
+      aujourd'hui et dure jusqu'au <strong>${frDate(p.endsAt)}</strong>.
     </p>
 
     <p>
-      Publiez vos offres et recrutez dès maintenant. Vous pourrez choisir votre
-      formule à tout moment depuis votre espace, rubrique « Abonnement ».
+      Vous pouvez publier vos offres. Pour continuer après l'essai, choisissez
+      une formule dans la rubrique « Abonnement ».
     </p>
 
-    ${emailButton(p.url, 'Découvrir mon abonnement')}
+    ${emailButton(p.url, 'Voir mon abonnement')}
     ${SIGN_OFF}
   `;
 }
@@ -102,17 +94,18 @@ export function businessSubscriptionActiveEmail(
     <p>Hello ${escapeHtml(name)},</p>
 
     <p>
-      Your payment is confirmed: your <strong>${escapeHtml(p.planName)}</strong>
-      subscription (${escapeHtml(p.periodLabel)})
+      Thank you, we have received your payment. Your
+      <strong>${escapeHtml(p.planName)}</strong> subscription
+      (${escapeHtml(p.periodLabel)})
       ${
         later
-          ? `will take over on <strong>${enDate(p.startsAt)}</strong>, when the current period ends,`
+          ? `will start on <strong>${enDate(p.startsAt)}</strong>, when the current period ends, and run`
           : 'is active'
       }
       until <strong>${enDate(p.endsAt)}</strong>.
     </p>
 
-    <p>The invoice is in your dashboard.</p>
+    <p>Your invoice is in your workspace.</p>
 
     ${emailButton(p.url, 'View my subscription')}
     ${SIGN_OFF_EN}
@@ -122,17 +115,17 @@ export function businessSubscriptionActiveEmail(
     <p>Bonjour ${escapeHtml(name)},</p>
 
     <p>
-      Votre paiement est confirmé : votre abonnement
+      Merci, nous avons bien reçu votre paiement. Votre abonnement
       <strong>${escapeHtml(p.planName)}</strong> (${escapeHtml(p.periodLabel)})
       ${
         later
-          ? `prendra le relais le <strong>${frDate(p.startsAt)}</strong>, à la fin de la période en cours,`
+          ? `commencera le <strong>${frDate(p.startsAt)}</strong>, à la fin de la période en cours, et durera`
           : 'est actif'
       }
       jusqu'au <strong>${frDate(p.endsAt)}</strong>.
     </p>
 
-    <p>La facture est disponible dans votre espace.</p>
+    <p>Votre facture est dans votre espace.</p>
 
     ${emailButton(p.url, 'Voir mon abonnement')}
     ${SIGN_OFF}
@@ -154,14 +147,13 @@ export function businessCreditsAddedEmail(
     <p>Hello ${escapeHtml(name)},</p>
 
     <p>
-      Your payment is confirmed: your pack is added, that is
-      <strong>${escapeHtml(p.what)}</strong> on top of your plan, to be used
-      until <strong>${enDate(p.expiresAt)}</strong>.
+      Thank you, we have received your payment. Your pack adds
+      <strong>${escapeHtml(p.what)}</strong> to your plan, to be used until <strong>${enDate(p.expiresAt)}</strong>.
     </p>
 
     <p>
-      They are used once those of your plan are exhausted for the period. The invoice
-      is in your dashboard.
+      The pack is used after what your plan includes. Your invoice is in your
+      workspace.
     </p>
 
     ${emailButton(p.url, 'View my subscription')}
@@ -172,14 +164,13 @@ export function businessCreditsAddedEmail(
     <p>Bonjour ${escapeHtml(name)},</p>
 
     <p>
-      Votre paiement est confirmé : votre pack est ajouté, soit
-      <strong>${escapeHtml(p.what)}</strong> en plus de votre formule, à
-      utiliser jusqu'au <strong>${frDate(p.expiresAt)}</strong>.
+      Merci, nous avons bien reçu votre paiement. Votre pack ajoute
+      <strong>${escapeHtml(p.what)}</strong> à votre formule, à utiliser jusqu'au <strong>${frDate(p.expiresAt)}</strong>.
     </p>
 
     <p>
-      Ils servent une fois ceux de votre formule épuisés pour la période.
-      La facture est disponible dans votre espace.
+      Le pack est utilisé après ce que votre formule comprend. Votre facture est
+      dans votre espace.
     </p>
 
     ${emailButton(p.url, 'Voir mon abonnement')}
@@ -196,6 +187,8 @@ export function businessCvQuotaEmail(
     waiting: number;
     /** When the plan's CVs start again, or the period ends. */
     until: Date;
+    /** `until` brings new CVs; otherwise it only ends the subscription. */
+    renews?: boolean;
     /** A pack of CVs is on sale for this business. */
     pack: boolean;
     url: string;
@@ -206,7 +199,7 @@ export function businessCvQuotaEmail(
   if (p.language === 'en') {
     const wait =
       p.waiting > 0
-        ? `<strong>${p.waiting} candidate${p.waiting > 1 ? 's are' : ' is'}</strong> already waiting for an analysis. `
+        ? `<strong>${p.waiting} candidate${p.waiting > 1 ? 's' : ''}</strong> ${p.waiting > 1 ? 'are' : 'is'} waiting for an analysis. `
         : '';
     return `
     <p>Hello ${escapeHtml(name)},</p>
@@ -215,16 +208,13 @@ export function businessCvQuotaEmail(
       ${
         p.left > 0
           ? `You have <strong>${p.left} CV ${p.left > 1 ? 'analyses' : 'analysis'}</strong> left until <strong>${enDate(p.until)}</strong>.`
-          : `You have used all your CV analyses until <strong>${enDate(p.until)}</strong>.`
+          : `You have used all your CV analyses. ${p.renews ? 'The next ones arrive on' : 'Your current period ends on'} <strong>${enDate(p.until)}</strong>.`
       }
     </p>
 
     <p>
-      ${p.left > 0 ? 'Once they are used, candidates can still apply,' : `${wait}Candidates can still apply,`}
-      but new CVs are no longer analysed.
-      ${p.pack ? 'Buy a pack of CVs or change plan' : 'Choose a higher plan'} to
-      continue: waiting CVs are then analysed on their own, as long as the job
-      is open.
+      ${p.left > 0 ? 'After that, new CVs will no longer be analysed.' : `${wait}New CVs are no longer analysed, but candidates can still apply.`}
+      To continue${p.left > 0 ? '' : ' now'}, ${p.pack ? 'buy a pack of CVs or change plan' : 'choose a higher plan'}.
     </p>
 
     ${emailButton(p.url, p.pack ? 'Buy a pack of CVs' : 'See the plans')}
@@ -233,7 +223,7 @@ export function businessCvQuotaEmail(
   }
   const wait =
     p.waiting > 0
-      ? `<strong>${p.waiting} candidat${p.waiting > 1 ? 's' : ''}</strong> ${p.waiting > 1 ? 'attendent' : 'attend'} déjà une analyse. `
+      ? `<strong>${p.waiting} candidat${p.waiting > 1 ? 's' : ''}</strong> ${p.waiting > 1 ? 'attendent' : 'attend'} une analyse. `
       : '';
   return `
     <p>Bonjour ${escapeHtml(name)},</p>
@@ -242,16 +232,13 @@ export function businessCvQuotaEmail(
       ${
         p.left > 0
           ? `Il vous reste <strong>${p.left} analyse${p.left > 1 ? 's' : ''} de CV</strong> jusqu'au <strong>${frDate(p.until)}</strong>.`
-          : `Vous avez utilisé toutes vos analyses de CV jusqu'au <strong>${frDate(p.until)}</strong>.`
+          : `Vous avez utilisé toutes vos analyses de CV. ${p.renews ? 'Les prochaines arrivent le' : 'Votre période en cours se termine le'} <strong>${frDate(p.until)}</strong>.`
       }
     </p>
 
     <p>
-      ${p.left > 0 ? 'Ensuite, les candidats pourront toujours postuler,' : `${wait}Les candidats peuvent toujours postuler,`}
-      mais les nouveaux CV ne seront plus analysés.
-      ${p.pack ? 'Achetez un pack de CV ou changez de formule' : 'Choisissez une formule supérieure'}
-      pour continuer : les CV en attente seront alors analysés automatiquement,
-      tant que l'offre est ouverte.
+      ${p.left > 0 ? 'Ensuite, les nouveaux CV ne seront plus analysés.' : `${wait}Les nouveaux CV ne sont plus analysés, mais les candidats peuvent toujours postuler.`}
+      Pour continuer${p.left > 0 ? '' : ' dès maintenant'}, ${p.pack ? 'achetez un pack de CV ou changez de formule' : 'choisissez une formule supérieure'}.
     </p>
 
     ${emailButton(p.url, p.pack ? 'Acheter un pack de CV' : 'Voir les formules')}
@@ -280,9 +267,8 @@ export function businessSubscriptionExpiringEmail(
     </p>
 
     <p>
-      ${p.trial ? 'Choose a plan' : 'Renew it'} to keep your jobs online, your
-      included contacts and your benefits. An early renewal is added to the
-      current period: you do not lose a single day.
+      ${p.trial ? 'Choose a plan' : 'Renew it'} to keep publishing jobs and to keep your
+      included contacts. If you do it before then, you keep the remaining days.
     </p>
 
     ${emailButton(p.url, p.trial ? 'Choose my plan' : 'Renew')}
@@ -298,9 +284,9 @@ export function businessSubscriptionExpiringEmail(
     </p>
 
     <p>
-      ${p.trial ? 'Choisissez une formule' : 'Renouvelez-le'} pour garder vos
-      offres en ligne, vos contacts inclus et vos avantages. Un renouvellement
-      anticipé s'ajoute à la période en cours : vous ne perdez aucun jour.
+      ${p.trial ? 'Choisissez une formule' : 'Renouvelez-le'} pour continuer à publier
+      des offres et garder vos contacts inclus. Si vous le faites avant, les
+      jours restants sont conservés.
     </p>
 
     ${emailButton(p.url, p.trial ? 'Choisir ma formule' : 'Renouveler')}
@@ -325,13 +311,12 @@ export function businessSubscriptionExpiredEmail(
 
     <p>
       ${p.trial ? 'Your free trial' : `Your <strong>${escapeHtml(p.planName)}</strong> subscription`}
-      has ended${p.withdrawn ? ': this plan is no longer offered' : ''}.
+      has ended.${p.withdrawn ? ' This plan is no longer offered.' : ''}
     </p>
 
     <p>
       Your published jobs stay visible, but you can no longer publish new
-      ones, and every contact becomes paid.
-      Choose a plan to get your benefits back.
+      ones and every contact is now paid. To continue, choose a plan.
     </p>
 
     ${emailButton(p.url, 'Choose my plan')}
@@ -343,13 +328,13 @@ export function businessSubscriptionExpiredEmail(
 
     <p>
       ${p.trial ? 'Votre essai gratuit' : `Votre abonnement <strong>${escapeHtml(p.planName)}</strong>`}
-      est terminé${p.withdrawn ? ' : cette formule n’est plus proposée' : ''}.
+      est terminé.${p.withdrawn ? ' Cette formule n’est plus proposée.' : ''}
     </p>
 
     <p>
       Vos offres publiées restent visibles, mais vous ne pouvez plus en publier
-      de nouvelles, et chaque contact devient payant.
-      Choisissez une formule pour retrouver vos avantages.
+      de nouvelles et chaque contact devient payant. Pour continuer,
+      choisissez une formule.
     </p>
 
     ${emailButton(p.url, 'Choisir ma formule')}
@@ -376,18 +361,18 @@ export function businessSubscriptionGrantedEmail(
     <p>Hello ${escapeHtml(name)},</p>
 
     <p>
-      The Rabotka team has given you the
-      <strong>${escapeHtml(p.planName)}</strong> plan (${escapeHtml(p.periodLabel)}),
+      We are offering you the
+      <strong>${escapeHtml(p.planName)}</strong> plan (${escapeHtml(p.periodLabel)})
       free of charge. It
       ${
         later
-          ? `will take over on <strong>${enDate(p.startsAt)}</strong>, when the current period ends,`
-          : 'is active right now'
+          ? `will start on <strong>${enDate(p.startsAt)}</strong>, when the current period ends, and run`
+          : 'is active'
       }
       until <strong>${enDate(p.endsAt)}</strong>.
     </p>
 
-    <p>Its included contacts and its benefits are open to you for the whole period.</p>
+    
 
     ${emailButton(p.url, 'View my subscription')}
     ${SIGN_OFF_EN}
@@ -397,18 +382,17 @@ export function businessSubscriptionGrantedEmail(
     <p>Bonjour ${escapeHtml(name)},</p>
 
     <p>
-      L'équipe Rabotka vous a attribué la formule
-      <strong>${escapeHtml(p.planName)}</strong> (${escapeHtml(p.periodLabel)}),
-      offerte. Elle
+      Nous vous offrons la formule
+      <strong>${escapeHtml(p.planName)}</strong> (${escapeHtml(p.periodLabel)}). Elle
       ${
         later
-          ? `prendra le relais le <strong>${frDate(p.startsAt)}</strong>, à la fin de la période en cours,`
-          : 'est active dès maintenant'
+          ? `commencera le <strong>${frDate(p.startsAt)}</strong>, à la fin de la période en cours, et durera`
+          : 'est active'
       }
       jusqu'au <strong>${frDate(p.endsAt)}</strong>.
     </p>
 
-    <p>Ses contacts inclus et ses avantages vous sont ouverts pendant toute la période.</p>
+    
 
     ${emailButton(p.url, 'Voir mon abonnement')}
     ${SIGN_OFF}
@@ -432,16 +416,16 @@ export function businessSubscriptionCancelledEmail(
     <p>Hello ${escapeHtml(name)},</p>
 
     <p>
-      Your <strong>${escapeHtml(p.planName)}</strong> subscription has been
-      stopped by the Rabotka team.
+      We have stopped your <strong>${escapeHtml(p.planName)}</strong>
+      subscription.
     </p>
 
     ${reason ? `<p><strong>Reason:</strong> ${escapeHtml(reason)}</p>` : ''}
 
     <p>
       Your published jobs stay visible, but you can no longer publish new
-      ones, and every contact becomes paid. Choose a plan to get your benefits
-      back, or reply to this email with any question.
+      ones and every contact is now paid. To continue, choose a plan. If you
+      have a question, write to us at the address below.
     </p>
 
     ${emailButton(p.url, 'Choose a plan')}
@@ -452,16 +436,17 @@ export function businessSubscriptionCancelledEmail(
     <p>Bonjour ${escapeHtml(name)},</p>
 
     <p>
-      Votre abonnement <strong>${escapeHtml(p.planName)}</strong> a été arrêté
-      par l'équipe Rabotka.
+      Nous avons arrêté votre abonnement
+      <strong>${escapeHtml(p.planName)}</strong>.
     </p>
 
     ${reason ? `<p><strong>Motif :</strong> ${escapeHtml(reason)}</p>` : ''}
 
     <p>
       Vos offres publiées restent visibles, mais vous ne pouvez plus en publier
-      de nouvelles, et chaque contact devient payant. Choisissez une formule
-      pour retrouver vos avantages, ou répondez à cet e-mail pour toute question.
+      de nouvelles et chaque contact devient payant. Pour continuer, choisissez
+      une formule. Si vous avez une question, écrivez-nous à
+      l'adresse ci-dessous.
     </p>
 
     ${emailButton(p.url, 'Choisir une formule')}
@@ -493,8 +478,8 @@ export const businessSubscriptionSubject = {
   },
   granted: (planName: string, language: MailLanguage = 'fr') =>
     language === 'en'
-      ? `The ${planName} plan has been given to you`
-      : `La formule ${planName} vous a été attribuée`,
+      ? `We are offering you the ${planName} plan`
+      : `Nous vous offrons la formule ${planName}`,
   cancelled: (planName: string, language: MailLanguage = 'fr') =>
     language === 'en'
       ? `Your ${planName} subscription has been stopped`
@@ -513,6 +498,6 @@ export const businessSubscriptionSubject = {
       : 'Votre essai Rabotka Business se termine bientôt',
   expiring: (language: MailLanguage = 'fr') =>
     language === 'en'
-      ? 'Your Rabotka Business subscription is about to expire'
-      : 'Votre abonnement Rabotka Business arrive à échéance',
+      ? 'Your Rabotka Business subscription ends soon'
+      : 'Votre abonnement Rabotka Business se termine bientôt',
 };

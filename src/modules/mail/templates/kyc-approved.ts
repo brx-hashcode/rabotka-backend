@@ -4,16 +4,12 @@ export function kycApprovedEmail(name: string): string {
   return `
     <p>Bonjour ${escapeHtml(name)},</p>
 
-    <p>Bonne nouvelle ! 🎉 Votre vérification d'identité (KYC) a été <strong>approuvée avec succès</strong>.</p>
+    <p>Votre identité est vérifiée.</p>
 
     <p>
-      Pour accéder à la plateforme, ouvrez l'application Rabotka.
-      Votre compte sera activé instantanément.
+      Ouvrez l'application Rabotka pour activer votre compte.
     </p>
 
-    <p>
-      Merci de votre confiance,<br />
-      <strong>L'équipe Rabotka</strong>
-    </p>
+    <p>L'équipe Rabotka</p>
   `;
 }

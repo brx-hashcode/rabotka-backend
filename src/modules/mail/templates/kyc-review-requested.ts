@@ -10,11 +10,11 @@ export type KycReviewKind = 'documents' | 'resubmitted' | 'organisation';
 export function kycReviewSubject(kind: KycReviewKind, name: string): string {
   switch (kind) {
     case 'resubmitted':
-      return `Rabotka – Nouveaux documents à vérifier : ${name}`;
+      return `Nouveaux documents à vérifier : ${name}`;
     case 'organisation':
-      return `Rabotka – Organisation à vérifier : ${name}`;
+      return `Organisation à vérifier : ${name}`;
     default:
-      return `Rabotka – Documents à vérifier : ${name}`;
+      return `Documents à vérifier : ${name}`;
   }
 }
 
@@ -41,10 +41,10 @@ export function kycReviewRequestedEmail(params: {
   const where = params.city ? ` · ${escapeHtml(params.city)}` : '';
   const intro =
     kind === 'resubmitted'
-      ? "Un profil refusé vient d'envoyer de nouveaux documents d'identité :"
+      ? "Un profil refusé a envoyé de nouveaux documents d'identité à vérifier."
       : kind === 'organisation'
-        ? 'Une organisation attend la vérification de ses documents :'
-        : "Un profil vient d'envoyer ses documents d'identité et attend la vérification de son KYC :";
+        ? 'Une organisation attend la vérification de ses documents.'
+        : "Un profil a envoyé ses documents d'identité à vérifier.";
   const hello = params.reviewerFirstName?.trim()
     ? `Bonjour ${escapeHtml(params.reviewerFirstName.trim())},`
     : 'Bonjour,';
@@ -62,10 +62,10 @@ export function kycReviewRequestedEmail(params: {
     ${emailButton(params.reviewUrl, 'Examiner le profil')}
 
     <p>
-      Vous recevez cet e-mail parce que vous faites partie du groupe de
-      vérification KYC.
+      Vous recevez cet e-mail car vous faites partie du groupe de vérification
+      d'identité.
     </p>
 
-    <p>Cordialement,<br /><strong>L'équipe Rabotka</strong></p>
+    <p>L'équipe Rabotka</p>
   `;
 }

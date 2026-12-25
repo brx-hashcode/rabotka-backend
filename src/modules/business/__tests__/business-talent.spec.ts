@@ -29,7 +29,7 @@ describe('BusinessTalentService', () => {
     ).toHaveLength(8);
   });
 
-  it('reads the trade from the worker\'s domains, with the description', async () => {
+  it("reads the trade from the worker's domains, with the description", async () => {
     const prisma = {
       businessTalent: {
         findMany: jest.fn().mockResolvedValue([
@@ -258,7 +258,7 @@ describe('BusinessTalentService', () => {
       expect(sendMail).toHaveBeenCalledWith(
         expect.objectContaining({
           to: 'awa@example.com',
-          subject: 'Love Life vous invite à postuler — Serveuse',
+          subject: 'Love Life vous invite à postuler · Serveuse',
           html: expect.stringContaining(
             '/careers/love-life/RBK-1234?source=invitation',
           ),
@@ -279,7 +279,7 @@ describe('BusinessTalentService', () => {
       const sent = (
         sendMail.mock.calls[0] as [{ subject: string; html: string }]
       )[0];
-      expect(sent.subject).toBe('Love Life invites you to apply — Serveuse');
+      expect(sent.subject).toBe('Love Life invites you to apply · Serveuse');
       expect(sent.html).toContain('Reference:');
       expect(sent.html).toContain('Starts on Tuesday 24 November at 09:00');
     });
