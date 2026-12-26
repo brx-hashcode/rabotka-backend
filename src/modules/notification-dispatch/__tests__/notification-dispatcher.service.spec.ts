@@ -24,6 +24,7 @@ describe('NotificationDispatcher', () => {
   const botPause = { isPaused: jest.fn() };
   let whatsApp: {
     sendInteractiveCta: jest.Mock;
+    sendTextMessage: jest.Mock;
     sendTemplateMessage: jest.Mock;
     isServiceWindowOpen: jest.Mock;
     openServiceWindows: jest.Mock;
@@ -37,6 +38,7 @@ describe('NotificationDispatcher', () => {
     botPause.isPaused.mockResolvedValue(false);
     whatsApp = {
       sendInteractiveCta: jest.fn().mockResolvedValue(true),
+      sendTextMessage: jest.fn().mockResolvedValue(true),
       sendTemplateMessage: jest.fn().mockResolvedValue(true),
       isServiceWindowOpen: jest
         .fn()
@@ -300,5 +302,44 @@ describe('NotificationDispatcher', () => {
     // Callers release cooldown claims on a false; swallowing it here would
     // silence a worker over a message they never received.
     expect(result).toEqual({ mode: 'TEMPLATE', sent: false });
+  });
+
+  describe('words alone (a link that must open in the real browser)', () => {
+    const input = {
+      phone: PHONE,
+      profileId: PROFILE_ID,
+      template: { key: 'installApp' as const, params: 'Awa' },
+      freeForm: { text: 'Installez : https://www.rabotka.work/install' },
+    };
+
+    it('sends the text as written inside the window: no button, no login code', async () => {
+      await expect(dispatcher.send(input)).resolves.toEqual({
+        mode: 'FREE_FORM',
+        sent: true,
+      });
+      expect(whatsApp.sendTextMessage).toHaveBeenCalledWith(
+        PHONE,
+        input.freeForm.text,
+        PROFILE_ID,
+      );
+      expect(loginLink.shortLink).not.toHaveBeenCalled();
+      expect(whatsApp.sendInteractiveCta).not.toHaveBeenCalled();
+    });
+
+    it('sends the template once the window is closed', async () => {
+      whatsApp.isServiceWindowOpen.mockResolvedValue({ open: false });
+      await dispatcher.send(input);
+      expect(whatsApp.sendTextMessage).not.toHaveBeenCalled();
+      expect(whatsApp.sendTemplateMessage).toHaveBeenCalled();
+    });
+
+    it('sends nothing when the admin switched it off', async () => {
+      systemConfig.get.mockResolvedValue('false');
+      await expect(dispatcher.send(input)).resolves.toMatchObject({
+        sent: false,
+      });
+      expect(whatsApp.sendTextMessage).not.toHaveBeenCalled();
+      expect(whatsApp.sendTemplateMessage).not.toHaveBeenCalled();
+    });
   });
 });

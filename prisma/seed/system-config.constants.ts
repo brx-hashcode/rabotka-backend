@@ -876,6 +876,13 @@ export const DEFAULT_SYSTEM_CONFIGS: ConfigDefault[] = [
     isSecret: false,
   },
   {
+    key: 'whatsapp.notify.install_app',
+    value: 'true',
+    category: ConfigCategory.MATCHING,
+    label: 'WhatsApp — Installer Rabotka, après l’inscription',
+    isSecret: false,
+  },
+  {
     key: 'whatsapp.notify.application_rejected',
     value: 'false',
     category: ConfigCategory.MATCHING,

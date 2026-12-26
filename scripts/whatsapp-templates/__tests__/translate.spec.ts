@@ -247,6 +247,8 @@ describe('authored templates', () => {
     'kycAgreementDocument',
     'missionContractDocument',
     'paymentReceiptDocument',
+    // Its link is in the text: a button would open WhatsApp's browser.
+    'installApp',
   ] as const;
   // A URL button AND a quick reply. Only the broadcast: it is the one template
   // here that is MARKETING by nature, and a marketing message people cannot

@@ -17,6 +17,7 @@
  * exist` on the first real send rather than at build time.
  */
 import type { MetaTemplatePayload } from './translate';
+import { installAppText } from '../../src/modules/bot/messages/install-app.message';
 import type { WhatsAppTemplateName } from '../../src/common/constants/whatsapp-templates';
 
 /**
@@ -61,6 +62,8 @@ export const AUTHORED_KEYS: ReadonlySet<WhatsAppTemplateName> = new Set([
   'referencesAsked',
   // A broadcast's invitation to read it in full. New, Cloud-only.
   'broadcastInvite',
+  // Install Rabotka, after sign-up. New, Cloud-only.
+  'installApp',
 ]);
 
 /**
@@ -460,6 +463,23 @@ export function authoredTemplates(): Partial<
               example: ['https://rabotka.work/s/practical-test'],
             },
           ],
+        },
+      ],
+    },
+
+    /**
+     * Same words as `installAppText`. The link is in the body, not on a
+     * button: a button opens WhatsApp's browser, which cannot install.
+     */
+    installApp: {
+      name: 'rabotka_install_app_v1',
+      language: 'fr',
+      category: 'MARKETING',
+      components: [
+        {
+          type: 'BODY',
+          text: installAppText('{{1}}'),
+          example: { body_text: [['Awa']] },
         },
       ],
     },

@@ -5,6 +5,7 @@ export const WHATSAPP_NOTIFICATION_GROUPS = {
   new_application: true,
   application_accepted: true,
   contact_unlocked: true,
+  install_app: true,
   application_rejected: false,
   cancellations: false,
   offer_updates: false,
@@ -44,4 +45,5 @@ export const TEMPLATE_NOTIFICATION_GROUP: Partial<
   unlockExpiredConversion: 'unlock_credit',
   claimCommented: 'claim_replies',
   missionContractDocument: 'mission_contract_pdf',
+  installApp: 'install_app',
 };

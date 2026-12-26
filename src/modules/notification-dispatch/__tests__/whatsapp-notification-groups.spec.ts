@@ -11,12 +11,13 @@ const groups = Object.keys(
 ) as WhatsAppNotificationGroup[];
 
 describe('WhatsApp notification groups', () => {
-  it('keeps WhatsApp on only for offers, applications, acceptances and unlocks', () => {
+  it('keeps WhatsApp on only for offers, applications, acceptances, unlocks and the app to install', () => {
     expect(
       groups.filter((g) => WHATSAPP_NOTIFICATION_GROUPS[g]).sort(),
     ).toEqual([
       'application_accepted',
       'contact_unlocked',
+      'install_app',
       'job_recommendations',
       'new_application',
     ]);

@@ -34,6 +34,12 @@ export type FreeFormMessage = {
   path: string;
 };
 
+/**
+ * Words alone, their link left in the text: for the one message whose link
+ * must NOT open in WhatsApp's browser (installing the app). No login code.
+ */
+export type FreeFormText = { text: string };
+
 type DispatchInput<K extends TemplateKey> = {
   phone: string;
   /**
@@ -43,7 +49,7 @@ type DispatchInput<K extends TemplateKey> = {
    */
   profileId?: string;
   template: { key: K; params: TemplateParams<K> };
-  freeForm?: FreeFormMessage;
+  freeForm?: FreeFormMessage | FreeFormText;
   /** Human-readable rendering for the conversation view, as `sendTemplateMessage` takes. */
   body?: string;
   /** A window verdict the caller already has, so a fan-out reads it once for everyone. */
@@ -181,6 +187,21 @@ export class NotificationDispatcher {
         body,
         'window_closed',
       );
+    }
+
+    if ('text' in freeForm) {
+      const sent = await this.whatsApp
+        .sendTextMessage(phone, freeForm.text, profileId)
+        .catch(() => false);
+      if (!sent) {
+        return this.sendTemplate(template, phone, profileId, body, 'fallback');
+      }
+      notificationDispatchCounter.inc({
+        mode: 'free_form',
+        reason: 'window_open',
+        template: template.key,
+      });
+      return { mode: 'FREE_FORM', sent: true };
     }
 
     // No code, no free-form send. The template path mints its own downstream
