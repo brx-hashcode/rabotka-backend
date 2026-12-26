@@ -37,7 +37,9 @@ function makeMailService() {
 }
 
 function makeLayoutService() {
-  return { wrap: jest.fn().mockImplementation((html: string) => Promise.resolve(html)) };
+  return {
+    wrap: jest.fn().mockImplementation((html: string) => Promise.resolve(html)),
+  };
 }
 
 function makeWalletService() {
@@ -215,10 +217,24 @@ describe('ProfileController', () => {
       });
 
       it('queues no card when the documents were sent', async () => {
-        const queue = { addJob: jest.fn() };
+        const queue = { addJob: jest.fn().mockResolvedValue(undefined) };
         (controller as any).queue = queue;
         await controller.createProfile(dto as any, mockRes());
-        expect(queue.addJob).not.toHaveBeenCalled();
+        expect(queue.addJob).not.toHaveBeenCalledWith(
+          'whatsapp-outbound-queue',
+          expect.anything(),
+        );
+      });
+
+      it('asks to install the app ten minutes later', async () => {
+        const queue = { addJob: jest.fn().mockResolvedValue(undefined) };
+        (controller as any).queue = queue;
+        await controller.createProfile(dto as any, mockRes());
+        expect(queue.addJob).toHaveBeenCalledWith(
+          'whatsapp-reminders-queue',
+          expect.objectContaining({ type: 'install_app' }),
+          expect.objectContaining({ delay: 600_000 }),
+        );
       });
 
       it('welcomes by email, asking for the documents instead', async () => {

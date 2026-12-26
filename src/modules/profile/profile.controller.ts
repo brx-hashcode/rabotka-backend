@@ -81,7 +81,11 @@ import { WhatsAppService } from '../whatsapp/whatsapp.service';
 import { ProfileType } from '@prisma/client';
 import { WHATSAPP_TEMPLATES } from '../../common/constants/whatsapp-templates';
 import { QueueService } from '../../common/services/queue/queue.service';
-import { WHATSAPP_OUTBOUND_QUEUE } from '../../common/services/queue/queue.module';
+import {
+  WHATSAPP_OUTBOUND_QUEUE,
+  WHATSAPP_REMINDERS_QUEUE,
+} from '../../common/services/queue/queue.module';
+import type { ReminderJobData } from '../bot/reminder/reminder.processor';
 import type { WhatsAppOutboundJobData } from '../whatsapp/whatsapp-outbound.processor';
 import { kycDocumentsMissingCta } from '../bot/messages/menu.messages';
 import { PayPenaltyDto } from '../wallet/dto/pay-penalty.dto';
@@ -91,6 +95,8 @@ import {
 } from '../../common/constants/image-upload';
 import { AddAccountDto } from './dto/add-account.dto';
 import { PaymentRequestService } from '../payment-request/payment-request.service';
+
+const INSTALL_MESSAGE_DELAY_MS = 10 * 60 * 1000;
 
 /**
  * One KYC file: 10 MB at most, an image or a scanned PDF. Shared by the
@@ -300,6 +306,7 @@ export class ProfileController {
         result.profileId,
       );
     }
+    if (entry === 'whatsapp') void this.queueInstallMessage(result.profileId);
     if (entry === 'whatsapp' && documentsSent) {
       void this.whatsApp
         .sendTemplateMessage(
@@ -371,6 +378,19 @@ export class ProfileController {
       })
       .catch((err: unknown) =>
         this.logger.warn(`Documents card not queued for ${profileId}`, err),
+      );
+  }
+
+  /** Later, so it does not land on top of the sign-up's own message. */
+  private async queueInstallMessage(profileId: string): Promise<void> {
+    await this.queue
+      ?.addJob<ReminderJobData>(
+        WHATSAPP_REMINDERS_QUEUE,
+        { type: 'install_app', profileId },
+        { delay: INSTALL_MESSAGE_DELAY_MS, jobId: `install-app-${profileId}` },
+      )
+      .catch((err: unknown) =>
+        this.logger.warn(`Install message not queued for ${profileId}`, err),
       );
   }
 

@@ -33,7 +33,9 @@ import {
 } from '../../notification-dispatch/notification-dispatcher.service';
 import type { TemplateKey, TemplateParams } from '../../whatsapp/contracts';
 import { APP_TIMEZONE } from '../utils/parse-date-time';
+import { installAppText } from '../messages/install-app.message';
 import {
+  AccountStatus,
   ApplicationCancelledBy,
   ApplicationStatus,
   AssignmentStatus,
@@ -90,6 +92,7 @@ export type ReminderJobData =
   | { type: 'scan' }
   | { type: 'reminder_24h'; applicationId: string }
   | { type: 'reminder_start'; applicationId: string }
+  | { type: 'install_app'; profileId: string }
   | {
       type: 'reminder_job_status';
       jobOfferId: string;
@@ -160,6 +163,40 @@ export class ReminderProcessor {
     return sent;
   }
 
+  /**
+   * « Installez Rabotka », minutes after sign-up. Read again here: in between,
+   * the account may have been closed, blocked, or told to stop announcements.
+   */
+  private async sendInstallApp(profileId: string): Promise<void> {
+    const profile = await this.prisma.profile.findUnique({
+      where: { id: profileId },
+      select: {
+        phone: true,
+        first_name: true,
+        status: true,
+        deleted_at: true,
+        is_business: true,
+        marketing_opt_out_at: true,
+      },
+    });
+    if (
+      !profile?.phone ||
+      profile.deleted_at ||
+      profile.is_business ||
+      profile.marketing_opt_out_at ||
+      profile.status === AccountStatus.SUSPENDED ||
+      profile.status === AccountStatus.BANNED
+    ) {
+      return;
+    }
+    await this.dispatcher?.send({
+      phone: profile.phone,
+      profileId,
+      template: { key: 'installApp', params: profile.first_name },
+      freeForm: { text: installAppText(profile.first_name) },
+    });
+  }
+
   async process(job: { id?: string; data: ReminderJobData }): Promise<void> {
     const { type } = job.data;
 
@@ -175,6 +212,11 @@ export class ReminderProcessor {
 
     if (type === 'reminder_start') {
       await this.sendReminderStart(job.data.applicationId);
+      return;
+    }
+
+    if (type === 'install_app') {
+      await this.sendInstallApp(job.data.profileId);
       return;
     }
 

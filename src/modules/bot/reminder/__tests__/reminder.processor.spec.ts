@@ -134,6 +134,51 @@ describe('ReminderProcessor', () => {
 
   // ─── process() dispatch ───────────────────────────────────────────────────
 
+  describe('install_app', () => {
+    const dispatcher = { send: jest.fn() };
+    const profile = {
+      phone: '+24200000001',
+      first_name: 'Awa',
+      status: 'ACTIVE',
+      deleted_at: null,
+      is_business: false,
+      marketing_opt_out_at: null,
+    };
+    const run = (over: object | null) => {
+      prisma.profile.findUnique = jest
+        .fn()
+        .mockResolvedValue(over && { ...profile, ...over });
+      (processor as any).dispatcher = dispatcher;
+      return processor.process({
+        data: { type: 'install_app', profileId: 'p-1' },
+      });
+    };
+    beforeEach(() => dispatcher.send.mockReset());
+
+    it('sends the link in plain words, the template as the fallback', async () => {
+      await run({ status: 'PENDING_ACTIVATION' });
+      expect(dispatcher.send).toHaveBeenCalledWith({
+        phone: '+24200000001',
+        profileId: 'p-1',
+        template: { key: 'installApp', params: 'Awa' },
+        freeForm: {
+          text: expect.stringContaining('https://www.rabotka.work/install'),
+        },
+      });
+    });
+
+    it.each([
+      ['a business', { is_business: true }],
+      ['a deleted account', { deleted_at: new Date() }],
+      ['a banned account', { status: 'BANNED' }],
+      ['someone who said Stop', { marketing_opt_out_at: new Date() }],
+      ['nobody', null],
+    ])('never to %s', async (_who, over) => {
+      await run(over);
+      expect(dispatcher.send).not.toHaveBeenCalled();
+    });
+  });
+
   describe('process()', () => {
     it('calls runScan for type=scan', async () => {
       await processor.process({ data: { type: 'scan' } });

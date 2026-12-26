@@ -840,6 +840,21 @@ export const WHATSAPP_TEMPLATES = {
     }),
   } satisfies WhatsAppTemplate<[params: { firstName: string; path: string }]>,
 
+  /**
+   * « Installez Rabotka sur votre téléphone », minutes after sign-up.
+   *
+   * No button: a button opens WhatsApp's own browser, where nothing can be
+   * installed. The bare link in the body opens the phone's real one.
+   */
+  installApp: {
+    cloudOnly: true,
+    category: 'MARKETING',
+    cloud: {
+      name: cloudName('TPL_CLOUD_INSTALL_APP', 'rabotka_install_app_v1'),
+    },
+    variables: (firstName: string) => ({ '1': firstName }),
+  } satisfies WhatsAppTemplate<[firstName: string]>,
+
   reminder24h: {
     contentSid: sid(
       'TPL_REMINDER_24H_CTA',
