@@ -1,3 +1,4 @@
+import { businessDashboardUrl } from '../mail/audience';
 import { whatsappSimulatorEnabled } from '../whatsapp/simulator/simulator-flag';
 import {
   issueSignupToken,
@@ -437,6 +438,8 @@ export class AuthService {
       );
     }
 
+    if (isPhone) this.assertGetsWhatsApp(profile);
+
     await this.assertCanSendOtp(OTP_SENDS_KEY_PREFIX, normalized);
 
     const otp = this.generateOtp();
@@ -482,6 +485,8 @@ export class AuthService {
         'Aucun compte trouvé pour cet email ou téléphone',
       );
     }
+
+    if (isPhone) this.assertGetsWhatsApp(profile);
 
     const resendCooldownKey = `${RESEND_COOLDOWN_KEY_PREFIX}${normalized}`;
     const cooldownActive = await this.redis.get(resendCooldownKey);
@@ -1428,6 +1433,19 @@ export class AuthService {
         first_name: true,
       },
     });
+  }
+
+  /**
+   * A business account gets no WhatsApp (WhatsAppService skips it and answers
+   * « sent »), so a code asked for by phone would never come. It signs in on
+   * its own site, by e-mail.
+   */
+  private assertGetsWhatsApp(profile: { is_business: boolean }): void {
+    if (!profile.is_business) return;
+    const site = new URL(businessDashboardUrl()).host;
+    throw new BadRequestException(
+      `Ce numéro est celui d'un compte entreprise. Connectez-vous sur ${site} avec votre adresse e-mail.`,
+    );
   }
 
   /**

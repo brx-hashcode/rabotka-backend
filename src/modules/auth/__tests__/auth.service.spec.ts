@@ -350,6 +350,30 @@ describe('AuthService', () => {
       expect(whatsAppService.sendTemplateMessage).toHaveBeenCalled();
     });
 
+    it('sends a business account asking by phone to its own site', async () => {
+      (prisma.profile.findUnique as jest.Mock).mockResolvedValue({
+        ...mockProfile,
+        is_business: true,
+      });
+      (prisma.person.findUnique as jest.Mock).mockResolvedValue(
+        personOf(PROFILE_ID),
+      );
+
+      for (const ask of [
+        () => service.sendOtp('+24200000001'),
+        () => service.resendOtp('+24200000001'),
+      ]) {
+        await expect(ask()).rejects.toThrow(
+          /compte entreprise.*adresse e-mail/,
+        );
+      }
+      expect(whatsAppService.sendTemplateMessage).not.toHaveBeenCalled();
+      // By e-mail, it gets its code as before.
+      await expect(service.sendOtp('user@example.com')).resolves.toEqual({
+        success: true,
+      });
+    });
+
     describe('on a developer machine', () => {
       const withEnv = (env: Record<string, string>) => {
         const configSvc = (service as any).configService;
